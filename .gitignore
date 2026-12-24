@@ -1,0 +1,26 @@
+# CMake 和 Qt Creator 的本机配置
+build/
+dist/
+cmake-build-*/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+*.user
+*.user.*
+.qtcreator/
+.cache/
+.vscode/ipch/
+*.exe
+*.obj
+*.pdb
+*.log
+
+# 本机测试数据
+.tmp/
+.test-config/
+*.wtp
+*.wtr
+*.wtlog
+Thumbs.db
+Desktop.ini
