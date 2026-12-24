@@ -15,10 +15,12 @@ QString resource(const QString &name) {
 QString dashboardHtml() {
     QString html = resource("index.html");
     html.replace("<!-- styles -->", "<style>" + resource("workbench.css") + resource("studio.css") +
-                                        resource("designs.css") + resource("controls.css") + "</style>");
+                                        resource("designs.css") + resource("controls.css") +
+                                        resource("update.css") + "</style>");
     QString scripts;
     for (const auto *name : {"icons.js", "scope.js", "attitude.js", "terminal.js", "canvas.js", "baud.js",
-                             "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js", "app.js"}) {
+                             "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js",
+                             "update.js", "app.js"}) {
         scripts += "<script>" + resource(name) + "</script>\n";
     }
     html.replace("<!-- scripts -->", scripts);

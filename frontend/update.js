@@ -1,0 +1,85 @@
+// 检查、下载与安装由 C++ 管理。收起面板只改变可见性，不取消后台任务。
+(() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const status = {
+        idle: '检查是否有可用更新', checking: '正在检查更新…', current: '当前已是最新版本',
+        available: '发现新版本', downloading: '正在下载更新…', installing: '正在安装新版本…',
+        installed: '新版本已安装', error: '更新未完成，请重试。'
+    };
+
+    window.UpdatePanel = class UpdatePanel {
+        constructor(post, size) {
+            const panel = $('updatePanel'), trigger = $('version');
+            this.size = size;
+            this.current = $('versionNumber').textContent;
+            const send = action => post('update', {action});
+            const show = open => {
+                panel.hidden = !open;
+                trigger.setAttribute('aria-expanded', String(open));
+                if (open) {
+                    $('updateClose').focus();
+                    if (this.phase === 'idle') send('check');
+                }
+            };
+            trigger.onclick = () => show(panel.hidden);
+            $('updateClose').onclick = () => {
+                show(false);
+                trigger.focus();
+            };
+            for (const action of ['Check', 'Install', 'Cancel', 'Launch', 'Folder'])
+                $('update' + action).onclick = () => send(action.toLowerCase());
+            $('updateAuto').onchange = event => post('update', {action: 'toggleAuto', enabled: event.target.checked});
+            document.addEventListener('pointerdown', e => {
+                if (!panel.hidden && !panel.contains(e.target) && !trigger.contains(e.target)) show(false);
+            });
+            document.addEventListener('keydown', e => {
+                if (!panel.hidden && e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+                    e.preventDefault();
+                    $('updateClose').click();
+                }
+            });
+            this.render({phase: 'idle'});
+        }
+
+        render({phase, current, latest, message, size, progress, autoCheck}) {
+            if (!Object.hasOwn(status, phase)) return;
+            const available = phase === 'available', installed = phase === 'installed';
+            const transfer = phase === 'downloading' || phase === 'installing';
+            const hasSize = Number.isFinite(size) && size > 0;
+            const percent = Number.isFinite(progress) ? Math.max(0, Math.min(100, Math.floor(progress))) : 0;
+            this.phase = phase;
+            this.current = current || this.current;
+            $('updatePanel').dataset.phase = phase;
+            $('updateCurrent').textContent = $('versionNumber').textContent = this.current;
+            $('updateLatest').textContent = latest || (phase === 'current' ? this.current : '—');
+            if (typeof autoCheck === 'boolean') $('updateAuto').checked = autoCheck;
+
+            // 只更新版本入口。自动检查的任何结果都不能弹出窗口或抢走焦点。
+            const flag = available ? '有新版' : installed ? '已安装' :
+                phase === 'installing' ? '安装中' : transfer ? percent + '%' : '';
+            $('versionFlag').textContent = flag;
+            $('versionFlag').hidden = !flag;
+            $('version').classList.toggle('highlight', !!flag);
+            const title = flag ? status[phase] + (latest ? ' ' + latest : '') : '检查更新';
+            $('version').title = title;
+            $('version').setAttribute('aria-label', 'WaveTrace ' + this.current + '，' + title);
+
+            const description = message || status[phase];
+            if ($('updateStatus').textContent !== description) $('updateStatus').textContent = description;
+            $('updateNote').hidden = !available;
+            $('updateTransfer').hidden = !transfer && !(available && hasSize);
+            $('updateSize').textContent = hasSize ? '安装包 ' + this.size(size) : '';
+            $('updateProgress').hidden = $('updatePercent').hidden = !transfer;
+            $('updateProgress').value = percent;
+            $('updatePercent').textContent = percent + '%';
+
+            $('updateCheck').hidden = transfer || installed || phase === 'checking';
+            $('updateCheck').textContent = phase === 'error' ? '重试' : phase === 'idle' ? '检查更新' : '重新检查';
+            $('updateCheck').classList.toggle('primary', !available);
+            $('updateCancel').hidden = phase !== 'checking' && phase !== 'downloading';
+            $('updateInstall').hidden = !available;
+            $('updateLaunch').hidden = $('updateFolder').hidden = !installed;
+        }
+    };
+})();

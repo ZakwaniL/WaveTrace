@@ -3,6 +3,8 @@
 #include "release.h"
 #include "protocol/checksum.h"
 #include "web/session_bridge.h"
+#include "update/installer.h"
+#include "update/updater.h"
 #include <QNetworkDatagram>
 #include <QUdpSocket>
 #include <cmath>
@@ -16,6 +18,10 @@ bool Workbench::selfTest(QString &error) {
         error = reason;
         return false;
     };
+    if (windowTitle() != QStringLiteral("WaveTrace"))
+        return fail("unexpected main window title");
+    if (!WaveUpdate::updaterSelfTest(error) || !WaveUpdate::installerSelfTest(error))
+        return false;
     if (!protocolSelfTest(&error) || !analysisSelfTest(&error) || !toolsSelfTest(&error) ||
         !automationSelfTest(&error) || !sessionSelfTest(&error) || !linkSelfTest(&error) ||
         !SessionBridge::selfTest(&error))

@@ -49,6 +49,9 @@ bool SessionBridge::selfTest(QString *error) {
     if (bridge->page != -1 || !replies.isEmpty() || window.link->active())
         return fail("request before handshake");
     bridge->handle({{"type", "ready"}});
+    bridge->handle({{"type", "update"}, {"action", "check"}});
+    if (bridge->updater || replies.contains("update"))
+        return fail("temporary sessions must not check for updates");
     const auto initial = replies["state"];
     if (!replies.contains("ports") || !replies.contains("reset") || initial["active"].toBool(true) ||
         initial.contains("password") || initial.contains("broker") || initial.contains("fileName"))

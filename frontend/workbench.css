@@ -66,7 +66,6 @@ header, footer, nav { background: var(--bar); display: flex; align-items: center
 header { grid-column: 1/-1; padding: 0 20px 0 23px; gap: 11px; border-bottom: 1px solid var(--edge); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 21px; letter-spacing: -.75px; color: #f5faff; }
 .brand svg { width: 36px; height: 36px; }
-.brand small { font: 600 11px var(--mono); letter-spacing: 0; padding: 2px 6px; border-radius: 5px; color: #73e4ce; background: #173536; }
 .brand::after { content: ""; height: 24px; width: 1px; background: #304056; margin-left: 10px; }
 .project span, #caption { overflow: hidden; text-overflow: ellipsis; max-width: 19vw; }
 #connect, #record { padding: 0 16px; height: 36px; }

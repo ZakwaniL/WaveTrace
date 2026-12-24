@@ -1,5 +1,4 @@
 #include "window.h"
-#include "release.h"
 #include "widgets_p.h"
 #include "web/session_bridge.h"
 #include "web/web_dialog.h"
@@ -7,6 +6,7 @@
 using namespace WorkbenchUi;
 
 Workbench::Workbench(bool temp) : temporary(temp) {
+    setWindowTitle(QStringLiteral("WaveTrace"));
     setAttribute(Qt::WA_DeleteOnClose, !temp);
     setWindowIcon(QIcon(":/logo.png"));
     setMinimumSize(1000, 660);
@@ -182,8 +182,6 @@ void Workbench::updateState() {
         protocol->resetStream();
     }
     wasActive = link->active();
-    setWindowTitle(projectName->text() + "  ·  WaveTrace " + WaveTraceRelease::version +
-                   "   波迹嵌入式工作台");
     sendBtn->setEnabled(link->ready() && !replay);
     loop->setEnabled(link->ready() && !replay);
 }

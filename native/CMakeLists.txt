@@ -24,6 +24,13 @@ target_sources(WaveTrace PRIVATE
     web/session_bridge.h
     web/session_bridge.cpp
     web/session_bridge_test.cpp
+    web/update_actions.cpp
+    update/updater.h
+    update/updater.cpp
+    update/updater_test.cpp
+    update/installer.h
+    update/installer.cpp
+    update/installer_test.cpp
 
     transport/baud.h
     transport/link.h

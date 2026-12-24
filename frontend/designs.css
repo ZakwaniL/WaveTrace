@@ -33,7 +33,7 @@
 .light .brand, .light #device, .light #log, .light #detailBody pre { color: var(--text); }
 .light .brand svg rect { fill: var(--mint); }
 .light .brand svg path { stroke: #fff; }
-.light .brand small, .light button.on, .light nav button.chosen { color: var(--mint); background: var(--chip); }
+.light button.on, .light nav button.chosen { color: var(--mint); background: var(--chip); }
 .light .brand::after { background: var(--edge); }
 .light .panel { box-shadow: var(--shadow); }
 .light :where(button, input, select, textarea) { color: var(--text); border-color: var(--hairline); background: var(--field); }

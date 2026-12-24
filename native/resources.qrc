@@ -19,6 +19,8 @@
     <file alias="studio.js">../frontend/studio.js</file>
     <file alias="designs.js">../frontend/designs.js</file>
     <file alias="designs.css">../frontend/designs.css</file>
+    <file alias="update.js">../frontend/update.js</file>
+    <file alias="update.css">../frontend/update.css</file>
     <file alias="app.js">../frontend/app.js</file>
   </qresource>
 </RCC>

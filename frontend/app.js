@@ -79,6 +79,7 @@
     all('button[data-screen]').forEach(b => { b.onclick = () => screen(b.dataset.screen); });
     all('button[data-page]:not(#catalog button)').forEach(b => { b.onclick = () => page(+b.dataset.page, Number(b.dataset.tab || 0)); });
     const designs = new Designs(post, scope, attitude);
+    const updates = new UpdatePanel(post, size);
     $('newSession').onclick = () => post('newSession');
     all('[data-grow]').forEach(b => {
         b.onclick = () => screen($('panels').dataset.screen === 'desk' ? b.dataset.grow : 'desk');
@@ -226,6 +227,7 @@
         case 'logReset': terminal.reset(); break;
         case 'focus': terminal.reveal(msg.id); break;
         case 'state': paintState(msg); break;
+        case 'update': updates.render(msg); break;
         case 'ports': ports(msg.ports); break;
         case 'reset':
             dropped = 0;

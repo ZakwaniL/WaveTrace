@@ -11,6 +11,9 @@
 
 class Workbench;
 struct Event;
+namespace WaveUpdate {
+class Updater;
+}
 
 // 运行在工作台线程。前端只能提交约定的动作，不能取得控件或文件系统的访问权。
 class SessionBridge final : public QObject {
@@ -36,6 +39,10 @@ private:
     void publish();
     void publishState();
     void publishPorts();
+    void initializeUpdates();
+    void publishUpdate();
+    void updateAction(const QJsonObject &request);
+    WaveUpdate::Updater *updater = nullptr;
     void openSerial(const QJsonObject &request);
     void send(const QJsonObject &request);
     void checksum(const QString &hex);

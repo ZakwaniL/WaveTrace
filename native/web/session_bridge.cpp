@@ -63,6 +63,7 @@ void SessionBridge::initialize() {
     timer.start();
     publish();
     publishPorts();
+    initializeUpdates();
 }
 
 void SessionBridge::notice(const QString &text, bool error) {
@@ -291,6 +292,8 @@ void SessionBridge::handle(const QJsonObject &request) {
     }
     if (!active || !ready)
         return;
+    if (type == "update")
+        return updateAction(request);
     if (type == "ports")
         return publishPorts();
     if (type == "crc")
