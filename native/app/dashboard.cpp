@@ -1,0 +1,47 @@
+#include "window.h"
+#include "web/session_bridge.h"
+
+#ifdef Q_OS_WIN
+#include "web/web_host.h"
+#include <windows.h>
+
+namespace {
+QString resource(const QString &name) {
+    QFile file(":/frontend/" + name);
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString{};
+}
+
+// 只内联随程序编译的静态资源。串口数据始终通过 JSON 消息传递，不参与拼接页面。
+QString dashboardHtml() {
+    QString html = resource("index.html");
+    html.replace("<!-- styles -->", "<style>" + resource("workbench.css") + resource("studio.css") +
+                                        resource("designs.css") + resource("controls.css") + "</style>");
+    QString scripts;
+    for (const auto *name : {"icons.js", "scope.js", "attitude.js", "terminal.js", "canvas.js", "baud.js",
+                             "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js", "app.js"}) {
+        scripts += "<script>" + resource(name) + "</script>\n";
+    }
+    html.replace("<!-- scripts -->", scripts);
+    return html;
+}
+} // namespace
+#endif
+
+void Workbench::setupDashboard() {
+#ifdef Q_OS_WIN
+    auto host = new WebHost(this);
+    setCentralWidget(host);
+    webSession = new SessionBridge(this);
+    connect(host, &WebHost::message, webSession, &SessionBridge::handle);
+    connect(webSession, &SessionBridge::message, host, &WebHost::send);
+    connect(host, &WebHost::failed, this, [this](const QString &reason) {
+        webSession->setActive(false);
+        const auto text =
+            QStringLiteral("无法启动工作台，请检查 Microsoft Edge WebView2 运行时。\n") + reason;
+        MessageBoxW(reinterpret_cast<HWND>(winId()), text.toStdWString().c_str(), L"WaveTrace", MB_ICONERROR);
+        close();
+    });
+    webSession->setActive(true);
+    QTimer::singleShot(0, host, [host] { host->start(dashboardHtml()); });
+#endif
+}

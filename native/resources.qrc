@@ -1,0 +1,24 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="logo.png">../assets/wavetrace.png</file>
+  </qresource>
+  <qresource prefix="/frontend">
+    <file alias="index.html">../frontend/index.html</file>
+    <file alias="workbench.css">../frontend/workbench.css</file>
+    <file alias="icons.js">../frontend/icons.js</file>
+    <file alias="scope.js">../frontend/scope.js</file>
+    <file alias="attitude.js">../frontend/attitude.js</file>
+    <file alias="terminal.js">../frontend/terminal.js</file>
+    <file alias="studio.css">../frontend/studio.css</file>
+    <file alias="canvas.js">../frontend/canvas.js</file>
+    <file alias="baud.js">../frontend/baud.js</file>
+    <file alias="glyph.js">../frontend/glyph.js</file>
+    <file alias="controls.css">../frontend/controls.css</file>
+    <file alias="forms.js">../frontend/forms.js</file>
+    <file alias="calculators.js">../frontend/calculators.js</file>
+    <file alias="studio.js">../frontend/studio.js</file>
+    <file alias="designs.js">../frontend/designs.js</file>
+    <file alias="designs.css">../frontend/designs.css</file>
+    <file alias="app.js">../frontend/app.js</file>
+  </qresource>
+</RCC>

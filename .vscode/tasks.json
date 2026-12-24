@@ -1,0 +1,40 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "WaveTrace: 配置",
+            "type": "process",
+            "command": "${config:cmake.cmakePath}",
+            "args": ["--preset", "native-windows"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "WaveTrace: 构建",
+            "type": "process",
+            "command": "${config:cmake.cmakePath}",
+            "args": ["--build", "--preset", "native-windows"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "dependsOn": "WaveTrace: 配置",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "WaveTrace: 配置 Debug",
+            "type": "process",
+            "command": "${config:cmake.cmakePath}",
+            "args": ["--preset", "native-windows-debug"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "WaveTrace: 构建 Debug",
+            "type": "process",
+            "command": "${config:cmake.cmakePath}",
+            "args": ["--build", "--preset", "native-windows-debug"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "dependsOn": "WaveTrace: 配置 Debug",
+            "problemMatcher": "$gcc"
+        }
+    ]
+}

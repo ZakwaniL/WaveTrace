@@ -1,0 +1,55 @@
+// 统一 24px 线性图标。路径全部来自应用自身，设备数据只进入文本节点。
+(() => {
+    'use strict';
+    const paths = {
+        help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.2',
+        plus: 'M12 4v16M4 12h16',
+        palette: 'M3 5h18v14H3z M3 9h18M10 9v10 M15 9v10',
+        net: 'M4 3h16v7H4z M4 14h16v7H4z M7 6.5h2 M7 17.5h2',
+        radio: 'M9 5a9 9 0 0 0 0 14M15 5a9 9 0 0 1 0 14M10 9a4 4 0 0 0 0 6M14 9a4 4 0 0 1 0 6 M12 12v.1',
+        sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+        moon: 'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
+        flag: 'M5 21V4c5-5 9 4 15 0v10c-6 4-10-5-15 0',
+        spectrum: 'M3 10v4M7 6v12M12 2v20M17 8v8M21 5v14',
+        grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+        terminal: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2 M6 9l3 3-3 3 M12 15h5',
+        pulse: 'M2 12h4l3-9 5 18 3-9h5',
+        axis: 'M12 2v12m-9 5 9-5 9 5 M9 5l3-3 3 3 M3 15v4l4 .7 M21 15v4l-4 .7',
+        folder: 'M2 6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z M2 10h20',
+        plug: 'M8 3v6m8-6v6M5 9h14M6 9v3a6 6 0 0 0 12 0V9M12 18v4',
+        stop: 'M6 6h12v12H6z',
+        record: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+        down: 'M6 9l6 6 6-6', right:'M9 6l6 6-6 6',
+        toolbox: 'M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2 M8 7V4h8v3 M2 12h20M7 11v3m10-3v3',
+        layers: 'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+        history: 'M3 4v6h6 M3.5 10a9 9 0 1 1 2 8 M12 7v5l4 2',
+        test: 'M9 3h6v4H9z M6 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1 M8 14l3 3 5-6',
+        layout: 'M3 4h18v16H3z M3 9h18 M9 9v11',
+        pause: 'M8 5v14M16 5v14', play: 'M6 4l13 8-13 8z',
+        expand: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
+        collapse: 'M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5',
+        tune: 'M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z',
+        reset: 'M4 9a9 9 0 1 1 .5 7M4 3v6h6',
+        orbit: 'M15 3a9 9 0 0 1 6 10 M9 21a9 9 0 0 1-6-10 M18 6C23 2 25 8 15 15S-2 21 5 13 M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
+        search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
+        follow: 'M12 3v13m-5-5 5 5 5-5M4 20h16',
+        save: 'M12 3v11m-5-5 5 5 5-5 M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',
+        trash: 'M3 6h18M9 6V3h6v3 M5 6l1 15h12l1-15M10 10v7m4-7v7',
+        send: 'M3 3l19 9L3 21l3-9z M6 12h15', close:'M5 5l14 14M5 19 19 5',
+        refresh: 'M20 4v6h-6m6-1a9 9 0 0 0-16-2 M4 20v-6h6m-6 1a9 9 0 0 0 16 2',
+        bolt: 'M14 2 4 14h7l-1 8 10-12h-7z',
+        chip: 'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3'
+    };
+    window.setIcon = (node, name) => {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', paths[name]);
+        svg.append(path);
+        node.dataset.icon = name;
+        node.replaceChildren(svg);
+    };
+    document.querySelectorAll('[data-icon]').forEach(node => setIcon(node, node.dataset.icon));
+})();

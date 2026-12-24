@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 3.21)
+
+# project() 会立即试编译 C 和 C++。直接从 IDE 配置时也要先准备可写的临时目录。
+if(CMAKE_HOST_WIN32)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tmp")
+    foreach(temp_var IN ITEMS TMPDIR TMP TEMP)
+        set(ENV{${temp_var}} "${CMAKE_BINARY_DIR}/tmp")
+    endforeach()
+endif()
+
+project(WaveTrace VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network SerialPort SerialBus Bluetooth Mqtt)
+find_path(HID_INCLUDE hidapi/hidapi.h REQUIRED)
+find_library(HID_LIB NAMES hidapi hidapi-hidraw REQUIRED)
+
+add_executable(WaveTrace WIN32)
+add_subdirectory(native)
+target_include_directories(WaveTrace PRIVATE native ${HID_INCLUDE})
+target_link_libraries(WaveTrace PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network
+    Qt6::SerialPort Qt6::SerialBus Qt6::Bluetooth Qt6::Mqtt ${HID_LIB}
+)
+target_compile_definitions(WaveTrace PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+
+if(WIN32)
+    target_link_libraries(WaveTrace PRIVATE setupapi bluetoothapis)
+    add_custom_command(TARGET WaveTrace POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/WebView2Loader.dll"
+        "$<TARGET_FILE_DIR:WaveTrace>" VERBATIM)
+endif()
+if(MSVC)
+    target_compile_options(WaveTrace PRIVATE /utf-8 /bigobj)
+elseif(MINGW)
+    target_compile_options(WaveTrace PRIVATE -Wa,-mbig-obj)
+    # 仅精简发布版，保留 GDB 调试所需的符号和行号。
+    target_link_options(WaveTrace PRIVATE "$<$<CONFIG:Release>:-Wl,-s>")
+endif()
+
+enable_testing()
+add_test(NAME NativeSmoke COMMAND WaveTrace -platform offscreen --self-test)
+set_tests_properties(NativeSmoke PROPERTIES TIMEOUT 90)
+
+# 使用与构建相同的 UCRT64 套件收集运行库、插件及许可证。
+if(MINGW AND WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    install(CODE "
+        set(APP \"$<TARGET_FILE:WaveTrace>\")
+        set(BIN \"$<TARGET_FILE_DIR:Qt6::Core>\")
+        set(STAGE \"\${CMAKE_INSTALL_PREFIX}/WaveTrace-${PROJECT_VERSION}\")
+        include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageRuntime.cmake\")
+    ")
+endif()

@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "native-windows",
+      "displayName": "WaveTrace 1.0.0 - Qt 6 UCRT64",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/$env{WT_BUILD}",
+      "environment": {
+        "WT_BUILD": "native",
+        "TMPDIR": "${sourceDir}/build/$env{WT_BUILD}/tmp",
+        "TMP": "$env{TMPDIR}",
+        "TEMP": "$env{TMPDIR}"
+      },
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -DNDEBUG",
+        "CMAKE_C_COMPILER": "gcc.exe",
+        "CMAKE_CXX_COMPILER": "g++.exe"
+      }
+    },
+    {
+      "name": "native-windows-debug",
+      "displayName": "WaveTrace 1.0.0 - Debug (UCRT64)",
+      "inherits": "native-windows",
+      "environment": { "WT_BUILD": "debug" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "native-windows", "configurePreset": "native-windows", "jobs": 4 },
+    { "name": "native-windows-debug", "configurePreset": "native-windows-debug", "jobs": 4 }
+  ],
+  "testPresets": [
+    { "name": "native-windows", "configurePreset": "native-windows", "output": {"outputOnFailure": true} },
+    { "name": "native-windows-debug", "configurePreset": "native-windows-debug", "output": {"outputOnFailure": true} }
+  ]
+}

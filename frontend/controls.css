@@ -1,0 +1,104 @@
+/* 快捷连接和详细设置共用的波特率编辑器。独立的下拉箭头与输入框均可用键盘操作。 */
+.baud-label { display: block; color: var(--hint); font-size: 12px; margin: 14px 0 5px; }
+.baud-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; min-width: 0; }
+.baud-field {
+    display: flex; align-items: center; flex: 1 1 143px; height: 35px; gap: 7px;
+    color: var(--hint); background: var(--field); font: 12px var(--mono);
+    border: 1px solid var(--hairline); border-radius: 7px;
+}
+.baud-field:focus-within { border-color: var(--mint); box-shadow: 0 0 0 2px var(--chip); }
+.baud-field:has([aria-invalid="true"]) { border-color: var(--red); }
+.baud-field > input {
+    width: 0; flex: 1; padding: 0 0 0 11px; border: none; background: transparent;
+    font: 600 14px var(--mono); color: var(--text); height: 100%; box-shadow: none;
+}
+.baud-dropdown {
+    position: relative; display: grid; place-items: center; height: 100%; width: 32px; border-left: 1px solid var(--edge);
+}
+.baud-dropdown > select, .baud-dropdown > select:disabled {
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; padding: 0;
+}
+.baud-dropdown:hover, .baud-dropdown:focus-within { color: var(--mint); background: var(--chip); }
+.baud-choices { display: flex; flex: 1 1 250px; gap: 5px; }
+.baud-choices button { font: 13px var(--mono); flex: 1; padding-inline: 5px; }
+.baud-choices button.on, .scan-picker button.on {
+    color: var(--mint); background: var(--chip); border-color: color-mix(in srgb, var(--mint) 48%, var(--edge));
+}
+.baud-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
+
+/* 取模演示与编辑画布并列，切换扫描方式时不改变编辑区大小。 */
+.scan-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.scan-picker button {
+    flex-direction: column; padding: 0; gap: 3px; height: 62px; color: var(--hint);
+    font-size: 12px; line-height: 16px; background: var(--panel); border-color: var(--hairline);
+}
+.scan-picker svg { width: 29px; height: 29px; }
+#studio[data-page="5"][data-tab="2"] .f-column:has(> .scan-preview) {
+    --scan-height: clamp(250px,calc(62vh - 175px),570px);
+    display: grid;
+    grid-template-columns: minmax(0,1fr) clamp(201px,31%,338px);
+    align-content: start; gap: 9px 12px;
+}
+.f-column:has(> .scan-preview) > :not(.f-canvas, .scan-preview) { grid-column: 1 / -1; }
+.f-column:has(> .scan-preview[hidden]) > .f-canvas { grid-column: 1 / -1; }
+.f-canvas[data-instrument="glyph"] { height: var(--scan-height); }
+.scan-preview {
+    display: flex; flex-direction: column; gap: 5px; min-width: 0; height: var(--scan-height);
+    border: 1px solid var(--edge); border-radius: 10px; background: var(--field);
+    padding: 10px 13px 12px; font-size: 12px; color: var(--hint);
+}
+.scan-heading, .scan-meta { display: flex; align-items: center; gap: 4px; }
+.scan-heading strong { font-size: 14px; color: var(--text); margin-right: auto; }
+.scan-heading button { height: 27px; }
+.scan-heading .icon { width: 26px; }
+.scan-heading .scan-order { padding-inline: 8px; }
+.scan-heading .scan-order[aria-pressed="true"] {
+    background: var(--chip); color: var(--mint); border-color: var(--mint);
+}
+.scan-area {
+    flex: 1; min-height: 0; container-type: size; display: grid; place-items: center;
+    margin: 4px 0;
+}
+.scan-board {
+    display: grid; width: min(100cqw,100cqh); aspect-ratio: 1;
+    grid-template-columns: repeat(16,minmax(0,1fr)); grid-template-rows: repeat(16,minmax(0,1fr));
+    gap: 1px; background: var(--panel); border: 1px solid var(--hairline); container-type: inline-size;
+}
+.scan-dot, .scan-group { background: color-mix(in srgb,var(--hint) 16%,var(--panel)); }
+.scan-dot.done { background: color-mix(in srgb,var(--mint) 80%,var(--panel)); }
+.scan-dot.head { background: #ff922b; box-shadow: inset 0 0 0 1px #9f4f1459; }
+.scan-board[data-axis="column"] .scan-dot:nth-child(n+113):nth-child(-n+128) { border-bottom: 1px solid var(--hairline); }
+.scan-board[data-axis="row"] .scan-dot:nth-child(16n+8) { border-right: 1px solid var(--hairline); }
+.scan-group { display: none; position: relative; }
+.scan-preview[data-view="order"] .scan-dot { display: none; }
+.scan-preview[data-view="order"] .scan-group { display: grid; place-items: center; }
+.scan-group span { position: absolute; font: 600 clamp(10px,5.4cqw,15px) var(--mono); white-space: nowrap; color: var(--text); }
+.scan-board[data-axis="column"] .scan-group span { transform: rotate(90deg); }
+.scan-group.done { background: var(--chip); }
+.scan-group.done span { color: var(--mint); }
+.scan-group.current { background: var(--mint); }
+.scan-group.current span { color: var(--accent-ink); }
+.light .scan-group.current span { color: white; }
+.scan-meta { justify-content: space-between; }
+.scan-meta strong { color: var(--text); }
+.scan-meta span { font: 13px var(--mono); color: var(--mint); }
+.scan-note { line-height: 1.5; text-wrap: balance; }
+@media (max-width: 1220px), (max-height: 760px) {
+    .scan-preview { padding: 7px 8px; gap: 3px; }
+    .scan-note { font-size: 11px; }
+    .scan-area { margin: 2px 0; }
+    .scan-heading strong { font-size: 13px; }
+    .scan-heading button.icon { width: 23px; }
+}
+@media (max-height: 760px) {
+    #studio[data-page="5"][data-tab="2"] .f-form { row-gap: 7px; padding-block: 10px; }
+    #studio[data-page="5"][data-tab="2"] #studioScroll { padding-block: 10px; }
+    .scan-picker button { height: 54px; }
+}
+@media (max-height: 710px) {
+    #studio[data-page="5"][data-tab="2"] .f-form { row-gap: 5px; }
+    #studio[data-page="5"][data-tab="2"] .f-form :is(.f-number, .f-combo, .f-button, .f-select, .f-input) {
+        height: 29px; min-height: 29px;
+    }
+    #studio[data-page="5"][data-tab="2"] .f-column:has(> .scan-preview) { gap: 6px; }
+}

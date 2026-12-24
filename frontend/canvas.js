@@ -1,0 +1,624 @@
+// HTML 仪表只缓存当前预览。冻结、精确取样、极值、触发与导出由持有原始帧的 C++ 会话处理。
+(() => {
+    'use strict';
+    const views = new WeakMap();
+    const aqua = '#56dfc2', amber = '#ffc574', ink = '#deebff', dim = '#92aac9', grid = '#24364d';
+    const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+    const num = (v, digits = 5) => Number.isFinite(v) ? String(+v.toPrecision(digits)) : '—';
+    const clock = ms => {
+        const t = new Date(ms);
+        return t.toTimeString().slice(0, 8) + '.' + String(t.getMilliseconds()).padStart(3, '0');
+    };
+    function text(g, value, x, y, color = dim, align = 'left', max = 1e4, size = 12) {
+        g.font = size + 'px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+        g.textAlign = align;
+        g.textBaseline = 'middle';
+        g.fillStyle = color;
+        g.fillText(value, x, y, Math.max(1, max));
+    }
+    function line(g, x, y, x2, y2, color = grid, width = 1) {
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x2, y2);
+        g.stroke();
+    }
+    function dot(g, x, y, color, radius = 3) {
+        g.fillStyle = color;
+        g.beginPath();
+        g.arc(x, y, radius, 0, 2 * Math.PI);
+        g.fill();
+    }
+    function path(g, points, x, y, color, marks = false) {
+        if (!points.length) return;
+        g.strokeStyle = color;
+        g.lineWidth = 1.75;
+        g.lineJoin = 'round';
+        g.beginPath();
+        for (let i = 0; i < points.length; i += 2)
+            g.lineTo(x(points[i]), y(points[i + 1]));
+        g.stroke();
+        if (marks || points.length === 2)
+            for (let i = 0; i < points.length; i += 2)
+                dot(g, x(points[i]), y(points[i + 1]), color, 2.7);
+    }
+    function gridLines(g, r, xLabel, yLabel) {
+        const nx = clamp(Math.floor(r.w / 96), 2, 10);
+        const ny = clamp(Math.floor(r.h / 52), 2, 8);
+        for (let j = 0; j <= nx; ++j) {
+            const x = Math.round(r.x + r.w * j / nx) + .5;
+            line(g, x, r.y, x, r.y + r.h);
+            text(g, xLabel(j / nx), x, r.y + r.h + 15, dim, j === nx ? 'right' : 'center', r.w / nx - 4);
+        }
+        for (let i = 0; i <= ny; ++i) {
+            const y = Math.round(r.y + r.h * (1 - i / ny)) + .5;
+            line(g, r.x, y, r.x + r.w, y);
+            text(g, yLabel(i / ny), r.x - 9, y, dim, 'right', r.x - 13);
+        }
+    }
+    const inside = (point, rect) => point && rect && point.x >= rect.x && point.x <= rect.x + rect.w &&
+        point.y >= rect.y && point.y <= rect.y + rect.h;
+
+    class Plot {
+        constructor(canvas) {
+            this.c = canvas;
+            this.g = canvas.getContext('2d');
+            this.track();
+            this.observer = new ResizeObserver(() => this.draw());
+            this.observer.observe(canvas);
+        }
+        show(data, emit) {
+            this.d = data;
+            this.emit = emit;
+            this.draw();
+        }
+        track() {
+            this.c.onpointermove = e => {
+                this.pointer = {x: e.offsetX, y: e.offsetY};
+                this.draw();
+            };
+            this.c.onpointerleave = () => { this.pointer = null; this.draw(); };
+        }
+        draw() {
+            const {g, c, d} = this;
+            const w = c.clientWidth, h = c.clientHeight;
+            if (!d || w < 50 || h < 35) return;
+            const ratio = window.devicePixelRatio || 1;
+            const width = Math.round(w * ratio), height = Math.round(h * ratio);
+            if (c.width !== width) c.width = width;
+            if (c.height !== height) c.height = height;
+            g.setTransform(ratio, 0, 0, ratio, 0, 0);
+            g.clearRect(0, 0, w, h);
+            g.save();
+            this.paint(g, w, h, d);
+            g.restore();
+        }
+    }
+
+    // 悬停在前端查询压缩曲线，落点传回绝对毫秒，后端再用完整数据定位 A / B。
+    function nearest(points, t) {
+        let low = 0, high = points.length / 2;
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            if (points[2 * mid] < t) low = mid + 1;
+            else high = mid;
+        }
+        const i = low * 2;
+        return points[i && (i >= points.length || t - points[i - 2] <= points[i] - t) ? i - 1 : i + 1];
+    }
+
+    class ScopePlot extends Plot {
+        track() {
+            const c = this.c;
+            c.oncontextmenu = e => e.preventDefault();
+            c.onpointerdown = e => {
+                if (!e.isPrimary || !this.plot) return;
+                const index = this.legendAt(e.offsetX, e.offsetY);
+                if (index >= 0) {
+                    this.emit({op: 'channel', index, isolate: e.button === 2});
+                } else if (!e.button && inside({x: e.offsetX, y: e.offsetY}, this.plot)) {
+                    c.setPointerCapture(e.pointerId);
+                    this.drag = {x: e.offsetX, y: e.offsetY, last: e.offsetX, sent: 0, moved: false};
+                }
+            };
+            c.onpointermove = e => {
+                this.pointer = {x: e.offsetX, y: e.offsetY};
+                if (this.drag && c.hasPointerCapture(e.pointerId)) {
+                    if (Math.abs(e.offsetX - this.drag.x) > 4) this.drag.moved = true;
+                    if (this.drag.moved && performance.now() - this.drag.sent > 80) this.pan(e.offsetX);
+                }
+                this.draw();
+            };
+            c.onpointerup = e => {
+                if (!this.drag || !c.hasPointerCapture(e.pointerId)) return;
+                if (this.drag.moved) this.pan(e.offsetX);
+                else if (inside({x:e.offsetX, y:e.offsetY}, this.plot)) {
+                    const fraction = (e.offsetX - this.plot.x) / this.plot.w;
+                    this.emit({op:'cursor', ms:this.d.end - (1 - fraction) * this.d.span,
+                        secondary:e.shiftKey});
+                }
+                this.drag = null;
+                this.draw();
+            };
+            c.onlostpointercapture = () => { this.drag = null; };
+            c.onpointerleave = () => { this.pointer = null; this.draw(); };
+            c.ondblclick = e => {
+                if (inside({x:e.offsetX, y:e.offsetY}, this.plot)) this.emit({op:'reset'});
+            };
+            c.addEventListener('wheel', event => {
+                if (!inside({x:event.offsetX, y:event.offsetY}, this.plot)) return;
+                event.preventDefault();
+                this.anchor = (event.offsetX - this.plot.x) / this.plot.w;
+                this.steps = (this.steps || 0) - Math.sign(event.deltaY);
+                if (this.wheelTimer) return;
+                this.wheelTimer = setTimeout(() => {
+                    if (this.steps && c.isConnected)
+                        this.emit({op:'zoom', anchor:this.anchor, steps:clamp(this.steps, -12, 12)});
+                    this.steps = this.wheelTimer = 0;
+                }, 65);
+            }, {passive:false});
+        }
+        pan(x) {
+            const fraction = (x - this.drag.last) / this.plot.w;
+            if (fraction) this.emit({op:'pan', fraction});
+            this.drag.last = x;
+            this.drag.sent = performance.now();
+        }
+        legendAt(x, y) {
+            if (y < 5 || x < 0 || x >= this.c.clientWidth) return -1;
+            const i = Math.floor((y - 5) / 26) * this.cols + Math.floor(x / this.cell);
+            return i < this.d.channels.length ? i : -1;
+        }
+        paint(g, w, h, d) {
+            const cols = this.cols = clamp(Math.floor(w / 144), 2, 8);
+            this.cell = w / cols;
+            const top = 18 + Math.ceil(d.channels.length / cols) * 26;
+            const r = this.plot = {x:64, y:top, w:Math.max(1, w - 82), h:Math.max(1, h - top - 60)};
+            const over = this.pointer && this.legendAt(this.pointer.x, this.pointer.y);
+            const hover = inside(this.pointer, r) && !this.drag;
+            const time = hover ? d.span * (this.pointer.x - r.x) / r.w : 0;
+            this.c.style.cursor = this.drag ? 'grabbing' : hover ? 'crosshair' :
+                over != null && over >= 0 ? 'pointer' : 'default';
+            this.c.title = '';
+            let lo = Infinity, hi = -Infinity;
+            d.channels.forEach((ch, i) => {
+                if (ch.visible && ch.count) {
+                    lo = Math.min(lo, ch.min);
+                    hi = Math.max(hi, ch.max);
+                }
+                const x = i % cols * this.cell + 12, y = 18 + Math.floor(i / cols) * 26;
+                const value = hover && ch.points.length ? nearest(ch.points, time) :
+                    d.a ? d.a.values[i] : ch.last;
+                line(g, x, y - 6, x, y + 6, ch.visible ? ch.color : '#486076', 4);
+                text(g, ch.label, x + 10, y, ch.visible ? ink : dim, 'left', this.cell * .45 - 14);
+                text(g, num(value), x + this.cell - 24, y, ch.visible ? ch.color : dim, 'right', this.cell * .45);
+                if (i === over) this.c.title = ch.label + '   ·   ' + ch.count + ' 个采样\n最小 ' +
+                    num(ch.min) + '   最大 ' + num(ch.max) + '\n平均 ' + num(ch.mean) + '   峰峰值 ' +
+                    num(ch.count ? ch.max - ch.min : null) + '\n单击切换可见性，右键单独显示';
+            });
+            for (let i = 1; i < d.comparison.length; i += 2) {
+                lo = Math.min(lo, d.comparison[i]);
+                hi = Math.max(hi, d.comparison[i]);
+            }
+            const empty = !Number.isFinite(lo);
+            if (empty) { lo = -1; hi = 1; }
+            const margin = hi > lo ? (hi - lo) * .09 : Math.max(.1, Math.abs(hi) * .1);
+            lo = d.manual ? d.low : lo - margin;
+            hi = d.manual ? d.high : hi + margin;
+            const px = t => r.x + r.w * t / d.span;
+            const py = v => r.y + r.h * (1 - clamp((v - lo) / (hi - lo), -2, 3));
+            gridLines(g, r, f => num((f - 1) * d.span / 1000, 4) + ' s', f => num(lo + (hi - lo) * f, 4));
+            if (empty) text(g, d.channels.length ? '当前窗口没有可见采样' : '等待遥测数据',
+                r.x + r.w / 2, r.y + r.h / 2, dim, 'center');
+            g.save();
+            g.beginPath();
+            g.rect(r.x - 2, r.y, r.w + 4, r.h + 1);
+            g.clip();
+            if (d.comparison.length) {
+                g.setLineDash([5, 4]);
+                path(g, d.comparison, px, py, ink);
+                g.setLineDash([]);
+                text(g, '参考   ' + d.reference, r.x + r.w - 10, r.y + 16, ink, 'right', r.w / 2);
+            }
+            for (const ch of d.channels) if (ch.visible) path(g, ch.points, px, py, ch.color);
+            const marker = (s, label, color) => {
+                if (!s || s.ms < d.end - d.span || s.ms > d.end) return;
+                const x = px(s.ms - d.end + d.span);
+                g.setLineDash([5, 4]);
+                line(g, x, r.y, x, r.y + r.h, color);
+                g.setLineDash([]);
+                text(g, label, x > w - 40 ? x - 14 : x + 6, r.y + 13, color);
+                d.channels.forEach((ch, i) => {
+                    if (ch.visible && Number.isFinite(s.values[i])) {
+                        dot(g, x, py(s.values[i]), '#0e182a', 5);
+                        dot(g, x, py(s.values[i]), ch.color, 3.5);
+                    }
+                });
+            };
+            marker(d.a, 'A', ink);
+            marker(d.b, 'B', amber);
+            if (hover) {
+                const {x, y} = this.pointer;
+                g.setLineDash([3, 4]);
+                line(g, x, r.y, x, r.y + r.h, dim);
+                line(g, r.x, y, r.x + r.w, y, dim);
+            }
+            g.restore();
+            let summary = (d.frozen ? '已冻结' : '实时') + '    ·    ' + num(d.span / 1000) + ' s';
+            if (d.end) summary += '    ·    ' + clock(hover ? d.end - d.span + time : d.end);
+            if (d.a) summary += '     A #' + d.a.frame + '    ' + clock(d.a.ms);
+            if (d.b) summary += '     B #' + d.b.frame + '    ' + clock(d.b.ms);
+            if (d.a && d.b) {
+                summary += '     Δt  ' + (d.b.ms - d.a.ms) + ' ms';
+                const i = d.channels.findIndex((ch, n) => ch.visible && Number.isFinite(d.b.values[n]) &&
+                    Number.isFinite(d.a.values[n]));
+                if (i >= 0) summary += '     Δ' + d.channels[i].label + '  ' + num(d.b.values[i] - d.a.values[i]);
+            } else if (w > 670) summary += '       单击选 A    Shift + 单击选 B    滚轮缩放    拖动平移    双击复位';
+            text(g, summary, 14, h - 16, dim, 'left', w - 28);
+        }
+    }
+
+    class SpectrumPlot extends Plot {
+        paint(g, w, h, d) {
+            const n = d.bins.length - 1;
+            if (n <= 0) {
+                text(g, d.hint || '等待频谱数据', w / 2, h / 2, dim, 'center', w - 28);
+                return;
+            }
+            const peak = Math.max(...d.bins), max = peak > 0 ? peak * 1.18 : 1;
+            const r = {x: 64, y: 45, w:w - 88, h:h - 106};
+            const x = k => r.x + r.w * k / n;
+            const y = amplitude => r.y + r.h * (1 - amplitude / max);
+            text(g, d.title, 16, 20, ink, 'left', w - 32, 13);
+            gridLines(g, r, t => num(t * d.rate / 2), f => num(max * f, 4));
+            const fade = g.createLinearGradient(0, r.y, 0, r.y + r.h);
+            fade.addColorStop(0, '#52d0e885');
+            fade.addColorStop(1, '#52d0e803');
+            g.beginPath();
+            for (let k = 0; k <= n; ++k) g.lineTo(x(k), y(d.bins[k]));
+            g.strokeStyle = aqua;
+            g.lineWidth = 1.65;
+            g.stroke();
+            g.lineTo(x(n), y(0));
+            g.lineTo(x(0), y(0));
+            g.fillStyle = fade;
+            g.fill();
+            const hover = inside(this.pointer, r);
+            const k = hover ? Math.round((this.pointer.x - r.x) / r.w * n) : d.bins.indexOf(peak);
+            g.setLineDash([4, 5]);
+            line(g, x(k), r.y, x(k), r.y + r.h, amber);
+            dot(g, x(k), y(d.bins[k]), amber, 4);
+            text(g, (hover ? '光标' : '主峰') + '    ' + num(k * d.rate / (2 * n)) + ' Hz    幅值 ' +
+                num(d.bins[k]), w - 16, h - 16, ink, 'right', w - 30);
+            if (w > 510) text(g, d.hint, 16, h - 16);
+        }
+    }
+
+    class MeterPlot extends Plot {
+        track() {}
+        paint(g, width, height, d) {
+            const cx = width / 2, h = d.trend.length >= 2 && height >= 180 ? height * .66 : height;
+            const c = d.alert ? '#ff755e' : d.color;
+            const value = num(d.value) + (d.unit ? ' ' + d.unit : '');
+            const fraction = Number.isFinite(d.value) ? clamp((d.value - d.min) / (d.max - d.min), 0, 1) : 0;
+            if (d.style === 0) {
+                const r = Math.min(cx * .84, (h - 36) / 1.32);
+                const cy = 10 + r + Math.max(0, h - 36 - 1.32 * r) / 2;
+                const angle = t => Math.PI * (-1.1 + t * 1.2);
+                const unit = t => [Math.cos(angle(t)), Math.sin(angle(t))];
+                g.lineCap = 'round';
+                for (const [portion, tone] of [[1, grid], [fraction, c]]) {
+                    g.lineWidth = 6;
+                    g.strokeStyle = tone;
+                    g.beginPath();
+                    g.arc(cx, cy, Math.max(1, r), angle(0), angle(portion));
+                    g.stroke();
+                }
+                for (let i = 0; i <= 20; ++i) {
+                    const [x, y] = unit(i / 20), inner = r * (i % 5 ? .79 : .71);
+                    line(g, cx + .86 * r * x, cy + .86 * r * y, cx + inner * x, cy + inner * y, dim);
+                }
+                const [x, y] = unit(fraction);
+                line(g, cx, cy, cx + .66 * r * x, cy + .66 * r * y, c, 2.5);
+                dot(g, cx, cy, c, 4);
+                text(g, num(d.min, 3), 12, h - 11, dim, 'left', width * .2);
+                text(g, num(d.max, 3), width - 12, h - 11, dim, 'right', width * .2);
+                text(g, value, cx, h - 12, c, 'center', width * .52, 18);
+            } else if (d.style === 3) {
+                const on = Number.isFinite(d.value) && (d.alarm ? d.alert : d.value !== 0);
+                const radius = Math.min(h * .2, 28);
+                if (on) dot(g, cx, h * .36, c + '24', radius + 8);
+                dot(g, cx, h * .36, on ? c : grid, radius);
+                text(g, value, cx, h * .8, ink, 'center', width - 24, 17);
+            } else {
+                text(g, value, cx, d.style === 2 ? h * .39 : h / 2, c, 'center', width - 30, clamp(h / 4, 18, 35));
+                if (d.style === 2) {
+                    g.lineCap = 'round';
+                    line(g, 18, h * .71, width - 18, h * .71, grid, 9);
+                    if (fraction > 0) line(g, 18, h * .71, 18 + (width - 36) * fraction, h * .71, c, 9);
+                }
+            }
+            if (h !== height) {
+                const lo = Math.min(...d.trend), hi = Math.max(...d.trend);
+                const series = d.trend.flatMap((v, i) => [i, v]);
+                path(g, series, i => 12 + i * (width - 24) / (d.trend.length - 1),
+                    v => h + 8 + (height - h - 35) * (hi === lo ? .5 : (hi - v) / (hi - lo)), c);
+                text(g, '最小 ' + num(lo) + '     最大 ' + num(hi), cx, height - 13, dim, 'center', width - 20);
+            }
+            if (d.alert) text(g, '越限', 8, 13, '#ff755e');
+        }
+    }
+
+    class LogicPlot extends Plot {
+        paint(g, w, h, d) {
+            const rows = d.rows;
+            if (rows.length < 2 || !d.lanes.length) {
+                text(g, '等待数字采样', w / 2, h / 2, dim, 'center');
+                return;
+            }
+            const lo = rows[0][0], hi = rows.at(-1)[0];
+            const x = i => 65 + (w - 80) * (hi > lo ? (rows[i][0] - lo) / (hi - lo) : i / (rows.length - 1));
+            const height = (h - 28) / d.lanes.length;
+            const hover = this.pointer && this.pointer.x >= x(0) && this.pointer.x <= x(rows.length - 1);
+            let pos = 0;
+            if (hover) while (pos + 1 < rows.length && x(pos + 1) <= this.pointer.x) ++pos;
+            d.lanes.forEach((name, lane) => {
+                const c = [aqua, '#79afff', amber, '#d2a6ff'][lane];
+                const top = 3 + height * lane;
+                const y = i => top + height * (rows[i][lane + 1] ? .16 : .84);
+                text(g, name, 10, top + height / 2, c);
+                line(g, 65, top + height, w - 15, top + height);
+                g.strokeStyle = c;
+                g.lineWidth = 1.8;
+                g.beginPath();
+                g.moveTo(x(0), y(0));
+                for (let i = 1; i < rows.length; i++) {
+                    g.lineTo(x(i), y(i - 1));
+                    g.lineTo(x(i), y(i));
+                }
+                g.stroke();
+                if (hover) dot(g, this.pointer.x, y(pos), c);
+            });
+            text(g, num(lo), 65, h - 12);
+            text(g, num(hi), w - 15, h - 12, dim, 'right');
+            if (hover) {
+                g.setLineDash([3, 4]);
+                line(g, this.pointer.x, 4, this.pointer.x, h - 25, dim);
+                text(g, 't = ' + num(rows[pos][0], 8), w / 2, h - 12, ink, 'center');
+            }
+        }
+    }
+
+    class TrendPlot extends Plot {
+        paint(g, w, h, d) {
+            if (!d.count) {
+                text(g, '等待 CAN 信号', w / 2, h / 2, dim, 'center');
+                return;
+            }
+            let lo = Infinity, hi = -Infinity;
+            for (let i = 1; i < d.points.length; i += 2) {
+                lo = Math.min(lo, d.points[i]);
+                hi = Math.max(hi, d.points[i]);
+            }
+            const x = i => 70 + (w - 86) * i / Math.max(1, d.count - 1);
+            const y = v => 16 + (h - 32) * (hi === lo ? .5 : (hi - v) / (hi - lo));
+            text(g, num(hi), 8, 16);
+            text(g, num(lo), 8, h - 16);
+            line(g, 70, 16, w - 16, 16);
+            line(g, 70, h - 16, w - 16, h - 16);
+            path(g, d.points, x, y, aqua, d.count < 24);
+            if (this.pointer && this.pointer.x >= 70 && this.pointer.x <= w - 16) {
+                const at = Math.round((this.pointer.x - 70) * (d.count - 1) / (w - 86));
+                const value = nearest(d.points, at);
+                dot(g, this.pointer.x, y(value), amber, 4);
+                text(g, num(value), 8, h / 2, amber);
+            }
+        }
+    }
+
+    // 这里解的是原始点阵（逐行低位在前）或 RGBA，字库的最终扫描顺序由打包器决定。
+    function pixels(frame) {
+        const {w, h} = frame;
+        const tile = document.createElement('canvas');
+        tile.width = w;
+        tile.height = h;
+        const g = tile.getContext('2d');
+        const bytes = atob(frame.bytes);
+        const image = g.createImageData(w, h);
+        if (frame.mono) {
+            const stride = Math.ceil(w / 8);
+            for (let i = 0; i < w * h; ++i) {
+                const x = i % w, y = Math.floor(i / w);
+                const black = bytes.charCodeAt(y * stride + (x >> 3)) & (1 << (x & 7));
+                const tone = black ? 0 : 255;
+                image.data[4 * i] = image.data[4 * i + 1] = image.data[4 * i + 2] = tone;
+                image.data[4 * i + 3] = 255;
+            }
+        } else {
+            for (let i = 0; i < bytes.length; ++i) image.data[i] = bytes.charCodeAt(i);
+        }
+        g.putImageData(image, 0, 0);
+        return {tile, revision:frame.revision};
+    }
+
+    // 每个字模独立记录本笔命中的格子。同一个位掩码既驱动预览，也提交给 C++。
+    class StrokeMask {
+        constructor(frame, erase) {
+            this.stride = Math.ceil(frame.w / 8);
+            this.bits = new Uint8Array(this.stride * frame.h);
+            this.tile = document.createElement('canvas');
+            this.tile.width = frame.w;
+            this.tile.height = frame.h;
+            this.g = this.tile.getContext('2d');
+            this.g.fillStyle = erase ? '#fff' : '#000';
+        }
+        mark(x, y) {
+            const offset = y * this.stride + (x >> 3), bit = 1 << (x & 7);
+            if (this.bits[offset] & bit) return;
+            this.bits[offset] |= bit;
+            this.g.fillRect(x, y, 1, 1);
+        }
+        segment(x0, y0, x1, y1) {
+            // 沿较长的轴逐格前进。快拖也不跳格，反向擦除时经过相同的格子。
+            const dx = x1 - x0, dy = y1 - y0;
+            const steps = Math.max(Math.abs(dx), Math.abs(dy));
+            this.mark(x0, y0);
+            for (let i = 1; i <= steps; ++i)
+                this.mark(x0 + Math.round(i * dx / steps), y0 + Math.round(i * dy / steps));
+        }
+    }
+
+    class GlyphPlot extends Plot {
+        fit() {
+            this.zoom = 1;
+            this.pan = {x:0, y:0};
+            this.pending = [];
+            this.drag = null;
+            this.c.style.cursor = 'crosshair';
+        }
+        track() {
+            const c = this.c;
+            this.tiles = [];
+            this.preview = document.createElement('canvas');
+            this.fit();
+            c.oncontextmenu = e => e.preventDefault();
+            c.onpointerdown = e => {
+                if (!e.isPrimary || !this.scale || !this.d || e.button > 2) return;
+                c.setPointerCapture(e.pointerId);
+                this.drag = {id:e.pointerId, x:e.offsetX, y:e.offsetY, shift:e.shiftKey || e.button === 1,
+                    erase:e.button === 2, masks:new Map()};
+                if (this.drag.shift) c.style.cursor = 'grabbing';
+                else this.addPoint(e);
+            };
+            c.onpointermove = e => {
+                if (this.drag?.id !== e.pointerId || !c.hasPointerCapture(e.pointerId)) return;
+                if (this.drag.shift) {
+                    this.pan.x += e.offsetX - this.drag.x;
+                    this.pan.y += e.offsetY - this.drag.y;
+                    this.drag.x = e.offsetX;
+                    this.drag.y = e.offsetY;
+                    this.draw();
+                } else this.addPoint(e);
+            };
+            c.onpointerup = e => {
+                if (this.drag?.id !== e.pointerId || !c.hasPointerCapture(e.pointerId)) return;
+                if (!this.drag.shift) this.addPoint(e);
+                const {masks, erase} = this.drag;
+                this.drag = null;
+                c.style.cursor = 'crosshair';
+                this.commit(masks, erase);
+            };
+            c.onpointercancel = c.onlostpointercapture = e => {
+                if (this.drag?.id !== e.pointerId) return;
+                this.drag = null;
+                c.style.cursor = 'crosshair';
+                this.draw();
+            };
+            c.addEventListener('wheel', e => {
+                e.preventDefault();
+                const next = clamp(this.zoom * Math.pow(1.22, -Math.sign(e.deltaY)), .1, 512);
+                const x = e.offsetX - c.clientWidth / 2, y = e.offsetY - c.clientHeight / 2;
+                this.pan.x = x + (this.pan.x - x) * next / this.zoom;
+                this.pan.y = y + (this.pan.y - y) * next / this.zoom;
+                this.zoom = next;
+                if (this.drag) this.drag.last = null;
+                this.draw();
+            }, {passive:false});
+        }
+        commit(masks, erase) {
+            // 单帧最大 256 × 256，每批 32 帧经 Base64 编码后仍小于 WebView 的 512 KiB 限制。
+            const entries = [...masks];
+            for (let i = 0; i < entries.length; i += 32) {
+                const batch = entries.slice(i, i + 32);
+                const seq = ++this.sequence;
+                this.pending.push({seq, masks:new Map(batch)});
+                this.emit({op:'stroke', fit:this.d.fit, erase, seq, continued:i > 0,
+                    masks:batch.map(([index, mask]) => ({index, bits:btoa(String.fromCharCode(...mask.bits))}))});
+            }
+        }
+        addPoint(e) {
+            let x = Math.floor((e.offsetX - this.ox) / this.scale);
+            const y = Math.floor((e.offsetY - this.oy) / this.scale);
+            const {frames} = this.d, {masks, last, erase} = this.drag;
+            let index = 0;
+            while (index < frames.length && x >= frames[index].w) x -= frames[index++].w + 1;
+            // 字符之间有一列留白，旋转后的半宽字符还可能有不同高度。越界后重新起笔。
+            if (x < 0 || index === frames.length || y < 0 || y >= frames[index].h) {
+                this.drag.last = null;
+                return;
+            }
+            if (last?.index === index && last.x === x && last.y === y) return;
+            if (!masks.has(index)) masks.set(index, new StrokeMask(frames[index], erase));
+            const mask = masks.get(index);
+            if (last?.index === index) mask.segment(last.x, last.y, x, y);
+            else mask.mark(x, y);
+            this.drag.last = {index, x, y};
+            this.draw();
+        }
+        composite(index, tile) {
+            // 先在 1:1 像素上合成后再放大。分层放大时，非整数缩放会让边缘像素叠色两次。
+            const active = this.drag?.masks.get(index);
+            if (!active && !this.pending.some(stroke => stroke.masks.has(index))) return tile;
+            const preview = this.preview;
+            if (preview.width !== tile.width) preview.width = tile.width;
+            if (preview.height !== tile.height) preview.height = tile.height;
+            const g = preview.getContext('2d');
+            g.clearRect(0, 0, tile.width, tile.height);
+            g.drawImage(tile, 0, 0);
+            for (const stroke of this.pending) {
+                const layer = stroke.masks.get(index);
+                if (layer) g.drawImage(layer.tile, 0, 0);
+            }
+            if (active) g.drawImage(active.tile, 0, 0);
+            return preview;
+        }
+        paint(g, w, h, d) {
+            if (!d.frames?.length) return;
+            if (this.fitId !== d.fit) {
+                this.fitId = d.fit;
+                this.fit();
+            }
+            // 保留尚未确认的笔迹，避免连续落笔时较早的回包覆盖新笔。
+            this.sequence = Math.max(this.sequence || 0, d.seq);
+            while (this.pending.length && this.pending[0].seq <= d.seq) this.pending.shift();
+            this.tiles.length = d.frames.length;
+            const s = this.scale = this.zoom * Math.min((w - 24) / d.width, (h - 24) / d.height);
+            let left = this.ox = (w - d.width * s) / 2 + this.pan.x;
+            const top = this.oy = (h - d.height * s) / 2 + this.pan.y;
+            g.imageSmoothingEnabled = false;
+            d.frames.forEach((f, i) => {
+                if (left < w && left + f.w * s >= 0) {
+                    if (this.tiles[i]?.revision !== f.revision) this.tiles[i] = pixels(f);
+                    g.drawImage(this.composite(i, this.tiles[i].tile), left, top, f.w * s, f.h * s);
+                    if (s >= 6) {
+                        const c = '#6581a467';
+                        for (let j = 1; j < f.w; ++j)
+                            line(g, left + j * s, top, left + j * s, top + f.h * s, c);
+                        for (let j = 1; j < f.h; ++j)
+                            line(g, left, top + j * s, left + f.w * s, top + j * s, c);
+                    }
+                }
+                left += (f.w + 1) * s;
+            });
+        }
+    }
+
+    const kinds = {scope:ScopePlot, attitude:window.AxisView, fft:SpectrumPlot, meter:MeterPlot,
+        logic:LogicPlot, dbc:TrendPlot, glyph:GlyphPlot};
+    window.paintInstrument = (canvas, data, emit) => {
+        const kind = data.instrument || data.name;
+        if (!Object.hasOwn(kinds, kind)) return;
+        let view = views.get(canvas);
+        if (!view || view.kind !== kind) {
+            view?.observer.disconnect();
+            canvas.style.background = '#0e182a';
+            canvas.style.touchAction = 'none';
+            view = new kinds[kind](canvas);
+            view.kind = kind;
+            views.set(canvas, view);
+        }
+        if (kind === 'attitude') view.showModel(data);
+        else view.show(data, emit);
+    };
+})();

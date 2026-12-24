@@ -1,0 +1,31 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QMap>
+#include <QWidget>
+#include <memory>
+
+class AnalysisPanel final : public QWidget {
+    Q_OBJECT
+public:
+    explicit AnalysisPanel(QWidget *parent = nullptr);
+    ~AnalysisPanel() override;
+    // 入参是采样毫秒时间和会话内帧号。时间相同的帧仍独立保存。
+    void addSample(qint64 timeMs, quint64 id, const QMap<QString, double> &values);
+    void clearData();
+    void setPage(int page); // 0 波形，1 姿态，2 仪表盘，3 频谱。
+    QJsonObject settings() const;
+    void setSettings(const QJsonObject &settings);
+    void selectFrame(quint64 id);
+
+signals:
+    void frameSelected(quint64 id);
+    void sendRequested(const QByteArray &data);
+    void alarm(quint64 id, const QString &message);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d;
+};
+
+bool analysisSelfTest(QString *error);

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN" class="light" data-design="mist">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>WaveTrace 1.0.0 工作台</title>
+<!-- styles -->
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace<small>1.0.0</small></div>
+  <button class="quiet project" data-page="0" title="本机配置"><i data-icon="folder"></i><span id="project">本机配置</span><i data-icon="down"></i></button>
+  <div class="spacer"></div>
+  <button class="icon" id="newSession" title="新建独立会话 · Ctrl + N"><i data-icon="plus"></i></button>
+  <div class="designs">
+    <button class="quiet" id="theme" title="外观主题" aria-haspopup="true" aria-expanded="false"><i data-icon="palette"></i>外观<i data-icon="down"></i></button>
+    <div id="designMenu" hidden>
+      <h2>外观主题</h2>
+      <div id="designOptions"></div>
+    </div>
+  </div>
+  <span class="divider"></span>
+  <button id="device" class="quiet" title="配置数据源"><b class="led"></b><span id="caption">未连接</span><i data-icon="down"></i></button>
+  <button id="record" disabled><i data-icon="record"></i><span>录制</span></button>
+  <button id="connect" class="primary"><i data-icon="plug"></i><span>连接设备</span></button>
+</header>
+<nav aria-label="工作区">
+  <button data-screen="desk" class="chosen"><i data-icon="grid"></i>工作台</button>
+  <button data-screen="terminal"><i data-icon="terminal"></i>终端</button>
+  <button data-screen="scope"><i data-icon="pulse"></i>波形</button>
+  <button data-screen="axis"><i data-icon="axis"></i>姿态</button>
+  <button data-page="3"><i data-icon="spectrum"></i>分析</button>
+  <hr>
+  <button data-screen="tools"><i data-icon="toolbox"></i>工具箱</button>
+  <button data-page="2"><i data-icon="layers"></i>协议</button>
+  <button data-page="4"><i data-icon="history"></i>回放</button>
+  <button data-page="6"><i data-icon="test"></i>测试</button>
+  <div class="spacer"></div>
+  <button id="help" title="使用指南与快捷键 · F1"><i data-icon="help"></i>帮助</button>
+</nav>
+<main id="panels" data-screen="desk">
+  <div id="transport" hidden></div>
+  <section id="studio" class="panel">
+    <div class="bar studio-bar">
+      <h2><i id="studioIcon" data-icon="layers"></i><span id="studioName"></span></h2>
+      <div id="studioTabs"></div><div class="spacer"></div>
+      <button class="quiet" id="linkLog" hidden><i data-icon="terminal"></i>联动终端</button>
+      <button class="quiet" id="allTools" data-screen="tools" hidden><i data-icon="toolbox"></i>全部工具</button>
+      <button class="icon" id="back" title="返回上一视图 · Esc"><i data-icon="close"></i></button>
+    </div>
+    <div id="studioScroll">
+      <div id="studioLayout">
+        <aside id="deviceTypes" hidden></aside>
+        <div id="formContent"></div>
+        <canvas id="calculatorView" hidden aria-label="硬件参数示意图"></canvas>
+        <div id="deviceActions" hidden><button class="primary" id="openDevice">连接</button></div>
+      </div>
+    </div>
+  </section>
+  <section id="scope" class="panel">
+    <div class="bar">
+      <h2><i data-icon="pulse"></i>实时波形</h2>
+      <span id="sampleRate" class="tag"></span><div class="spacer"></div>
+      <button id="channels" class="quiet" title="选择通道"><i data-icon="tune"></i>通道</button>
+      <select id="duration" title="时间窗口"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+      <button class="icon" data-page="3" title="波形分析、游标与触发"><i data-icon="spectrum"></i></button>
+      <button class="icon" id="hold" title="暂停波形"><i data-icon="pause"></i></button>
+      <button class="icon" data-grow="scope" title="展开波形"><i data-icon="expand"></i></button>
+    </div>
+    <div class="scene plot-scene">
+      <canvas id="plot" aria-label="实时多通道曲线"></canvas>
+      <div class="empty" id="plotHint"><p>等待采样数据</p><button id="chooseDevice" class="primary"><i data-icon="plug"></i>连接设备</button></div>
+      <button id="realtime" hidden><i data-icon="play"></i>回到实时</button>
+    </div>
+    <div id="legend"></div>
+    <div class="flyout" id="channelList" hidden></div>
+  </section>
+  <section id="axis" class="panel">
+    <div class="bar">
+      <h2><i data-icon="axis"></i>三轴姿态</h2><span class="tag" id="axisMode">等待数据</span>
+      <div class="spacer"></div>
+      <button id="axisZero" class="quiet" title="将当前姿态设为参考零点">归零</button>
+      <button class="icon" data-page="3" data-tab="1" title="姿态映射与滤波"><i data-icon="tune"></i></button>
+      <button id="axisHome" class="icon" title="复位视角"><i data-icon="reset"></i></button>
+      <button class="icon" data-grow="axis" title="展开姿态"><i data-icon="expand"></i></button>
+    </div>
+    <div class="scene axis-scene">
+      <canvas id="triad" aria-label="可拖动旋转视角的 XYZ 坐标轴"></canvas>
+      <div class="hint"><i data-icon="orbit"></i>拖动旋转</div>
+    </div>
+    <div class="metrics" id="angles">
+      <div><span><b>X</b> 横滚 Roll</span><strong id="roll">—</strong></div>
+      <div><span><b>Y</b> 俯仰 Pitch</span><strong id="pitch">—</strong></div>
+      <div><span><b>Z</b> 偏航 Yaw</span><strong id="yaw">—</strong></div>
+    </div>
+  </section>
+  <section id="terminal" class="panel">
+    <div class="bar">
+      <h2><i data-icon="terminal"></i>数据终端</h2><span id="eventCount" class="tag">0</span>
+      <div class="spacer"></div>
+      <label class="find"><i data-icon="search"></i><input id="search" placeholder="筛选报文" maxlength="120" aria-label="筛选报文"></label>
+      <select title="收发方向" id="direction"><option value="">全部</option><option>RX</option><option>TX</option><option>ERR</option><option>MARK</option></select>
+      <select id="encoding" title="收发编码"><option>UTF-8</option><option>GBK</option><option>GB18030</option><option>ASCII</option></select>
+      <button id="raw" title="切换传输层的原始批次">原始批次</button>
+      <div class="switch"><button id="asText" class="on">文本</button><button id="asHex">HEX</button><button id="asDec">DEC</button></div>
+      <button class="icon on" id="follow" title="自动滚动"><i data-icon="follow"></i></button>
+      <button class="icon" id="mark" title="添加标记"><i data-icon="flag"></i></button>
+      <button class="icon" id="export" title="导出收发记录"><i data-icon="save"></i></button>
+      <button class="icon" id="erase" title="清空终端预览"><i data-icon="trash"></i></button>
+      <button class="icon" data-grow="terminal" title="展开终端"><i data-icon="expand"></i></button>
+    </div>
+    <div id="log" tabindex="0" aria-label="收发记录"></div>
+    <div class="sendbar">
+      <select id="format" title="发送格式"><option value="text">文本</option><option value="hex">HEX</option><option value="dec">DEC</option></select>
+      <input id="command" placeholder="输入要发送的内容，按 Ctrl + Enter 发送" maxlength="163840" autocomplete="off">
+      <select id="ending" title="行尾"><option>无行尾</option><option>CR</option><option>LF</option><option>CR + LF</option></select>
+      <button id="advanced" title="命令、历史、循环与 BIN · Ctrl + J" data-page="1"><i data-icon="tune"></i>高级</button>
+      <button id="send" class="primary" disabled><i data-icon="send"></i>发送</button>
+    </div>
+  </section>
+  <section id="tools" class="panel">
+    <div class="bar studio-bar">
+      <h2><i data-icon="toolbox"></i>开发工具箱</h2><span class="tag" id="toolCount"></span>
+      <div class="spacer"></div>
+      <label class="find"><i data-icon="search"></i><input type="search" id="toolSearch" placeholder="查找工具或协议" maxlength="64" aria-label="查找工具"><kbd>Ctrl F</kbd></label>
+    </div>
+    <div class="tool-content">
+      <div id="catalog">
+        <section><h3>协议与通信</h3><div class="tool-list" id="protocolTools"></div></section>
+        <section><h3>信号与测试</h3><div class="tool-list" id="signalTools"></div></section>
+        <section><h3>硬件与固件</h3><div class="tool-list" id="hardwareTools"></div></section>
+        <p hidden id="noTools">没有匹配的工具，请换个关键词</p>
+      </div>
+      <aside id="quickCheck">
+        <h2><i data-icon="bolt"></i>快速校验</h2>
+        <label for="bytes">HEX 字节流<span id="byteSize"></span></label>
+        <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840">01 03 00 00 00 0A</textarea>
+        <button class="primary" id="calc">计算校验值</button>
+        <dl class="checks">
+          <dt>CRC-16 / Modbus <small>低字节在前</small></dt><dd id="crc16">—</dd>
+          <dt>CRC-32 / ISO-HDLC</dt><dd id="crc32">—</dd>
+          <dt>LRC</dt><dd id="lrc">—</dd>
+        </dl>
+        <button class="quiet" data-page="2" data-tab="1">更多校验算法<i data-icon="right"></i></button>
+      </aside>
+    </div>
+  </section>
+</main>
+<footer>
+  <span id="status">正在初始化</span><span id="throughput">0 B/s</span>
+  <span id="rx">RX 0 B</span><span id="tx">TX 0 B</span>
+  <span class="spacer"></span><span id="skip"></span>
+  <i data-icon="layers"></i><select id="mode" title="解析协议"></select>
+</footer>
+<dialog id="connection">
+  <div class="bar"><h2><i data-icon="plug"></i>数据源</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
+  <div class="connection-body">
+    <div id="currentLink" hidden><p></p><button id="stopLink">断开当前连接</button></div>
+    <fieldset>
+      <h3>串口 UART</h3>
+      <div class="port-row"><select id="port" aria-label="可用串口"></select><button id="refresh" title="刷新串口"><i data-icon="refresh"></i>刷新</button></div>
+      <label class="baud-label" for="baud">波特率</label>
+      <div id="quickBaud" class="baud-control"></div>
+      <div class="params">
+        <label>数据位<select id="bits"><option>8</option><option>7</option><option>6</option><option>5</option></select></label>
+        <label>校验<select id="parity"><option>N</option><option>E</option><option>O</option><option>M</option><option>S</option></select></label>
+        <label>停止位<select id="stop"><option>1</option><option>1.5</option><option>2</option></select></label>
+        <label>流控<select id="flow"><option>无</option><option>RTS/CTS</option><option>XON/XOFF</option><option>DSR/DTR</option></select></label>
+      </div>
+      <button id="openSerial" class="primary" disabled>连接串口</button>
+    </fieldset>
+    <button class="quiet more" data-page="7">更多连接方式 · TCP / UDP / MQTT / CAN / HID / BLE <i data-icon="right"></i></button>
+  </div>
+</dialog>
+<dialog id="details"><div class="bar"><h2>报文详情</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div><div id="detailBody"></div></dialog>
+<dialog id="clearAll">
+  <div class="bar"><h2>清空会话数据</h2></div>
+  <div class="connection-body">
+    <p>清空日志、波形、采样缓存和收发计数？设备连接和文件录制将继续。</p>
+    <div class="frame-actions"><button class="close">取消</button><button class="primary" id="confirmClear">清空数据</button></div>
+  </div>
+</dialog>
+<dialog id="sheet">
+  <div class="bar"><h2 id="sheetTitle"></h2><div class="spacer"></div><button class="icon" id="dismiss" title="关闭"><i data-icon="close"></i></button></div>
+  <div id="sheetBody"></div>
+</dialog>
+<dialog id="guide">
+  <div class="bar"><h2><i data-icon="help"></i>使用指南</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
+  <div class="connection-body">
+    <h3>第一次调试</h3>
+    <p>点击「连接设备」选择串口。波特率可点常用值、展开预设，或直接输入 50 至 4000000 的整数。连接前请核对设备参数。其他接口在「更多连接方式」中配置。</p>
+    <p>单击波形采样点定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。打开「分析」可使用游标、触发、FFT 和姿态映射。</p>
+    <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
+    <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>
+    <p>在「工具箱 → 点阵字库」中，右侧的「取模演示」会连续扫完整张 16 × 16 点阵。点击「序号」可同时查看 32 个字节的位置和组内走向。</p>
+    <h3>快捷键</h3>
+    <div id="shortcuts"></div>
+  </div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<!-- scripts -->
+</body>
+</html>

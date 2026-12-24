@@ -1,0 +1,37 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "WaveTrace 1.0.0 (Release)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/native/WaveTrace.exe",
+            "cwd": "${workspaceFolder}/build/native",
+            "preLaunchTask": "WaveTrace: 构建",
+            "MIMode": "gdb",
+            "miDebuggerPath": "gdb.exe",
+            "externalConsole": false,
+            "environment": [
+                { "name": "TMPDIR", "value": "${workspaceFolder}/build/native/tmp" },
+                { "name": "TMP", "value": "${workspaceFolder}/build/native/tmp" },
+                { "name": "TEMP", "value": "${workspaceFolder}/build/native/tmp" }
+            ]
+        },
+        {
+            "name": "WaveTrace 1.0.0 (Debug)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/debug/WaveTrace.exe",
+            "cwd": "${workspaceFolder}/build/debug",
+            "preLaunchTask": "WaveTrace: 构建 Debug",
+            "MIMode": "gdb",
+            "miDebuggerPath": "gdb.exe",
+            "externalConsole": false,
+            "environment": [
+                { "name": "TMPDIR", "value": "${workspaceFolder}/build/debug/tmp" },
+                { "name": "TMP", "value": "${workspaceFolder}/build/debug/tmp" },
+                { "name": "TEMP", "value": "${workspaceFolder}/build/debug/tmp" }
+            ]
+        }
+    ]
+}

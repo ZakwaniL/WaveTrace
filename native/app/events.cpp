@@ -1,0 +1,133 @@
+#include "window.h"
+#include "widgets_p.h"
+#include "web/session_bridge.h"
+
+using namespace WorkbenchUi;
+
+void Workbench::log(Event e) {
+    if (webSession && !showRaw->isChecked())
+        webSession->appendEvent(e);
+    queue.push_back(std::move(e));
+    if (queue.size() > 5000)
+        queue.remove(0, 1000);
+}
+// 先保存传输层的原始批次，再将流交给解析器。一批数据可能不足一帧，也可能包含多帧。
+// 主机时间戳和设备序号都可能重复，波形与原始帧通过会话内的唯一 ID 关联。
+void Workbench::ingest(Event e) {
+    if (!replay && recorder.active() && !recorder.append(e))
+        finishRecord();
+    e.id = nextId + 1;
+    if (rawQueue.size() >= 5000)
+        rawQueue.remove(0, 1000);
+    rawQueue.append(e);
+    if (webSession && showRaw->isChecked())
+        webSession->appendEvent(e);
+    if (e.dir == "GAP") {
+        ++nextId;
+        protocol->resetStream();
+        log(e);
+        return;
+    }
+    if (e.dir == "MARK" && !replay)
+        marks->addItem(fmtTime(e.time) + "    " + e.note);
+    if (e.dir == "TX")
+        tx += e.data.size();
+    if (e.dir != "RX") {
+        e.id = ++nextId;
+        log(e);
+        return;
+    }
+    rx += e.data.size();
+    if (!replay)
+        automation->feed(e.data);
+    auto decoded = protocol->feed(e.data);
+    const bool framed = protocol->mode() == "power" || protocol->mode() == "binary" ||
+                        protocol->mode() == "justfloat" || protocol->mode().startsWith("modbus");
+    for (auto &f : decoded) {
+        auto id = ++nextId;
+        auto text = f.error.isEmpty() ? f.description : f.error;
+        Event item{e.time, f.error.isEmpty() ? "RX" : "ERR", f.raw, (e.note + "  " + text).trimmed(), id};
+        if (!f.values.isEmpty() && f.error.isEmpty()) {
+            references.insert(id, item);
+            refOrder.enqueue(id);
+            if (refOrder.size() > 120000)
+                references.remove(refOrder.dequeue());
+            analysis->addSample(e.time, id, f.values);
+            if (webSession)
+                webSession->sample(e.time, id, f.values);
+            if (!replay)
+                automation->sample(f.values);
+        }
+        if (framed || decoded.size() > 1)
+            log(item);
+        else {
+            e.id = id;
+            e.note = item.note;
+        }
+    }
+    if (decoded.isEmpty())
+        ++nextId;
+    if (!framed && decoded.size() < 2)
+        log(e);
+}
+// 定时批量刷新显示缓存。暂停仅冻结视图，采集和录制仍由 ingest 继续处理。
+void Workbench::flush() {
+    if (!queue.isEmpty() || !rawQueue.isEmpty()) {
+        if (queue.size() > 4000)
+            queue = queue.last(4000);
+        visible += queue;
+        if (visible.size() > 4000)
+            visible.remove(0, visible.size() - 4000);
+        if (rawQueue.size() > 4000)
+            rawQueue = rawQueue.last(4000);
+        rawCache += rawQueue;
+        if (rawCache.size() > 4000)
+            rawCache.remove(0, rawCache.size() - 4000);
+        if (direction->currentIndex()) {
+            const auto &source = showRaw->isChecked() ? rawCache : visible;
+            QVector<Event> part;
+            for (const auto &e : source)
+                if (e.dir == direction->currentText())
+                    part << e;
+            model->reset(part);
+        } else
+            model->append(showRaw->isChecked() ? rawQueue : queue);
+        queue.clear();
+        rawQueue.clear();
+    }
+    if (rateClock.isValid() && rateClock.elapsed() >= 500) {
+        rate = 1000. * (rx - prevRx) / rateClock.restart();
+        prevRx = rx;
+    }
+}
+void Workbench::reveal(quint64 id) {
+    if (!references.contains(id)) {
+        notify("对应帧已超出缓存，可载入录制查看", true);
+        return;
+    }
+    const auto e = references.value(id);
+    selected = e.data;
+    selectedId = id;
+    notify(
+        QString("帧 #%1   %2    %3    %4").arg(id).arg(fmtTime(e.time), hexBytes(e.data.left(32)), e.note));
+    if (webSession)
+        webSession->focusFrame(id);
+}
+void Workbench::clearSession() {
+    if (webSession)
+        webSession->clear();
+    rx = tx = prevRx = nextId = selectedId = 0;
+    rate = 0;
+    rateClock.restart();
+    visible.clear();
+    queue.clear();
+    selected.clear();
+    model->reset();
+    rawCache.clear();
+    rawQueue.clear();
+    references.clear();
+    refOrder.clear();
+    protocol->resetStream();
+    analysis->clearData();
+    flush();
+}
