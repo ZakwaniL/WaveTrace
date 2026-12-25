@@ -58,7 +58,7 @@ bool SessionBridge::selfTest(QString *error) {
         return fail("initial state");
     const auto rates = initial["baudRates"].toArray();
     if (initial["baud"] != 115200 || initial["baudMin"] != 50 || initial["baudMax"] != 4000000 ||
-        !rates.contains(9600) || !rates.contains(74880) || !rates.contains(115200) || !rates.contains(921600))
+        rates != QJsonArray{2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600})
         return fail("baud presets");
     const auto setRate = [&](QJsonValue rate) { bridge->handle({{"type", "baud"}, {"baud", rate}}); };
     setRate(112345);
@@ -272,5 +272,49 @@ bool SessionBridge::selfTest(QString *error) {
     bridge->publish();
     if (!replies.contains("reset") || replies.contains("data") || window.tx || window.rx)
         return fail("clear");
+
+    // 第 2 帧来自第 1 条记录，游标停在第 3 条。同毫秒的记录不能靠时间定位。
+    QTemporaryDir tmp;
+    const auto path = tmp.filePath("markers.wtr");
+    Recorder writer;
+    if (!tmp.isValid() || !writer.start(path, {}).isEmpty() ||
+        !writer.append({1000, "RX", "CH1=1\nCH1=2\n", {}}) ||
+        !writer.append({1000, "MARK", {}, "原始标记"}) || !writer.append({1000, "TX", "CMD", {}}) ||
+        !writer.finish().isEmpty())
+        return fail("marker recording");
+    window.loadTrace(path);
+    window.seek(3);
+    bridge->publish();
+    const auto replayLog = replies.take("data")["events"].toArray();
+    if (!window.replay || replayLog.size() != 4 || window.marks->count() != 1)
+        return fail("marker playback");
+    timeout.start(3000);
+    QTimer::singleShot(0, &guard, [&] {
+        bridge->publishPage();
+        const auto panel = replies["panel"];
+        const int yes = controlId(panel["body"].toObject(), "button", "确认");
+        bridge->handle(form(panel["epoch"].toInt(), yes, "click"));
+    });
+    const auto id = replayLog[1].toObject()["id"].toInteger();
+    bridge->handle({{"type", "frame"}, {"id", id}, {"action", "mark"}});
+    timeout.stop();
+    if (timedOut || window.cursor != 3 || window.marks->count() != 2 ||
+        window.marks->item(0)->data(Qt::UserRole + 2).toBool() ||
+        window.marks->item(1)->data(Qt::UserRole).toInt() != 1 ||
+        !window.marks->item(1)->data(Qt::UserRole + 2).toBool())
+        return fail("replay marker position or export flag");
+    window.exitReplay();
+    bridge->handle({{"type", "mqtt"}, {"action", "connect"}});
+    if (window.link->active() || !replies["notice"]["error"].toBool())
+        return fail("incomplete MQTT request");
+    const QJsonObject subscribe{{"type", "mqtt"}, {"action", "subscribe"}, {"topic", "line/+/temp"}, {"qos", 2}};
+    bridge->handle(subscribe);
+    const auto filters = replies["state"]["mqtt"].toObject()["subscriptions"].toArray();
+    if (filters.isEmpty() || filters.last().toObject()["topic"] != "line/+/temp" ||
+        filters.last().toObject()["qos"] != 2 || replies["state"]["mqtt"].toObject().contains("password"))
+        return fail("MQTT bridge subscription or credentials");
+    bridge->handle({{"type", "mqtt"}, {"action", "unsubscribe"}, {"topic", "line/+/temp"}});
+    if (replies["state"]["mqtt"].toObject()["subscriptions"].toArray().size() + 1 != filters.size())
+        return fail("MQTT bridge unsubscribe");
     return true;
 }

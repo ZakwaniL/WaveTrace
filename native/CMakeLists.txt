@@ -28,9 +28,6 @@ target_sources(WaveTrace PRIVATE
     update/updater.h
     update/updater.cpp
     update/updater_test.cpp
-    update/installer.h
-    update/installer.cpp
-    update/installer_test.cpp
 
     transport/baud.h
     transport/link.h

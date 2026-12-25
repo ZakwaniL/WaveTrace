@@ -38,6 +38,25 @@ bool decodeHex(const QString &hex, QByteArray &bytes) {
 } // namespace
 
 SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner) {
+    // MQTT 消息须保留原始主题和边界，不能从切帧后的终端说明中反推主题。
+    const auto capture = [this](const QString &dir, const QByteArray &bytes, const QString &topic) {
+        if (!active || !ready || this->owner->replay || this->owner->link->type() != "mqtt")
+            return;
+        const auto payload = bytes.left(maxBytes);
+        while (!mqttMessages.empty() &&
+               (mqttMessages.size() >= maxEvents || mqttBytes + payload.size() > 256 * 1024)) {
+            mqttBytes -= mqttMessages.front().data.size();
+            mqttMessages.pop_front();
+            ++mqttDropped;
+        }
+        mqttBytes += payload.size();
+        mqttMessages.push_back({QDateTime::currentMSecsSinceEpoch(), 0, dir, topic.left(1024),
+                                payload, bytes.size()});
+    };
+    connect(owner->link, &LinkPanel::received, this,
+            [capture](const QByteArray &b, const QString &t) { capture("RX", b, t); });
+    connect(owner->link, &LinkPanel::transmitted, this,
+            [capture](const QByteArray &b, const QString &t) { capture("TX", b, t); });
     timer.setInterval(100);
     connect(&timer, &QTimer::timeout, this, [this] {
         requests = 0;
@@ -96,6 +115,7 @@ void SessionBridge::publishState() {
         {"replay", owner->replay},
         {"recording", owner->recorder.active()},
         {"source", source},
+        {"mqtt", link->mqttState()},
         {"design", owner->design},
         {"split", owner->split},
         {"sidebar", owner->sidebar},
@@ -134,6 +154,8 @@ void SessionBridge::publishState() {
 }
 
 void SessionBridge::clear() {
+    mqttMessages.clear();
+    mqttBytes = mqttDropped = 0;
     samples.clear();
     events.clear();
     droppedSamples = droppedEvents = 0;
@@ -167,6 +189,17 @@ void SessionBridge::publish() {
     }
     publishState();
     publishPage();
+    if (!mqttMessages.empty()) {
+        QJsonArray list;
+        for (const auto &e : mqttMessages)
+            list.append(QJsonObject{{"time", e.time}, {"dir", e.direction}, {"topic", e.note},
+                                    {"payload", QString::fromLatin1(e.data.toBase64())}, {"size", e.size}});
+        mqttMessages.clear();
+        mqttBytes = 0;
+        const auto skipped = mqttDropped;
+        mqttDropped = 0;
+        emit message({{"type", "mqttData"}, {"items", list}, {"skipped", skipped}});
+    }
     if (samples.empty() && events.empty())
         return;
     QJsonArray logs, points;
@@ -274,6 +307,57 @@ void SessionBridge::checksum(const QString &hex) {
     notice("未找到 CRC-32/ISO-HDLC");
 }
 
+void SessionBridge::mqttAction(const QJsonObject &request) {
+    auto *link = owner->link;
+    const auto op = request["action"].toString();
+    const auto topic = request["topic"].toString();
+    const int qos = request["qos"].toInt(-1);
+    if (link->active() && link->type() != "mqtt")
+        return notice("请先断开当前数据源，或新建独立会话");
+    QString error;
+    if (op == "connect") {
+        if (link->active())
+            return notice("请先断开当前连接");
+        const auto config = request["config"].toObject();
+        if (config["broker"].toString().trimmed().isEmpty() || config["port"].toInt() <= 0 ||
+            config["port"].toInt() > 65535 || !config["tls"].isBool())
+            return notice("请填写 MQTT 地址、端口及传输方式");
+        error = link->configureMqtt(config);
+        if (error.isEmpty())
+            owner->toggleConnection();
+    } else if (op == "subscribe") {
+        error = link->subscribeMqtt(topic, qos);
+    } else if (op == "unsubscribe") {
+        error = link->unsubscribeMqtt(topic);
+    } else if (op == "publish") {
+        if (!link->ready() || link->type() != "mqtt")
+            return notice("请先连接 MQTT 服务器");
+        const auto format = request["format"].toString();
+        const auto input = request["payload"].toString();
+        QByteArray data;
+        if (format == "hex") {
+            if (!decodeHex(input, data))
+                return notice("请输入完整的 HEX 字节");
+        } else if (format == "text" || format == "json") {
+            data = input.toUtf8();
+        } else {
+            return notice("不支持此消息格式");
+        }
+        if (data.isEmpty() || data.size() > maxBytes)
+            return notice("单条 MQTT 消息限 1 至 32768 字节");
+        if (!request["retain"].isBool())
+            return notice("缺少 Retain 选项");
+        error = link->setMqttPublish(topic, qos, request["retain"].toBool());
+        if (error.isEmpty() && !owner->dispatch(data))
+            link->clearMqttPublish();
+    } else {
+        return notice("未知 MQTT 操作");
+    }
+    if (!error.isEmpty())
+        notice(error);
+    publishState();
+}
+
 void SessionBridge::handle(const QJsonObject &request) {
     const auto type = request["type"].toString();
     const bool dialog = WebDialog::current(owner);
@@ -341,6 +425,8 @@ void SessionBridge::handle(const QJsonObject &request) {
     }
     if (owner->replay)
         return notice("当前为只读回放，请先退出回放");
+    if (type == "mqtt")
+        return mqttAction(request);
     if (type == "baud") {
         if (owner->link->active())
             return notice("请先断开当前连接再修改波特率");

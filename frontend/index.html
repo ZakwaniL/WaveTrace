@@ -11,7 +11,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.0.0</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.1.0</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <section id="updatePanel" role="dialog" aria-labelledby="updateTitle" hidden>
@@ -32,14 +32,14 @@
       <div><span id="updateSize"></span><strong id="updatePercent"></strong></div>
       <progress id="updateProgress" max="100" aria-label="更新进度"></progress>
     </div>
-    <p id="updateNote" hidden>选择安装目录后，新版本将单独安装，保留当前版本。</p>
+    <p id="updateNote" hidden>选择下载目录后，WaveTrace 会校验安装包。你可以自行决定何时运行安装程序。</p>
     <div class="update-actions">
       <label><input type="checkbox" id="updateAuto">启动时检查更新</label>
       <button id="updateCheck">检查更新</button>
-      <button id="updateInstall" class="primary" hidden>下载并安装</button>
+      <button id="updateDownload" class="primary" hidden>下载安装包</button>
       <button id="updateCancel" hidden>取消</button>
       <button id="updateFolder" hidden>打开目录</button>
-      <button id="updateLaunch" class="primary" hidden>启动新版</button>
+      <button id="updateLaunch" class="primary" hidden>运行安装程序</button>
     </div>
   </section>
   <button class="quiet project" data-page="0" title="本机配置"><i data-icon="folder"></i><span id="project">本机配置</span><i data-icon="down"></i></button>
@@ -50,6 +50,7 @@
     <div id="designMenu" hidden>
       <h2>外观主题</h2>
       <div id="designOptions"></div>
+      <label class="motionOption"><input type="checkbox" id="motion">界面动效</label>
     </div>
   </div>
   <span class="divider"></span>
@@ -58,7 +59,7 @@
   <button id="connect" class="primary"><i data-icon="plug"></i><span>连接设备</span></button>
 </header>
 <nav aria-label="工作区">
-  <button data-screen="desk" class="chosen"><i data-icon="grid"></i>工作台</button>
+  <button data-screen="desk" class="chosen" aria-current="page"><i data-icon="grid"></i>工作台</button>
   <button data-screen="terminal"><i data-icon="terminal"></i>终端</button>
   <button data-screen="scope"><i data-icon="pulse"></i>波形</button>
   <button data-screen="axis"><i data-icon="axis"></i>姿态</button>
@@ -68,11 +69,49 @@
   <button data-page="2"><i data-icon="layers"></i>协议</button>
   <button data-page="4"><i data-icon="history"></i>回放</button>
   <button data-page="6"><i data-icon="test"></i>测试</button>
+  <button data-screen="mqtt" title="MQTT 客户端"><i data-icon="radio"></i>MQTT</button>
   <div class="spacer"></div>
   <button id="help" title="使用指南与快捷键 · F1"><i data-icon="help"></i>帮助</button>
 </nav>
 <main id="panels" data-screen="desk">
   <div id="transport" hidden></div>
+  <section id="mqtt" aria-label="MQTT 客户端">
+    <aside class="mq-sidebar">
+      <div class="mq-heading"><h2>MQTT 客户端</h2><button class="icon" id="mqEdit" title="编辑连接" aria-label="编辑连接"><i data-icon="tune"></i></button></div>
+      <div class="mq-endpoint">
+        <strong id="mqAddress"></strong>
+        <div><b class="led"></b><span id="mqStatus">未连接</span><span id="mqVersion"></span></div>
+        <small id="mqId"></small>
+      </div>
+      <button id="mqConnect" class="primary">配置并连接</button>
+      <div class="mq-heading"><h2>订阅主题</h2><button id="mqAdd" class="icon" title="添加订阅" aria-label="添加订阅"><i data-icon="plus"></i></button></div>
+      <div id="mqTopics"></div>
+    </aside>
+    <div class="mq-main">
+      <div class="bar">
+        <h2>消息</h2><span class="tag" id="mqCount"></span><div class="spacer"></div>
+        <input type="search" id="mqSearch" placeholder="搜索主题或内容" aria-label="搜索主题或内容">
+        <select id="mqDirection" aria-label="消息方向"><option value="">全部方向</option><option value="RX">接收</option><option value="TX">发布</option></select>
+        <select id="mqDisplay" aria-label="显示格式"><option value="auto">自动格式</option><option value="text">文本</option><option value="hex">HEX</option></select>
+        <button id="mqFollow" class="icon on" aria-pressed="true" title="自动滚动"><i data-icon="follow"></i></button>
+        <button id="mqClear" class="icon" title="清空消息预览"><i data-icon="trash"></i></button>
+      </div>
+      <div id="mqFeed" tabindex="0" aria-label="消息列表"></div>
+      <div class="mq-composer">
+        <div class="mq-row"><input id="mqTopic" placeholder="发布主题" aria-label="发布主题" maxlength="1024">
+          <select id="mqQos" aria-label="发布 QoS"><option value="0">QoS 0</option><option value="1">QoS 1</option><option value="2">QoS 2</option></select>
+          <label title="让服务器保留此主题的最后一条消息"><input type="checkbox" id="mqRetain">Retain</label>
+        </div>
+        <textarea id="mqPayload" placeholder="输入消息，按 Ctrl + Enter 发布" spellcheck="false" aria-label="消息内容"></textarea>
+        <div class="mq-row">
+          <select id="mqFormat" aria-label="发送格式"><option value="text">文本</option><option value="json">JSON</option><option value="hex">HEX</option></select>
+          <button id="mqPretty" class="quiet" hidden>格式化</button>
+          <span id="mqBytes"></span><div class="spacer"></div>
+          <button class="primary" id="mqPublish" disabled><i data-icon="send"></i>发布</button>
+        </div>
+      </div>
+    </div>
+  </section>
   <section id="studio" class="panel">
     <div class="bar studio-bar">
       <h2><i id="studioIcon" data-icon="layers"></i><span id="studioName"></span></h2>
@@ -94,8 +133,9 @@
     <div class="bar">
       <h2><i data-icon="pulse"></i>实时波形</h2>
       <span id="sampleRate" class="tag"></span><div class="spacer"></div>
+      <button id="lanes" class="quiet" aria-pressed="false" title="按通道分轨显示，各自缩放纵轴"><i data-icon="layers"></i>分轨</button>
       <button id="channels" class="quiet" title="选择通道"><i data-icon="tune"></i>通道</button>
-      <select id="duration" title="时间窗口"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+      <select id="duration" title="时间窗口"><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select>
       <button class="icon" data-page="3" title="波形分析、游标与触发"><i data-icon="spectrum"></i></button>
       <button class="icon" id="hold" title="暂停波形"><i data-icon="pause"></i></button>
       <button class="icon" data-grow="scope" title="展开波形"><i data-icon="expand"></i></button>
@@ -185,6 +225,32 @@
   <span class="spacer"></span><span id="skip"></span>
   <i data-icon="layers"></i><select id="mode" title="解析协议"></select>
 </footer>
+<dialog id="mqSetup">
+  <form id="mqForm" autocomplete="off">
+    <div class="mq-heading"><h2>MQTT 连接</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
+    <div class="mq-fields">
+      <label class="wide">服务器地址<input id="mqHost" required maxlength="253" placeholder="主机名或 IP 地址"></label>
+      <label>传输方式<select id="mqTLS"><option value="tcp">MQTT / TCP</option><option value="tls">MQTTS / TLS</option></select></label>
+      <label>端口<input id="mqPort" type="number" min="1" max="65535" required></label>
+      <label class="wide">Client ID<input id="mqClient" placeholder="留空自动生成" maxlength="128"></label>
+      <label>协议版本<select id="mqProtocol"><option>3.1.1</option><option>5.0</option></select></label>
+      <label>心跳间隔（秒）<input id="mqKeep" type="number" min="0" max="65535" required></label>
+      <label>用户名<input id="mqUser" maxlength="256" autocomplete="off" placeholder="可选"></label>
+      <label>密码<input id="mqPassword" type="password" maxlength="1024" autocomplete="new-password" placeholder="仅本次连接使用"></label>
+    </div>
+    <button class="primary" type="submit">连接</button>
+  </form>
+</dialog>
+<dialog id="mqSubscription">
+  <form id="mqSubForm">
+    <div class="mq-heading"><h2>添加订阅</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
+    <div class="mq-row"><input id="mqFilter" placeholder="例如 board/+/temperature" aria-label="主题过滤器" required maxlength="1024">
+      <select id="mqSubQos" aria-label="订阅 QoS"><option value="0">QoS 0</option><option value="1">QoS 1</option><option value="2">QoS 2</option></select>
+    </div>
+    <p>+ 匹配一层主题，# 匹配其余层级。连接后自动订阅。</p>
+    <button class="primary" type="submit">添加订阅</button>
+  </form>
+</dialog>
 <dialog id="connection">
   <div class="bar"><h2><i data-icon="plug"></i>数据源</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
   <div class="connection-body">
@@ -221,7 +287,8 @@
   <div class="bar"><h2><i data-icon="help"></i>使用指南</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
   <div class="connection-body">
     <h3>第一次调试</h3>
-    <p>点击「连接设备」选择串口。波特率可点常用值、展开预设，或直接输入 50 至 4000000 的整数。连接前请核对设备参数。其他接口在「更多连接方式」中配置。</p>
+    <p>点击「连接设备」选择串口。波特率预设从 2400 到 921600 bps，也可直接输入自定义值。其他接口在「更多连接方式」中配置。</p>
+    <p>左侧切换工作区。可在顶栏「外观」中关闭界面动效。</p>
     <p>单击波形采样点定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。打开「分析」可使用游标、触发、FFT 和姿态映射。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>

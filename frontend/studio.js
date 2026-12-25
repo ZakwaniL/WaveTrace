@@ -8,6 +8,7 @@
     ];
     const tools = {
         protocolTools: [
+            ['MQTT 客户端', 'layers', 'mqtt', 0, '多主题订阅 · 发布 · QoS · TLS'],
             ['协议编辑器', 'layers', 2, 0, '文本模板 · JustFloat · 二进制'],
             ['校验计算', 'test', 2, 1, 'CRC 参数 · LRC · 帧尾校验'],
             ['Modbus 调试', 'plug', 2, 2, 'RTU · ASCII · TCP · 轮询']
@@ -83,6 +84,7 @@
                     b.title = label + ' · ' + description;
                     // 关键字精确命中子工具时直接打开，例如 ADC 或 DBC。
                     b.onclick = () => {
+                        if (group === 'mqtt') return this.screen('mqtt');
                         this.keyword = search.value.trim().normalize('NFKC').toLowerCase();
                         this.post('page', {group, tab});
                     };
@@ -232,10 +234,6 @@
                 $('deviceActions').hidden = msg.page !== 7;
                 $('linkLog').hidden = msg.page !== 3;
                 $('allTools').hidden = msg.page !== 5;
-                const navPage = msg.page === 1 ? 'terminal' : msg.page === 5 ? 'tools' : '';
-                document.querySelectorAll('nav button').forEach(b => {
-                    b.classList.toggle('chosen', Number(b.dataset.page) === msg.page || b.dataset.screen === navPage);
-                });
                 $('studioScroll').scrollTop = 0;
             }
             this.form.render(msg.body);

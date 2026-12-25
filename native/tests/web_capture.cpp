@@ -12,11 +12,14 @@ struct Scene {
     const char *design;
     int group = -1;
     int tab = 0;
+    const char *view = nullptr;
 };
 
 // 场景、文件名与操作顺序只由 C++ 决定。固定截图顺序，便于对比各主题的离线状态。
 constexpr Scene scenes[] = {{"web-workbench.png", "mist"},
                             {"web-night.png", "night"},
+                            {"web-mqtt.png", "mist", -1, 0, "mqtt"},
+                            {"web-catalog.png", "mist", -1, 0, "tools"},
                             {"web-axes.png", "mist", WorkbenchUi::Analysis, 1},
                             {"web-trace.png", "mist", WorkbenchUi::Analysis, 0},
                             {"web-dashboard.png", "mist", WorkbenchUi::Analysis, 2},
@@ -93,10 +96,12 @@ int WebCapture::run(QApplication &app, const QString &directory) {
             return app.exit(0);
         const auto &next = scenes[index];
         session->handle({{"type", "options"}, {"design", next.design}});
+        if (next.view)
+            host->send({{"type", "home"}, {"view", QString::fromLatin1(next.view)}});
         if (next.group >= 0)
             session->handle({{"type", "page"}, {"group", next.group}, {"tab", next.tab}});
         // WebView2 需要先处理状态变更和画布重绘，再捕获实际合成结果。
-        QTimer::singleShot(next.group < 0 ? 300 : 550, host, &WebHost::capturePreview);
+        QTimer::singleShot(600, host, &WebHost::capturePreview);
     });
     window.show();
     const int result = app.exec();

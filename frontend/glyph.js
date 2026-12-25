@@ -4,8 +4,8 @@
     const directions = [
         '从上到下取满一列，再向右换列',
         '从左到右取满一行，再向下换行',
-        '每列取 8 点向右走，行末下移 8 行',
-        '每行取 8 点向下走，列末右移 8 列'
+        '向下取 8 点后右移，行末下移 8 行',
+        '向右取 8 点后下移，列末右移 8 列'
     ];
 
     function element(tag, className, label) {
@@ -17,7 +17,7 @@
     }
 
     // 用相同的 16 × 16 网格演示连续取满一行（列）和每 8 点切换的区别。
-    function diagram(index, msb) {
+    function diagram(index) {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 36 36');
         svg.setAttribute('aria-hidden', 'true');
@@ -34,10 +34,8 @@
             svg.append(mark);
         };
         path('M2 2H34V34H2Z M2 18H34 M18 2V34', .32, 1);
-        const arrow = (x, y, height) => msb
-            ? 'M' + x + ' ' + (y + height) + 'v-' + height + 'm-3 3l3 -3 3 3'
-            : 'M' + x + ' ' + y + 'v' + height + 'm-3 -3l3 3 3 -3';
-        if (index < 2 && !msb) {
+        const arrow = (x, y, height) => 'M' + x + ' ' + y + 'v' + height + 'm-3 -3l3 3 3 -3';
+        if (index < 2) {
             path(arrow(10, 6, 24), 1, 2.2);
             path(arrow(26, 6, 24), .55, 2.2);
         } else {
@@ -56,25 +54,14 @@
                 button = element('button');
                 root.append(button);
             }
-            if (button.msb !== node.scan.msb) {
-                button.msb = node.scan.msb;
-                button.replaceChildren(diagram(i, button.msb), name);
-            }
-            button.title = description(i, node.scan.msb);
+            if (button.textContent !== name) button.replaceChildren(diagram(i), name);
+            button.title = directions[i];
             button.disabled = !!node.disabled;
             button.classList.toggle('on', node.index === i);
             button.setAttribute('aria-pressed', String(node.index === i));
             button.onclick = () => change(i);
         });
     }
-
-    const reverseDirections = [
-        '组内向上，读完一列再向右换列',
-        '组内向左，读完一行再向下换行',
-        '向上读 8 点再向右，行末下移 8 行',
-        '向左读 8 点再向下，列末右移 8 列'
-    ];
-    const description = (index, msb) => (msb ? reverseDirections : directions)[index];
 
     function iconButton(icon, title) {
         const button = element('button', 'icon');
@@ -87,11 +74,26 @@
     }
 
     class ScanPreview extends HTMLElement {
-        connectedCallback() { this.schedule(); }
-        disconnectedCallback() { clearTimeout(this.timer); }
+        connectedCallback() {
+            const root = document.documentElement;
+            const syncMotion = () => {
+                const still = root.classList.contains('still');
+                if (this.still === still) return;
+                this.still = still;
+                if (this.toggle) this.play(!still && !this.userPaused);
+            };
+            syncMotion();
+            this.motion = new MutationObserver(syncMotion);
+            this.motion.observe(root, {attributes:true, attributeFilter:['class']});
+            this.schedule();
+        }
+        disconnectedCallback() {
+            this.motion?.disconnect();
+            clearTimeout(this.timer);
+        }
 
         setup() {
-            this.paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+            this.paused = this.still;
             const heading = element('div', 'scan-heading');
             const mode = element('button', 'scan-order', '序号');
             mode.title = '查看全部 32 个字节的位置与走向';
@@ -103,9 +105,12 @@
             };
             mode.setAttribute('aria-pressed', 'false');
             this.toggle = iconButton('pause', '暂停演示');
-            this.toggle.onclick = () => this.play(this.paused);
+            this.toggle.onclick = () => {
+                this.userPaused = !this.paused;
+                this.play(!this.userPaused);
+            };
             const replay = iconButton('reset', '从头演示');
-            replay.onclick = () => { this.startOver(); this.play(true); };
+            replay.onclick = () => { this.userPaused = false; this.startOver(); this.play(true); };
             heading.append(element('strong', '', '取模演示'), mode, this.toggle, replay);
 
             const area = element('div', 'scan-area');
@@ -126,13 +131,14 @@
             this.progress = element('span');
             meta.append(this.caption, this.progress);
             this.note = element('div', 'scan-note');
-            this.replaceChildren(heading, area, meta, this.note);
+            this.bits = element('div', 'scan-bits');
+            this.replaceChildren(heading, area, meta, this.bits, this.note);
             if (this.paused) mode.click();
             this.play(!this.paused);
         }
 
         update(node) {
-            const {color, msb, order} = node.scan;
+            const {color, msb, inverted, order} = node.scan;
             this.hidden = color || order.length !== 256;
             if (this.hidden) {
                 clearTimeout(this.timer);
@@ -140,24 +146,29 @@
                 return;
             }
             if (!this.board) this.setup();
+            const polarity = inverted ? '阳码 · 亮点 0' : '阴码 · 亮点 1';
+            const bitOrder = msb ? 'D7 → D0' : 'D0 → D7';
+            const bits = bitOrder + '    ' + polarity;
+            if (this.bits.textContent !== bits) this.bits.textContent = bits;
+            const label = '16 × 16 点阵，' + node.items[node.index] + '，' + directions[node.index] + '，' + bits;
+            if (this.board.getAttribute('aria-label') !== label) this.board.setAttribute('aria-label', label);
             const key = node.index + '/' + msb;
             // 文本输入、手绘和切换输出格式都会刷新表单，只有走向改变才重启动画。
             if (key === this.key) return;
             this.key = key;
-            this.order = order;
+            // 原生 order 按 D0 到 D7 索引。高位先时，扫描首点映射到 D7，实际走向不变。
+            this.order = msb ? order.map((_, i) => order[i ^ 7]) : order;
             const horizontal = !!(node.index & 1);
             this.board.dataset.axis = horizontal ? 'row' : 'column';
             this.caption.textContent = node.items[node.index] + ' · ' + (msb ? '高位在前' : '低位在前');
-            this.note.textContent = description(node.index, msb);
-            this.board.setAttribute('aria-label', '16 × 16 点阵，' + this.caption.textContent + '，' + this.note.textContent);
+            this.note.textContent = directions[node.index];
 
-            // 正反位序只改变每组的读取方向，字节在 16 × 16 中的位置由首尾点决定。
+            // 箭头表示点阵上的扫描路径，D7 / D0 表示首个点写入的位。
             this.groups.forEach((group, i) => {
-                const start = order[i * 8], end = order[i * 8 + 7];
-                const pos = Math.min(start, end);
+                const pos = this.order[i * 8];
                 group.style.gridColumn = (pos % 16 + 1) + ' / span ' + (horizontal ? 8 : 1);
                 group.style.gridRow = (Math.floor(pos / 16) + 1) + ' / span ' + (horizontal ? 1 : 8);
-                group.firstChild.textContent = String(i + 1).padStart(2, '0') + (start < end ? ' →' : ' ←');
+                group.firstChild.textContent = String(i + 1).padStart(2, '0') + ' →';
             });
             this.startOver();
         }

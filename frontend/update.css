@@ -32,7 +32,7 @@
 }
 .update-versions svg { width: 100%; fill: var(--mint); }
 .update-versions path { fill: none; stroke: var(--mint); stroke-width: 2; stroke-linejoin: round; }
-#updatePanel[data-phase="available"] #updateLatest, #updatePanel[data-phase="installed"] #updateLatest,
+#updatePanel[data-phase="available"] #updateLatest, #updatePanel[data-phase="ready"] #updateLatest,
 #updatePercent { color: var(--mint); }
 #updatePanel[data-phase="error"] #updateStatus { color: var(--red); }
 #updateStatus { font-size: 14px; line-height: 1.65; user-select: text; overflow-wrap: anywhere; }

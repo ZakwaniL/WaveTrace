@@ -7,6 +7,7 @@
 #include <QtSerialBus/QCanBus>
 #include <QtSerialBus/QCanBusDevice>
 #include <QtMqtt/QMqttClient>
+#include <QtMqtt/QMqttSubscription>
 #include <QtBluetooth/QBluetoothDeviceDiscoveryAgent>
 #include <QtBluetooth/QLowEnergyController>
 #include <QtBluetooth/QLowEnergyService>
@@ -15,6 +16,62 @@
 #include <windows.h>
 #include "winble.h"
 #endif
+
+namespace {
+constexpr int maxMqttFilters = 64;
+
+bool validMqttString(const QString &v) {
+    return !v.contains(QChar::Null) && v.size() <= 32767 && v.toUtf8().size() <= 65535;
+}
+
+QString checkMqttTopic(const QString &topic, int qos, bool filter) {
+    if (qos < 0 || qos > 2)
+        return "MQTT QoS 只能为 0、1 或 2";
+    if (topic.isEmpty() || !validMqttString(topic) ||
+        !(filter ? QMqttTopicFilter(topic).isValid() : QMqttTopicName(topic).isValid()))
+        return filter ? "请检查 MQTT 订阅主题及通配符" : "请填写有效的发布主题，不能含有 + 或 #";
+    return {};
+}
+
+QString checkMqttFilters(const QJsonArray &filters) {
+    if (filters.size() > maxMqttFilters)
+        return QString("最多订阅 %1 个主题").arg(maxMqttFilters);
+    QSet<QString> seen;
+    for (const auto entry : filters) {
+        const auto item = entry.toObject();
+        const auto topic = item["topic"].toString();
+        const auto error = checkMqttTopic(topic, item["qos"].toInt(-1), true);
+        if (!error.isEmpty())
+            return error;
+        if (seen.contains(topic))
+            return "此 MQTT 主题已经在订阅列表中";
+        seen.insert(topic);
+    }
+    return {};
+}
+
+QString checkMqttConfig(const QJsonObject &config) {
+    const auto host = config["broker"].toString();
+    const auto port = config["port"].toInt();
+    const auto keepAlive = config["keepAlive"].toInt(-1);
+    if (host.trimmed().isEmpty() || !validMqttString(host) || port < 1 || port > 65535)
+        return "请检查 MQTT 主机和端口";
+    if (keepAlive < 0 || keepAlive > 65535)
+        return "MQTT Keep Alive 范围为 0 至 65535 秒";
+    if (config["version"] != "3.1.1" && config["version"] != "5.0")
+        return "请选择 MQTT 3.1.1 或 5.0";
+    if (!config["tls"].isBool() || !config["subscriptions"].isArray())
+        return "MQTT 连接配置格式错误";
+    for (auto key : {"clientId", "username", "topic"})
+        if (!config[key].isString() || !validMqttString(config[key].toString()))
+            return "请检查 MQTT 客户端 ID、用户名和发布主题";
+    const auto qos = config["qos"].toInt(-1);
+    if (qos < 0 || qos > 2 || (!config["topic"].toString().isEmpty() &&
+                              !QMqttTopicName(config["topic"].toString()).isValid()))
+        return "请检查 MQTT 发布主题和 QoS";
+    return checkMqttFilters(config["subscriptions"].toArray());
+}
+} // namespace
 
 LinkPanel::LinkPanel(QWidget *p) : QWidget(p) {
     auto l = new QVBoxLayout(this);
@@ -90,11 +147,15 @@ LinkPanel::LinkPanel(QWidget *p) : QWidget(p) {
     field("主机", "broker", "127.0.0.1");
     field("端口", "mqtt", "1883");
     choice("加密", "tls", {"无", "TLS"});
+    field("客户端 ID", "mqttClientId", "")->setPlaceholderText("留空自动生成");
+    field("Keep Alive (s)", "mqttKeepAlive", "60");
+    choice("协议版本", "mqttVersion", {"3.1.1", "5.0"});
     field("用户", "user", "");
     field("密码", "password", "")->setEchoMode(QLineEdit::Password);
-    field("订阅", "sub", "board/rx");
+    field("首个订阅", "sub", "board/rx");
+    choice("订阅 QoS", "subQos", {"0", "1", "2"});
     field("发布", "pub", "board/tx");
-    choice("QoS", "qos", {"0", "1", "2"});
+    choice("发布 QoS", "qos", {"0", "1", "2"});
     f = page("can", "CAN / CAN FD");
     auto plugins = QCanBus::instance()->plugins();
     auto plugin = choice("适配器", "plugin", plugins);
@@ -160,8 +221,10 @@ QString LinkPanel::caption() const {
 QJsonObject LinkPanel::settings() const {
     QJsonObject o{{"type", type()}};
     for (auto it = fields.cbegin(); it != fields.cend(); ++it)
-        if (it.key() != "password" && it.key() != "hid" && it.key() != "ble")
+        if (it.key() != "password" && it.key() != "hid" && it.key() != "ble" &&
+            it.key() != "sub" && it.key() != "subQos")
             o[it.key()] = get(it.key());
+    o["mqttSubscriptions"] = mqttFilters();
     return o;
 }
 bool LinkPanel::setBaudRate(int rate) {
@@ -192,14 +255,195 @@ void LinkPanel::setSettings(const QJsonObject &o) {
     if (o.contains("plugin"))
         static_cast<QComboBox *>(fields["plugin"])->setCurrentText(o["plugin"].toString());
     for (const auto &k : fields.keys()) {
-        if (k == "password" || k == "plugin" || k == "baud" || (k == "port" && channel < 0) || !o.contains(k))
+        if (k == "password" || k == "plugin" || k == "baud" || k == "sub" || k == "subQos" ||
+            (k == "port" && channel < 0) || !o.contains(k))
             continue;
         if (auto c = qobject_cast<QComboBox *>(fields[k]))
             c->setCurrentText(o[k].toString());
         else
             static_cast<QLineEdit *>(fields[k])->setText(o[k].toString());
     }
+    // 订阅只读取主题列表，各主题的 QoS 独立。串口快捷连接不改变订阅。
+    if (o.contains("mqttSubscriptions") || type() == "mqtt") {
+        const auto filters = o["mqttSubscriptions"].toArray();
+        const auto error = checkMqttFilters(filters);
+        setMqttFilters(error.isEmpty() ? filters : QJsonArray{});
+        if (!error.isEmpty())
+            emit message(error, true);
+    }
 }
+// 连接设置页仍可修改首条订阅。其余主题与它一起保存，不持久化本次会话的确认状态。
+QJsonArray LinkPanel::mqttFilters() const {
+    auto result = mqttExtra;
+    const auto first = get("sub");
+    if (!first.isEmpty())
+        result.prepend(QJsonObject{{"topic", first}, {"qos", get("subQos").toInt()}});
+    return result;
+}
+
+void LinkPanel::setMqttFilters(const QJsonArray &filters) {
+    const auto first = filters.isEmpty() ? QJsonObject{} : filters.first().toObject();
+    static_cast<QLineEdit *>(fields["sub"])->setText(first["topic"].toString());
+    static_cast<QComboBox *>(fields["subQos"])->setCurrentIndex(first["qos"].toInt());
+    mqttExtra = {};
+    for (int i = 1; i < filters.size(); ++i) {
+        const auto item = filters.at(i).toObject();
+        mqttExtra.append(QJsonObject{{"topic", item["topic"]}, {"qos", item["qos"]}});
+    }
+}
+
+QJsonObject LinkPanel::mqttState() const {
+    QJsonArray subscriptions;
+    for (const auto &entry : mqttFilters()) {
+        auto item = entry.toObject();
+        item["state"] = mqttStatus.value(item["topic"].toString(), "idle");
+        subscriptions.append(item);
+    }
+    bool ok;
+    const auto keepAlive = get("mqttKeepAlive").toInt(&ok);
+    return {{"broker", get("broker")},
+            {"port", int(port("mqtt"))},
+            {"tls", get("tls") == "TLS"},
+            {"username", get("user")},
+            {"clientId", get("mqttClientId")},
+            {"effectiveClientId", mqttClient ? mqttClient->clientId() : QString()},
+            {"keepAlive", ok ? keepAlive : -1},
+            {"version", get("mqttVersion")},
+            {"subscriptions", subscriptions},
+            {"topic", get("pub")},
+            {"qos", get("qos").toInt()}};
+}
+
+QString LinkPanel::configureMqtt(const QJsonObject &options) {
+    if (active())
+        return "请先断开当前连接";
+    auto config = mqttState();
+    for (const auto &key : config.keys())
+        if (options.contains(key))
+            config[key] = options[key];
+    const auto error = checkMqttConfig(config);
+    if (!error.isEmpty())
+        return error;
+    if (options.contains("password") &&
+        (!options["password"].isString() || !validMqttString(options["password"].toString())))
+        return "MQTT 密码格式错误";
+    auto set = [this](const QString &key, const QString &value) {
+        static_cast<QLineEdit *>(fields[key])->setText(value);
+    };
+    set("broker", config["broker"].toString().trimmed());
+    set("mqtt", QString::number(config["port"].toInt()));
+    set("mqttClientId", config["clientId"].toString());
+    set("mqttKeepAlive", QString::number(config["keepAlive"].toInt()));
+    set("user", config["username"].toString());
+    set("password", options["password"].toString());
+    static_cast<QComboBox *>(fields["tls"])->setCurrentIndex(config["tls"].toBool() ? 1 : 0);
+    static_cast<QComboBox *>(fields["mqttVersion"])->setCurrentText(config["version"].toString());
+    setMqttFilters(config["subscriptions"].toArray());
+    set("pub", config["topic"].toString());
+    static_cast<QComboBox *>(fields["qos"])->setCurrentIndex(config["qos"].toInt());
+    kind->setCurrentIndex(kind->findData("mqtt"));
+    emit stateChanged();
+    return {};
+}
+
+void LinkPanel::removeMqttFilter(const QString &topic) {
+    auto filters = mqttFilters();
+    for (int i = 0; i < filters.size(); ++i) {
+        if (filters.at(i).toObject()["topic"] == topic) {
+            filters.removeAt(i);
+            setMqttFilters(filters);
+            break;
+        }
+    }
+    mqttStatus.remove(topic);
+}
+
+void LinkPanel::startMqttSubscription(const QString &topic, int qos) {
+    auto *sub = mqttClient->subscribe(QMqttTopicFilter(topic), quint8(qos));
+    if (!sub) {
+        mqttStatus[topic] = "error";
+        emit message("MQTT 订阅请求失败", true);
+        return;
+    }
+    // 仅收到成功的 SUBACK 后才显示已订阅。单条拒绝不应断开其他主题。
+    auto update = [this, topic](QMqttSubscription::SubscriptionState state) {
+        switch (state) {
+        case QMqttSubscription::SubscriptionPending:
+            mqttStatus[topic] = "pending";
+            break;
+        case QMqttSubscription::Subscribed:
+            mqttStatus[topic] = "subscribed";
+            break;
+        case QMqttSubscription::UnsubscriptionPending:
+            mqttStatus[topic] = "unsubscribing";
+            break;
+        case QMqttSubscription::Unsubscribed:
+            if (mqttStatus.value(topic) == "unsubscribing")
+                removeMqttFilter(topic);
+            break;
+        case QMqttSubscription::Error:
+            mqttStatus[topic] = "error";
+            emit message("MQTT 服务器未确认订阅操作", true);
+            break;
+        }
+        emit stateChanged();
+    };
+    connect(sub, &QMqttSubscription::stateChanged, context, update);
+    update(sub->state());
+}
+
+QString LinkPanel::subscribeMqtt(const QString &topic, int qos) {
+    if (active() && (!mqttClient || !ready()))
+        return "请等待 MQTT 连接就绪";
+    auto filters = mqttFilters();
+    filters.append(QJsonObject{{"topic", topic}, {"qos", qos}});
+    const auto error = checkMqttFilters(filters);
+    if (!error.isEmpty())
+        return error;
+    setMqttFilters(filters);
+    if (mqttClient)
+        startMqttSubscription(topic, qos);
+    emit stateChanged();
+    return {};
+}
+
+QString LinkPanel::unsubscribeMqtt(const QString &topic) {
+    if (active() && (!mqttClient || !ready()))
+        return "请等待 MQTT 连接就绪";
+    bool found = false;
+    for (const auto &item : mqttFilters())
+        if (item.toObject()["topic"] == topic)
+            found = true;
+    if (!found)
+        return "订阅主题不存在";
+    const auto status = mqttStatus.value(topic);
+    if (status == "pending" || status == "unsubscribing")
+        return "请等待上次订阅操作完成";
+    if (mqttClient && status == "subscribed") {
+        mqttStatus[topic] = "unsubscribing";
+        mqttClient->unsubscribe(QMqttTopicFilter(topic));
+    } else {
+        removeMqttFilter(topic);
+    }
+    emit stateChanged();
+    return {};
+}
+
+QString LinkPanel::setMqttPublish(const QString &topic, int qos, bool retain) {
+    clearMqttPublish();
+    if (!mqttClient || !ready())
+        return "请先连接 MQTT";
+    const auto error = checkMqttTopic(topic, qos, false);
+    if (!error.isEmpty())
+        return error;
+    // 独立编辑器只覆盖当前这一次发布，终端和自动化始终使用连接时配置的默认主题。
+    mqttTopic = topic;
+    mqttQos = qos;
+    mqttRetain = retain;
+    QTimer::singleShot(0, context, [this] { clearMqttPublish(); });
+    return {};
+}
+
 void LinkPanel::scan() {
     if (QStandardPaths::isTestModeEnabled())
         return;
@@ -289,6 +533,12 @@ void LinkPanel::stop() {
     context = nullptr;
     for (auto obj : old->findChildren<QObject *>())
         QObject::disconnect(obj, nullptr, old, nullptr);
+    mqttClient = nullptr;
+    static_cast<QLineEdit *>(fields["password"])->clear();
+    clearMqttPublish();
+    for (const auto &topic : mqttStatus.keys("unsubscribing"))
+        removeMqttFilter(topic);
+    mqttStatus.clear();
     write = {};
     if (cleanup)
         cleanup();
@@ -302,15 +552,17 @@ void LinkPanel::stop() {
 }
 bool LinkPanel::send(const QByteArray &data) {
     if (data.isEmpty() || data.size() > 32768 || !ready() || !write) {
+        clearMqttPublish();
         emit message("请先连接设备，单次限 1–32768 字节", true);
         return false;
     }
     auto sendCopy = write;
+    const auto destination = mqttTopic.isEmpty() ? txMeta : mqttTopic;
     if (!sendCopy(data)) {
         emit message("发送未完成，请检查连接、目标和长度", true);
         return false;
     }
-    emit transmitted(data, txMeta);
+    emit transmitted(data, destination);
     return true;
 }
 bool LinkPanel::open() {
@@ -441,20 +693,31 @@ bool LinkPanel::open() {
         cleanup = [s] { s->close(); };
         connected("UDP · " + get("local"));
     } else if (k == "mqtt") {
-        if (!port(k) || get("pub").isEmpty())
-            return fail("请填写端口及发布主题");
+        const auto error = checkMqttConfig(mqttState());
+        if (!error.isEmpty())
+            return fail(error);
         auto c = new QMqttClient(context);
-        c->setHostname(get("broker"));
+        mqttClient = c;
+        c->setHostname(get("broker").trimmed());
         c->setPort(port(k));
+        c->setProtocolVersion(get("mqttVersion") == "5.0" ? QMqttClient::MQTT_5_0 : QMqttClient::MQTT_3_1_1);
+        const auto id = get("mqttClientId");
+        c->setClientId(id.isEmpty() ? "WT" + QUuid::createUuid().toString(QUuid::Id128).left(20) : id);
+        const auto keepAlive = get("mqttKeepAlive").toUShort();
+        c->setKeepAlive(keepAlive);
+        c->setAutoKeepAlive(keepAlive > 0);
         c->setUsername(get("user"));
         c->setPassword(get("password"));
         txMeta = get("pub");
         connect(c, &QMqttClient::connected, context, [this, c] {
-            if (!get("sub").isEmpty() && !c->subscribe(QMqttTopicFilter(get("sub")), get("qos").toInt())) {
-                failure("订阅失败");
-                return;
+            for (const auto &entry : mqttFilters()) {
+                if (mqttClient != c)
+                    return;
+                const auto item = entry.toObject();
+                startMqttSubscription(item["topic"].toString(), item["qos"].toInt());
             }
-            connected("MQTT · " + get("broker"));
+            if (mqttClient == c)
+                connected("MQTT · " + get("broker"));
         });
         connect(c, &QMqttClient::messageReceived, context,
                 [this](QByteArray b, QMqttTopicName t) { emit received(b, t.name()); });
@@ -464,7 +727,11 @@ bool LinkPanel::open() {
                 failure(QString("MQTT 错误 %1").arg(int(e)));
         });
         write = [this, c](const auto &b) {
-            return c->publish(QMqttTopicName(get("pub")), b, get("qos").toInt()) >= 0;
+            const auto topic = QMqttTopicName(mqttTopic.isEmpty() ? get("pub") : mqttTopic);
+            const int qos = mqttTopic.isEmpty() ? get("qos").toInt() : mqttQos;
+            const bool retain = mqttRetain;
+            clearMqttPublish();
+            return topic.isValid() && c->publish(topic, b, qos, retain) >= 0;
         };
         cleanup = [c] { c->disconnectFromHost(); };
         if (get("tls") == "TLS")

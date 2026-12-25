@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
 #include <QMap>
@@ -12,6 +13,7 @@ class QLineEdit;
 class QFormLayout;
 class QBluetoothDeviceDiscoveryAgent;
 class QBluetoothDeviceInfo;
+class QMqttClient;
 // 一个面板只管理一条连接。监听或握手时 active() 为真，ready() 仍为假。
 class LinkPanel : public QWidget {
     Q_OBJECT
@@ -21,6 +23,15 @@ public:
     QJsonObject settings() const;
     void setSettings(const QJsonObject &obj);
     bool setBaudRate(int rate);
+    QJsonObject mqttState() const;
+    QString configureMqtt(const QJsonObject &options);
+    QString subscribeMqtt(const QString &topic, int qos);
+    QString unsubscribeMqtt(const QString &topic);
+    QString setMqttPublish(const QString &topic, int qos, bool retain);
+    void clearMqttPublish() {
+        mqttTopic.clear();
+        mqttRetain = false;
+    }
     QString type() const;
     QString caption() const;
     bool active() const { return context; }
@@ -41,6 +52,16 @@ private:
     bool openBle();
     QString get(const QString &key) const;
     quint16 port(const QString &key) const;
+    QJsonArray mqttFilters() const;
+    void setMqttFilters(const QJsonArray &filters);
+    void startMqttSubscription(const QString &topic, int qos);
+    void removeMqttFilter(const QString &topic);
+    QMqttClient *mqttClient = nullptr;
+    QJsonArray mqttExtra;
+    QMap<QString, QString> mqttStatus;
+    bool mqttRetain = false;
+    QString mqttTopic;
+    int mqttQos = 0;
     QMap<QString, QWidget *> fields;
     QComboBox *kind, *serials, *devices, *ble;
     QStackedWidget *pages;

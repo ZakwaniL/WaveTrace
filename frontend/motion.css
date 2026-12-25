@@ -1,0 +1,59 @@
+/* 控件本身不移动布局，按下和释放只改变绘制变换。 */
+:root { --move-ease: cubic-bezier(.22,.8,.27,1); }
+button {
+    transition: transform 155ms var(--move-ease), color 130ms, background-color 130ms,
+                border-color 130ms, box-shadow 150ms;
+}
+button:active:not(:disabled) {
+    transform: translateY(1px) scale(.96);
+    transition-duration: 65ms;
+}
+button.icon:active:not(:disabled) { transform: scale(.89); }
+button.primary:hover:not(:disabled):not(:active) {
+    box-shadow: 0 3px 9px color-mix(in srgb, var(--mint) 19%, transparent);
+}
+.tool-list button i:last-child, #theme i:last-child { transition: transform 180ms var(--move-ease); }
+.tool-list button:hover:not(:disabled) i:last-child { transform: translateX(3px); }
+#theme[aria-expanded="true"] i:last-child { transform: rotate(180deg); }
+
+/* 同一组按钮共用一个背景，切换时仅移动选中标记。 */
+nav, #terminal .switch, #studioTabs, #deviceTypes { position: relative; isolation: isolate; }
+[data-slide]::after, nav[data-slide]::before {
+    content: ""; position: absolute; pointer-events: none; z-index: -1;
+    left: 0; top: 0; width: var(--pick-w); height: var(--pick-h);
+    transform: translate(var(--pick-x), var(--pick-y));
+    transition: transform 220ms var(--move-ease), width 175ms var(--move-ease);
+    border-radius: 7px; background: var(--chip);
+}
+nav[data-slide]::after { border-radius: 10px; }
+nav[data-slide]::before {
+    width: 3px; height: calc(var(--pick-h) * .42); border-radius: 0 3px 3px 0;
+    background: var(--mint); transform: translateY(calc(var(--pick-y) + var(--pick-h) * .29));
+}
+nav[data-slide] button.chosen::before { display: none; }
+#terminal .switch[data-slide]::after { border-radius: 4px; transition-duration: 170ms; }
+.light #terminal .switch[data-slide]::after { background: var(--panel); box-shadow: 0 1px 3px #152b451a; }
+#studioTabs[data-slide]::after { border: 1px solid color-mix(in srgb,var(--mint) 45%,var(--edge)); box-sizing: border-box; }
+:root [data-slide] > button:is(.on,.chosen), :root [data-slide] > button:is(.on,.chosen):hover:not(:disabled),
+#studioTabs[data-slide] button.on, #deviceTypes[data-slide] button.on, #terminal .switch[data-slide] button.on {
+    background: transparent; border-color: transparent; box-shadow: none; color: var(--mint);
+}
+:root [data-slide] > button:is(.on,.chosen):focus-visible { outline: 2px solid var(--focus); }
+#designMenu, #updatePanel, .flyout, dialog[open] { animation: openMenu 145ms var(--move-ease); }
+@keyframes openMenu { from { opacity: 0; transform: translateY(-4px); } }
+.motionOption {
+    display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between;
+    gap: 6px; padding: 12px 2px 0; font-size: 13px; cursor: pointer;
+}
+#motion { accent-color: var(--mint); width: 16px; height: 16px; cursor: pointer; }
+
+/* 为新增的 MQTT 与分轨按钮保留小窗口的操作空间。 */
+nav button { max-height: calc((100vh - 198px) / 11); }
+#scope { container-type: inline-size; }
+@container (max-width: 680px) {
+    #scope .bar { gap: 4px; padding-inline: 10px; }
+    #scope .bar .quiet { padding-inline: 6px; }
+    #scope #sampleRate, #lanes i, #channels i { display: none; }
+}
+:root.still *, :root.still *::before, :root.still *::after { animation: none !important; transition: none !important; }
+.still button:active:not(:disabled), .still .tool-list button:hover i:last-child { transform: none; }

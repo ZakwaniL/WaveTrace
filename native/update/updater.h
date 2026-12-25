@@ -10,7 +10,6 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
-class QThread;
 
 namespace WaveUpdate {
 class Updater final : public QObject {
@@ -22,7 +21,8 @@ public:
     void check(bool automatic = false);
     void download(const QString &parentDir);
     void cancel();
-    QString installedExe() const { return executable; }
+    QString setupPath() const { return executable; }
+    void launchSetup();
 
 signals:
     void changed();
@@ -44,11 +44,11 @@ private:
     void finish(QNetworkReply *reply);
     void stopTransfer();
     void fail(const QString &reason);
-    void installVerified();
+    void saveDownload();
+    void markReady();
 
     QNetworkAccessManager *network = nullptr;
     QNetworkReply *active = nullptr;
-    QThread *installerThread = nullptr;
     QTimer deadline;
     Release release;
     QString phase = "idle", message, destination, executable;
@@ -56,8 +56,8 @@ private:
     int progress = 0, redirects = 0;
     qint64 received = 0;
     QByteArray metadata;
-    std::shared_ptr<QTemporaryDir> staging;
-    QFile archive;
+    std::unique_ptr<QTemporaryDir> staging;
+    QFile partial;
 };
 bool updaterSelfTest(QString &error);
 } // namespace WaveUpdate

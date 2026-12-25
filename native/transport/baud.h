@@ -8,11 +8,7 @@ namespace SerialBaud {
 inline constexpr int minimum = 50;
 inline constexpr int maximum = 4000000;
 inline constexpr int defaultRate = 115200;
-inline constexpr int presets[]{
-    minimum, 75,          110,     134,     150,     200,     300,     600,    1200,   1800,   2400,
-    4800,    7200,        9600,    14400,   19200,   28800,   31250,   38400,  56000,  57600,  74880,
-    76800,   defaultRate, 128000,  153600,  230400,  250000,  256000,  460800, 500000, 576000, 921600,
-    1000000, 1152000,     1500000, 2000000, 2500000, 3000000, 3500000, maximum};
+inline constexpr int presets[]{2400, 4800, 9600, 19200, 38400, 57600, defaultRate, 230400, 460800, 921600};
 
 inline constexpr bool valid(int rate) {
     return rate >= minimum && rate <= maximum;

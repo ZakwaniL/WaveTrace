@@ -10,7 +10,8 @@ void SessionBridge::showPage(int group, int tab) {
     section = tab;
     ++epoch;
     if (group < 0)
-        emit message({{"type", "home"}});
+        emit message({{"type", "home"},
+                      {"view", owner->link->active() && owner->link->type() == "mqtt" ? "mqtt" : "desk"}});
     publishPage();
 }
 
@@ -133,12 +134,12 @@ void SessionBridge::focusFrame(quint64 id) {
     emit message({{"type", "focus"}, {"id", qint64(id)}});
 }
 
-void SessionBridge::annotate(quint64 id) {
+void SessionBridge::annotate(quint64 id, int traceIndex) {
     const auto text = WebDialog::getText(owner, "添加标记", "事件说明", QLineEdit::Normal,
                                          id ? QString("帧 #%1 ").arg(id) : QString())
                           .trimmed();
     if (!text.isEmpty())
-        owner->mark(text);
+        owner->mark(text, traceIndex);
 }
 
 void SessionBridge::frame(const QJsonObject &request) {
@@ -182,6 +183,6 @@ void SessionBridge::frame(const QJsonObject &request) {
     } else if (action == "prepare") {
         owner->prepare(event.data);
     } else if (action == "mark") {
-        annotate(id);
+        annotate(id, event.traceIndex);
     }
 }

@@ -100,6 +100,18 @@
             };
             byId("send").onclick = () => this.send();
             this.command.oninput = () => this.updateSend();
+            // 浏览器默认会把粘贴内容截到 maxlength，截断的前缀仍可能是合法命令。
+            this.command.onpaste = e => {
+                const pasted = e.clipboardData?.getData("text/plain");
+                if (!pasted) return;
+                const {value, selectionStart, selectionEnd, maxLength} = this.command;
+                const next = value.slice(0, selectionStart) + pasted.replace(/\r\n?|\n/g, " ") +
+                    value.slice(selectionEnd);
+                if (next.length > maxLength || this.payload(next).overflow) {
+                    e.preventDefault();
+                    this.toast("未粘贴，内容过长。单次发送含行尾最多 32 KB", true);
+                }
+            };
             this.command.onkeydown = e => {
                 if (e.key !== "Enter" || !e.ctrlKey || e.isComposing) return;
                 e.preventDefault();
@@ -108,7 +120,8 @@
             };
             byId("format").onchange = () => {
                 const mode = byId("format").value;
-                this.command.maxLength = mode === "dec" ? maxBytes * 4 : maxBytes * 3;
+                // 允许每个字节都带 0x 前缀和一个分隔符，与原生 decodeHex 的上限一致。
+                this.command.maxLength = maxBytes * (mode === "hex" ? 5 : mode === "dec" ? 4 : 3);
                 const example = mode === "hex" ? "示例 01 03 00 00 00 0A" :
                     mode === "dec" ? "示例 1 3 0 0 0 10" : "输入要发送的内容";
                 this.command.placeholder = example + "，按 Ctrl + Enter 发送";
@@ -152,35 +165,40 @@
             byId("send").disabled = !this.canSend || !this.command.value;
         }
 
-        send() {
-            if (!this.canSend) return this.toast("请先连接设备，回放期间不可发送", true);
-            const text = this.command.value;
+        payload(text) {
             const hex = byId("format").value === "hex";
             const dec = byId("format").value === "dec";
             const ending = byId("ending").selectedIndex;
-            if (!text) return this.toast("请先输入发送内容", true);
+            if (!text) return {error: "请先输入发送内容"};
             let length;
             if (hex) {
                 const digits = text.replace(/0x/gi, "").replace(/[\s,，]/g, "");
                 if (!/^[0-9a-f]+$/i.test(digits) || digits.length % 2)
-                    return this.toast("请输入完整的 HEX 字节", true);
+                    return {error: "请输入完整的 HEX 字节"};
                 length = digits.length / 2;
             } else if (dec) {
                 const bytes = text.split(/[\s,，]+/).filter(Boolean);
                 if (!bytes.length || bytes.some(n => !/^\d+$/.test(n) || Number(n) > 255))
-                    return this.toast("请输入 0 到 255 的十进制字节，用空格或逗号分隔", true);
+                    return {error: "请输入 0 到 255 的十进制字节，用空格或逗号分隔"};
                 length = bytes.length;
             } else if (this.encoding === "UTF-8") {
                 length = encoder.encode(text).length;
             } else {
                 if (this.encoding === "ASCII" && /[^\x00-\x7F]/.test(text))
-                    return this.toast("输入包含 ASCII 无法表示的字符", true);
+                    return {error: "输入包含 ASCII 无法表示的字符"};
                 // GBK / GB18030 的实际长度和能否无损编码由 C++ 发送路径校验。
                 length = text.length;
             }
             if (length + [0, 1, 1, 2][ending] > maxBytes)
-                return this.toast("包含行尾的发送内容不能超过 32 KB", true);
-            this.post("send", {text, hex, ending, dec});
+                return {overflow: true, error: "包含行尾的发送内容不能超过 32 KB"};
+            return {text, hex, ending, dec};
+        }
+
+        send() {
+            if (!this.canSend) return this.toast("请先连接设备，回放期间不可发送", true);
+            const payload = this.payload(this.command.value);
+            if (payload.error) return this.toast(payload.error, true);
+            this.post("send", payload);
         }
 
         reset() {
@@ -344,9 +362,16 @@
                 this.followButton();
                 this.changeOptions({direction: "", search: ""});
             }
-            const {row} = this.visible.get(id);
+            const row = this.visible.get(id)?.row;
+            if (!row) return false;
             this.choose(row, false);
-            row.scrollIntoView({block: "center", inline: "nearest"});
+            // 从独立波形页定位时，等工作台显示后再滚动到选中行。
+            const center = () => {
+                if (this.selected === id)
+                    this.visible.get(id)?.row.scrollIntoView({block: "center", inline: "nearest"});
+            };
+            if (this.log.clientHeight) center();
+            else requestAnimationFrame(center);
             return true;
         }
 

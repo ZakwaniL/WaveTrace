@@ -1,8 +1,8 @@
 #pragma once
 
 // Windows 文件属性、应用标识和文件格式共用发布版本。
-#define WAVETRACE_VERSION "1.0.0"
-#define WAVETRACE_FILE_VERSION 1, 0, 0, 0
+#define WAVETRACE_VERSION "1.1.0"
+#define WAVETRACE_FILE_VERSION 1, 1, 0, 0
 
 #ifdef __cplusplus
 namespace WaveTraceRelease {

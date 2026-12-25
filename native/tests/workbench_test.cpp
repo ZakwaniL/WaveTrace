@@ -3,7 +3,6 @@
 #include "release.h"
 #include "protocol/checksum.h"
 #include "web/session_bridge.h"
-#include "update/installer.h"
 #include "update/updater.h"
 #include <QNetworkDatagram>
 #include <QUdpSocket>
@@ -20,7 +19,7 @@ bool Workbench::selfTest(QString &error) {
     };
     if (windowTitle() != QStringLiteral("WaveTrace"))
         return fail("unexpected main window title");
-    if (!WaveUpdate::updaterSelfTest(error) || !WaveUpdate::installerSelfTest(error))
+    if (!WaveUpdate::updaterSelfTest(error))
         return false;
     if (!protocolSelfTest(&error) || !analysisSelfTest(&error) || !toolsSelfTest(&error) ||
         !automationSelfTest(&error) || !sessionSelfTest(&error) || !linkSelfTest(&error) ||
@@ -52,7 +51,7 @@ bool Workbench::selfTest(QString &error) {
         return fail("configuration source changed after import");
     // 不匹配的文件不得修改本机配置。
     const auto rejected = tmp.filePath("invalid.wtp");
-    for (const QJsonValue &version : QJsonArray{5, 1, "0.9.0", QJsonValue::Null}) {
+    for (const QJsonValue &version : QJsonArray{5, 1, "0.9.0", "99.0.0", QJsonValue::Null}) {
         auto other = saved;
         other["name"] = "不应载入";
         other["version"] = version;
@@ -62,6 +61,21 @@ bool Workbench::selfTest(QString &error) {
         if (projectName->text() != "本机修改" || commands->count() != 1)
             return fail("mismatched project overwritten current state");
     }
+    const auto previousMode = protocol->mode();
+    protocol->setMode("text");
+    ingest({1000, "RX", "{bad}\n", {}});
+    ingest({1001, "RX", "{bad}\n{bad}\n", {}});
+    flush();
+    if (visible.size() != 3 || visible[0].dir != "ERR" || visible[1].dir != "ERR" ||
+        visible[2].dir != "ERR" || rawCache.size() != 2 || rawCache[0].dir != "RX" ||
+        rawCache[1].dir != "RX")
+        return fail("single/multi-frame error classification");
+    mark("实时标记");
+    if (marks->count() != 1)
+        return fail("live marker missing");
+    clearSession();
+    if (marks->count())
+        return fail("live marker survived session reset");
     {
         // 通过工作台发送，逐字节核验回环端收到的数据，再用独立报文验证接收路径。
         QUdpSocket peer;
@@ -90,10 +104,26 @@ bool Workbench::selfTest(QString &error) {
         flush();
         if (rx != quint64(response.size()) || rawCache.size() != 2 || rawCache.last().data != response)
             return fail("UDP received bytes");
+        // 自动应答在接收回调内同步发送，原始 RX 应关联采样帧而非应答 TX。
+        const auto previous = automation->settings();
+        automation->setSettings({{"pattern", "CH1="}, {"reply", "ACK"}, {"limit", 1}});
+        for (auto *button : automation->findChildren<QPushButton *>())
+            if (button->text() == "启用应答") {
+                button->click();
+                break;
+            }
+        ingest({1002, "RX", "CH1=2.5\n", {}});
+        flush();
+        automation->setSettings(previous);
+        if (rawCache.size() != 4 || rawCache[2].dir != "RX" || rawCache[3].dir != "TX" ||
+            rawCache[3].data != "ACK" || rawCache[2].id == rawCache[3].id ||
+            !references.contains(rawCache[2].id))
+            return fail("auto reply frame linkage");
         toggleConnection();
         if (link->active() || dispatch(command))
             return fail("send after disconnect");
     }
+    protocol->setMode(previousMode);
     Recorder w;
     auto name = tmp.filePath("power.wtr");
     if (!w.start(name, {{"example", true}}).isEmpty())
@@ -108,9 +138,10 @@ bool Workbench::selfTest(QString &error) {
     seek(3);
     if (!replay || dispatch("illegal") || link->active() || references.size() != 2 || tx != 3 || rx != 18)
         return fail("playback isolation/reassembly");
+    mark("回放标记");
     seek(1);
     seek(3);
-    if (references.size() != 2)
+    if (references.size() != 2 || marks->count() != 1)
         return fail("seek consistency");
     showRaw->setChecked(true);
     flush();

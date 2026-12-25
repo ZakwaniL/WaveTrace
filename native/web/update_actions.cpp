@@ -7,7 +7,6 @@
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
@@ -70,30 +69,28 @@ void SessionBridge::updateAction(const QJsonObject &request) {
         updateSettings().setValue("checkOnStartup", request["enabled"].toBool());
         publishUpdate();
     } else if (action == "check") {
-        if (phase == "downloading" || phase == "installing" || phase == "checking")
+        if (phase == "downloading" || phase == "checking")
             return;
         updateSettings().setValue("lastCheck", QDateTime::currentSecsSinceEpoch());
         updater->check(false);
     } else if (action == "cancel") {
         updater->cancel();
-    } else if (action == "install" && phase == "available") {
-        // 目录必须由本机选择，网页不能指定下载地址、安装路径或启动命令。
+    } else if (action == "download" && phase == "available") {
+        // 目录必须由本机选择，网页不能指定下载地址、保存路径或启动命令。
         const QString location = QFileDialog::getExistingDirectory(
-            owner, tr("选择新版安装位置（会新建独立的版本目录）"),
+            owner, tr("选择安装包的下载目录"),
             QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
         if (!location.isEmpty())
             updater->download(location);
         else
             publishUpdate();
-    } else if (phase == "installed" && (action == "folder" || action == "launch")) {
-        const QFileInfo file(updater->installedExe());
-        if (!file.isFile() || file.isSymLink() || file.fileName() != "WaveTrace.exe")
-            return notice("找不到已安装的程序，请重新检查更新。");
-        if (action == "folder") {
-            if (!QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath())))
-                notice("无法打开安装目录。");
-        } else if (!QProcess::startDetached(file.absoluteFilePath(), {}, file.absolutePath())) {
-            notice("无法启动新版，请打开安装目录检查文件。");
-        }
+    } else if (action == "launch" && phase == "ready") {
+        updater->launchSetup();
+    } else if (action == "folder" && (phase == "ready" || phase == "launched")) {
+        const QFileInfo file(updater->setupPath());
+        if (!file.isFile() || file.isSymLink())
+            return notice("找不到安装包，请重新检查更新。");
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath())))
+            notice("无法打开下载目录。");
     }
 }

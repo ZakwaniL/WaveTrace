@@ -1,15 +1,15 @@
 #include "updater.h"
-#include "installer.h"
 #include "release.h"
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QRegularExpression>
-#include <QThread>
 #include <QVersionNumber>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -22,7 +22,7 @@ const QString releases = QStringLiteral("https://github.com/ZakwaniL/WaveTrace/r
 constexpr qint64 maxMetadata = 1024 * 1024;
 constexpr qint64 maxPackage = 256 * 1024 * 1024;
 
-// 锁贯穿磁盘校验和解包过程，避免验证的是一个文件，安装时又读到另一个文件。
+// 锁贯穿最后一次校验和创建进程，禁止在启动前写入、替换或删除安装包。
 #ifdef Q_OS_WIN
 struct ReadLock {
     HANDLE handle;
@@ -44,9 +44,6 @@ Updater::Updater(QObject *parent) : QObject(parent) {
 
 Updater::~Updater() {
     stopTransfer();
-    // 安装线程不等待 UI。最后一个窗口关闭时也要等它完成落盘或清理，再销毁子对象。
-    if (installerThread)
-        installerThread->wait();
 }
 
 QJsonObject Updater::state() const {
@@ -83,7 +80,7 @@ QString Updater::parseRelease(const QJsonObject &json, Release &result) {
         return {};
     }
 
-    const auto name = "WaveTrace-" + tag + "-windows-x64.zip";
+    const auto name = "WaveTrace-" + tag + "-windows-x64-Setup.exe";
     const auto url = releases + "download/" + tag + "/" + name;
     QJsonObject asset;
     for (const auto &item : json["assets"].toArray()) {
@@ -113,7 +110,7 @@ bool Updater::allowedRedirect(const QUrl &url) {
 }
 
 void Updater::check(bool automaticCheck) {
-    if (active || phase == "installing")
+    if (active)
         return;
     automatic = automaticCheck;
     release = {};
@@ -128,19 +125,32 @@ void Updater::download(const QString &parentDir) {
     if (phase != "available" || active || parentDir.isEmpty())
         return;
     automatic = false;
-    if (!QDir::isAbsolutePath(parentDir) || !QDir(parentDir).exists())
-        return fail("请选择有效的安装目录。");
-    staging = std::make_shared<QTemporaryDir>(QDir::temp().filePath("WaveTrace-update-XXXXXX"));
+    const QDir folder(parentDir);
+    if (!folder.isAbsolute() || !folder.exists())
+        return setPhase("available", "请选择有效的下载目录。");
+    const auto canonical = folder.canonicalPath();
+    if (canonical.isEmpty())
+        return setPhase("available", "无法访问下载目录，请重新选择。");
+    const QDir target(canonical);
+    destination = target.filePath(release.url.fileName());
+    const QFileInfo existing(destination);
+    if (existing.exists() || existing.isSymLink()) {
+        QFile file(destination);
+        if (!existing.isSymLink() && existing.isFile() && verified(file, release))
+            return markReady();
+        return setPhase("available", "此目录已有同名文件，未覆盖。请另选下载目录。");
+    }
+    // 临时文件与目标文件在同一卷，校验通过后才以正式文件名保存。
+    staging = std::make_unique<QTemporaryDir>(target.filePath(".WaveTrace-XXXXXX"));
     if (!staging->isValid())
-        return fail("无法创建临时目录。");
-    destination = parentDir;
-    archive.setFileName(staging->filePath("package.zip"));
-    if (!archive.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-        return fail("无法创建临时更新包。");
+        return fail("无法创建临时目录，请检查下载目录的写入权限。");
+    partial.setFileName(staging->filePath("setup.part"));
+    if (!partial.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return fail("无法创建临时下载文件。");
     progress = redirects = 0;
     deadline.start(10 * 60 * 1000);
     request(release.url);
-    setPhase("downloading", "正在下载更新包…");
+    setPhase("downloading", "正在下载安装包…");
 }
 
 void Updater::request(const QUrl &url) {
@@ -174,7 +184,7 @@ void Updater::read(QNetworkReply *reply) {
             continue;
         if (!staging)
             metadata += bytes;
-        else if (archive.write(bytes) != bytes.size())
+        else if (partial.write(bytes) != bytes.size())
             return fail("更新包写入失败，请检查磁盘空间。");
     }
     if (ok && staging) {
@@ -214,10 +224,10 @@ void Updater::finish(QNetworkReply *reply) {
             return setPhase("current", "当前没有可用更新。");
         return setPhase("available", "发现新版本 " + release.version);
     }
-    if (received != release.size || !archive.flush())
+    if (received != release.size || !partial.flush())
         return fail("下载不完整，请重新检查更新。");
-    archive.close();
-    installVerified();
+    partial.close();
+    saveDownload();
 }
 
 void Updater::stopTransfer() {
@@ -230,12 +240,13 @@ void Updater::stopTransfer() {
         reply->deleteLater();
     }
     metadata.clear();
-    archive.close();
+    partial.close();
     staging.reset();
 }
 
 void Updater::fail(const QString &reason) {
     stopTransfer();
+    executable.clear();
     progress = 0;
     setPhase("error", reason);
 }
@@ -255,43 +266,41 @@ bool Updater::verified(QFile &file, const Release &release) {
            file.error() == QFile::NoError && file.pos() == release.size && hash.result() == release.sha256;
 }
 
-void Updater::installVerified() {
-    struct Result {
-        QString exe, error;
-    };
-    auto result = std::make_shared<Result>();
-    // 工作线程独立持有临时目录。即使窗口关闭，归档也要等安装器结束读取后才能清理。
-    auto *worker = QThread::create([dir = std::move(staging), info = release, parent = destination, result] {
-        const auto path = dir->filePath("package.zip");
+void Updater::saveDownload() {
+    {
+        QFile file(partial.fileName());
+        if (!verified(file, release))
+            return fail("安装包大小或 SHA-256 校验失败，请重新下载。");
+    }
+    // QFile::rename 不覆盖目标目录中下载期间出现的同名文件。
+    if (!QFile::rename(partial.fileName(), destination))
+        return fail("无法保存安装包，请检查目录权限或同名文件。");
+    staging.reset();
+    markReady();
+}
+
+void Updater::markReady() {
+    executable = destination;
+    progress = 100;
+    setPhase("ready", "安装包已通过 SHA-256 校验，点击“运行安装程序”继续。");
+}
+
+void Updater::launchSetup() {
+    if (phase != "ready" || executable.isEmpty())
+        return;
+    const QFileInfo fileInfo(executable);
+    if (!fileInfo.isFile() || fileInfo.isSymLink() || fileInfo.fileName() != release.url.fileName())
+        return fail("安装包已移动或被替换，请重新下载。");
 #ifdef Q_OS_WIN
-        ReadLock lock(path);
-        if (lock.handle == INVALID_HANDLE_VALUE) {
-            result->error = "无法锁定更新包，已停止安装。";
-            return;
-        }
+    ReadLock lock(executable);
+    if (lock.handle == INVALID_HANDLE_VALUE)
+        return fail("无法锁定安装包，请检查文件后重试。");
 #endif
-        QFile file(path);
-        if (!verified(file, info)) {
-            result->error = "更新包大小或 SHA-256 校验失败，已停止安装。";
-            return;
-        }
-        if (!install(path, info.version, parent, &result->exe, &result->error) || result->exe.isEmpty()) {
-            result->exe.clear();
-            if (result->error.isEmpty())
-                result->error = "安装更新失败。";
-        }
-    });
-    installerThread = worker;
-    worker->setParent(this);
-    connect(worker, &QThread::finished, this, [this, worker, result] {
-        installerThread = nullptr;
-        worker->deleteLater();
-        if (result->exe.isEmpty())
-            return fail(result->error);
-        executable = result->exe;
-        setPhase("installed", "新版本已安装。");
-    });
-    worker->start();
-    setPhase("installing", "正在校验并安装更新…");
+    QFile file(executable);
+    if (!verified(file, release))
+        return fail("安装包大小或 SHA-256 校验失败，已阻止启动。");
+    if (!QProcess::startDetached(executable, {}, fileInfo.absolutePath()))
+        return setPhase("ready", "启动失败，可打开下载目录手动运行安装程序。");
+    setPhase("launched", "安装程序已启动，请按安装向导提示完成更新。");
 }
 } // namespace WaveUpdate

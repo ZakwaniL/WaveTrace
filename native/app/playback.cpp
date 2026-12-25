@@ -194,7 +194,7 @@ void Workbench::loadTrace(const QString &path) {
     cursor = 0;
     for (int i = 0; i < trace.size(); i++)
         if (trace[i].dir == "MARK" || trace[i].dir == "GAP")
-            mark(trace[i].note, i + 1);
+            mark(trace[i].note, i + 1, true);
     rangeStart->setRange(1, trace.size());
     rangeStart->setValue(1);
     rangeEnd->setRange(1, trace.size());
@@ -213,18 +213,19 @@ void Workbench::loadTrace(const QString &path) {
     flush();
     notify("只读回放   ·   历史 TX 仅显示，已禁用设备发送");
 }
-void Workbench::mark(const QString &title, int index) {
+void Workbench::mark(const QString &title, int index, bool imported) {
     if (!replay) {
         ingest({QDateTime::currentMSecsSinceEpoch(), "MARK", {}, title});
         notify("已标记    " + title);
         return;
     }
-    int n = index >= 0 ? index : qMax(1, cursor);
+    const int n = index > 0 ? index : qMax(1, cursor);
     auto item = new QListWidgetItem(
         QString("#%1    %2    %3").arg(n).arg(fmtTime(trace.at(n - 1).time), title), marks);
     item->setData(Qt::UserRole, n);
     item->setData(Qt::UserRole + 1, title);
-    item->setData(Qt::UserRole + 2, index < 0);
+    // 从帧详情添加的标记也有明确的记录序号，导出时只排除录制中已有的标记。
+    item->setData(Qt::UserRole + 2, !imported);
 }
 void Workbench::play() {
     if (!replay)
@@ -245,8 +246,11 @@ void Workbench::step(int to) {
     if (!replay)
         return;
     to = qBound(0, to, int(trace.size()));
-    while (cursor < to)
-        ingest(trace.at(cursor++));
+    while (cursor < to) {
+        auto event = trace.at(cursor++);
+        event.traceIndex = cursor;
+        ingest(std::move(event));
+    }
     QSignalBlocker block(slider);
     slider->setValue(cursor);
     position->setText(QString("%1 / %2").arg(cursor).arg(trace.size()));

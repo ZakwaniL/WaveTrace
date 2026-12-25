@@ -2,7 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "WaveTrace 1.0.0 (Release)",
+            "name": "WaveTrace 1.1.0 (Release)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/native/WaveTrace.exe",
@@ -18,7 +18,7 @@
             ]
         },
         {
-            "name": "WaveTrace 1.0.0 (Debug)",
+            "name": "WaveTrace 1.1.0 (Debug)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/debug/WaveTrace.exe",

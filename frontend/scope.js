@@ -23,7 +23,7 @@
             stampText: style.getPropertyValue('--chart-bg').trim() || '#ffffff'
         };
     }
-    const steps = [5, 10, 30, 60];
+    const steps = [...$('duration').options].map(option => Number(option.value));
     const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
     const numeric = v => !Number.isFinite(v) ? '—' :
         (Math.abs(v) >= 1e4 || (v && Math.abs(v) < .001)) ? v.toExponential(2) : v.toFixed(3);
@@ -46,6 +46,12 @@
             this.reset();
             this.observe = new ResizeObserver(() => this.draw());
             this.observe.observe(canvas);
+            $('lanes').onclick = () => {
+                this.split = !this.split;
+                $('lanes').classList.toggle('on', this.split);
+                $('lanes').setAttribute('aria-pressed', String(this.split));
+                this.draw();
+            };
             $('duration').onchange = () => {
                 this.duration = Number($('duration').value) * 1000;
                 this.draw();
@@ -78,7 +84,7 @@
             this.channels = new Map();
             this.latest = {};
             this.frozen = null;
-            this.cursor = this.pointer = this.drag = null;
+            this.cursor = this.pointer = this.drag = this.nearest = null;
             this.offset = 0;
             this.menu();
             this.showHold();
@@ -121,6 +127,7 @@
             list.replaceChildren();
             legend.replaceChildren();
             $('channels').disabled = !this.channels.size;
+            $('lanes').disabled = this.channels.size < 2;
             if (!this.channels.size) {
                 const p = document.createElement('p');
                 p.textContent = '连接设备后，数值通道将在此显示';
@@ -203,6 +210,9 @@
                 if (!this.samples.length || e.button !== 0) return;
                 c.setPointerCapture(e.pointerId);
                 this.drag = {x: e.offsetX, offset: this.offset};
+                // 首次触屏轻点可能没有 pointermove，也要按本次落点计算最近采样。
+                this.pointer = e.offsetX;
+                this.draw();
             };
             c.onpointermove = e => {
                 this.pointer = e.offsetX;
@@ -224,13 +234,19 @@
                 this.drag = null;
                 this.draw();
             };
-            c.onpointercancel = () => { this.drag = null; };
+            c.onpointercancel = () => { this.drag = this.pointer = null; this.draw(); };
             c.onpointerleave = () => { this.pointer = null; this.draw(); };
             c.ondblclick = () => this.freeze(false);
             c.addEventListener('wheel', event => {
                 event.preventDefault();
                 const index = steps.indexOf(this.duration / 1000);
-                $('duration').value = steps[clamp(index + Math.sign(event.deltaY), 0, steps.length - 1)];
+                const next = steps[clamp(index + Math.sign(event.deltaY), 0, steps.length - 1)];
+                if (this.frozen) {
+                    // 暂停时，滚轮缩放围绕指针处的时间展开。实时模式始终贴住最新点。
+                    const pivot = clamp((event.offsetX - 58) / Math.max(1, c.clientWidth - 80), 0, 1);
+                    this.offset += (1 - pivot) * (this.duration - next * 1000);
+                }
+                $('duration').value = next;
                 $('duration').onchange();
             }, {passive: false});
         }
@@ -253,14 +269,21 @@
             this.offset = clamp(this.offset, 0, Math.max(0, latest - (data[0]?.time || 0) - span));
             const end = latest - this.offset;
             const rows = data.filter(s => s.time >= end - span && s.time <= end);
+            const split = this.split && tracks.length > 1;
             let lo = Infinity, hi = -Infinity;
-            for (const sample of rows) {
-                for (const [key] of tracks) {
+            for (const [key, track] of tracks) {
+                track.min = Infinity;
+                track.max = -Infinity;
+                for (const sample of rows) {
                     const v = sample.values[key];
                     if (!Number.isFinite(v)) continue;
-                    lo = Math.min(lo,v);
-                    hi = Math.max(hi,v);
+                    track.min = Math.min(track.min,v);
+                    track.max = Math.max(track.max,v);
                 }
+                lo = Math.min(lo,track.min);
+                hi = Math.max(hi,track.max);
+                track.legend.title = key + ' · ' + (Number.isFinite(track.min) ?
+                    '窗口范围 ' + numeric(track.min) + ' ~ ' + numeric(track.max) : '当前窗口无数据') + ' · 单击隐藏';
             }
             if (!Number.isFinite(hi - lo)) { lo = -1; hi = 1; }
             if (hi === lo) { const gap = Math.abs(hi) * .1 || 1; lo -= gap; hi += gap; }
@@ -288,14 +311,14 @@
             }
             g.textAlign = 'right';
             const decimals = clamp(1 - Math.floor(Math.log10(gap)), 0, 5);
-            for (let n = 0; n <= Math.min(20, Math.round((ceil-floor)/gap)); n++) {
+            for (let n = 0; !split && n <= Math.min(20, Math.round((ceil-floor)/gap)); n++) {
                 const v = floor + n * gap, y = Math.round(py(v)) + .5;
                 const zero = Math.abs(v) < gap * .01;
                 if (zero) g.globalAlpha = theme.zeroAlpha;
                 line(left,y,right,y,zero ? theme.zero : theme.gridY);
                 g.globalAlpha = 1;
                 g.fillStyle = theme.text;
-                const label = Number(v.toFixed(decimals)).toString();
+                const label = gap < 1e-5 && !zero ? v.toExponential(1) : Number(v.toFixed(decimals)).toString();
                 g.fillText(label.length > 7 ? v.toExponential(1) : label, left - 10, y, 46);
             }
             this.nearest = null;
@@ -316,9 +339,25 @@
                 g.fillStyle = theme.stampText; g.textAlign = 'center';
                 g.fillText(clock(hit.time), label+49, bottom+17);
             }
+            const band = (bottom - top) / Math.max(1, tracks.length);
+            if (split) {
+                g.textAlign = 'right';
+                tracks.forEach(([key, track], i) => {
+                    const y = top + i * band;
+                    line(left, y, right, y, theme.gridY);
+                    g.fillStyle = track.color;
+                    if (band > 12) g.fillText(key, left - 8, y + band / 2, 46);
+                    if (band < 55 || !Number.isFinite(track.min)) return;
+                    g.fillStyle = theme.text;
+                    g.fillText(numeric(track.max), left - 8, y + band * .14, 45);
+                    g.fillText(numeric(track.min), left - 8, y + band * .86, 45);
+                });
+            }
             g.save();
             g.beginPath(); g.rect(left-4,top-5,right-left+10,bottom-top+10); g.clip();
-            for (const [key, track] of tracks) {
+            for (const [index, [key, track]] of tracks.entries()) {
+                const yFor = !split ? py : v => top + band * (index + (track.max === track.min ? .5 :
+                    .14 + .72 * (track.max - v) / (track.max - track.min)));
                 g.strokeStyle = g.fillStyle = track.color;
                 g.lineJoin = 'round'; g.lineWidth = 2;
                 g.beginPath();
@@ -326,15 +365,18 @@
                 for (const s of rows) {
                     const v = s.values[key];
                     if (!Number.isFinite(v)) continue;
-                    if (!last || s.time - last.time > 1000) g.moveTo(px(s.time),py(v));
-                    else g.lineTo(px(s.time),py(v));
+                    if (!last || s.time - last.time > 1000) {
+                        g.moveTo(px(s.time),yFor(v));
+                        // 低频数据保留独立采样点，避免相隔一秒以上时画布看似空白。
+                        g.lineTo(px(s.time) + 1.5,yFor(v));
+                    } else g.lineTo(px(s.time),yFor(v));
                     last = s;
                 }
                 g.stroke();
-                const point = hit || last;
+                const point = hit && hit.time >= end - span && hit.time <= end ? hit : last;
                 const value = point?.values[key];
                 if (Number.isFinite(value)) {
-                    const x = px(point.time), y = py(value);
+                    const x = px(point.time), y = yFor(value);
                     g.globalAlpha = .2;
                     g.beginPath(); g.arc(x,y,6,0,Math.PI*2); g.fill();
                     g.globalAlpha = 1;

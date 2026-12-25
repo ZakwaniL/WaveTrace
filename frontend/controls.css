@@ -27,6 +27,29 @@
 .baud-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
 
 /* 取模演示与编辑画布并列，切换扫描方式时不改变编辑区大小。 */
+#studio[data-page="5"][data-tab="2"] .f-form {
+    grid-template-columns: 64px minmax(0,1fr); row-gap: 9px;
+    border-radius: 14px; padding: 14px;
+}
+#studio[data-page="5"][data-tab="2"] .f-form .f-label { font-size: 12px; }
+#studio[data-page="5"][data-tab="2"] .f-form .f-number {
+    padding-inline: 7px 3px; gap: 4px; font-size: 12px; background: var(--panel);
+}
+#studio[data-page="5"][data-tab="2"] .f-form .f-number input { width: 45px; }
+#studio[data-page="5"][data-tab="2"] .f-form .f-row:has(> select + select) {
+    display: grid; grid-template-columns: 1.15fr 1fr;
+}
+#studio[data-page="5"][data-tab="2"] .f-form .f-row > select { min-width: 0; padding-inline: 6px; }
+#studio[data-page="5"][data-tab="2"] .f-form .glyphPreset {
+    background: var(--chip); color: var(--mint); font-weight: 600;
+    border-color: color-mix(in srgb, var(--mint) 25%, var(--edge));
+}
+#studio[data-page="5"][data-tab="2"] .f-row .f-label.glyphSummary {
+    font-size: 13px; font-weight: 600; color: var(--text);
+}
+#studio[data-page="5"][data-tab="2"] .f-area textarea:read-only {
+    padding: 10px 13px; color: var(--text); line-height: 1.7;
+}
 .scan-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .scan-picker button {
     flex-direction: column; padding: 0; gap: 3px; height: 62px; color: var(--hint);
@@ -82,6 +105,7 @@
 .scan-meta { justify-content: space-between; }
 .scan-meta strong { color: var(--text); }
 .scan-meta span { font: 13px var(--mono); color: var(--mint); }
+.scan-bits { font-size: 12px; font-weight: 600; color: var(--mint); white-space: pre; }
 .scan-note { line-height: 1.5; text-wrap: balance; }
 @media (max-width: 1220px), (max-height: 760px) {
     .scan-preview { padding: 7px 8px; gap: 3px; }
@@ -94,6 +118,10 @@
     #studio[data-page="5"][data-tab="2"] .f-form { row-gap: 7px; padding-block: 10px; }
     #studio[data-page="5"][data-tab="2"] #studioScroll { padding-block: 10px; }
     .scan-picker button { height: 54px; }
+}
+@media (max-width: 1170px) {
+    #studio[data-page="5"][data-tab="2"] .f-form { padding: 10px; grid-template-columns: 56px minmax(0,1fr); }
+    #studio[data-page="5"][data-tab="2"] .f-form .f-row > select { font-size: 12px; }
 }
 @media (max-height: 710px) {
     #studio[data-page="5"][data-tab="2"] .f-form { row-gap: 5px; }

@@ -8,7 +8,7 @@ namespace WaveUpdate {
 namespace {
 QJsonObject sample(const QString &tag) {
     const QString base = "https://github.com/ZakwaniL/WaveTrace/releases/";
-    const QString name = "WaveTrace-" + tag + "-windows-x64.zip";
+    const QString name = "WaveTrace-" + tag + "-windows-x64-Setup.exe";
     const QJsonObject asset{
         {"name", name},
         {"state", "uploaded"},
@@ -25,7 +25,7 @@ QJsonObject sample(const QString &tag) {
 }
 } // namespace
 
-// 离线样本只经过解析和文件校验，不调用网络、安装或启动程序。
+// 离线测试只使用临时目录和不可执行的样本，不联网或启动安装器。
 bool updaterSelfTest(QString &error) {
     const auto fail = [&](const QString &reason) {
         error = "updater: " + reason;
@@ -34,17 +34,18 @@ bool updaterSelfTest(QString &error) {
     Updater updater;
     updater.download(".");
     updater.cancel();
+    updater.launchSetup();
     if (updater.state()["phase"] != "idle" || updater.state()["current"] != WaveTraceRelease::version ||
-        !updater.installedExe().isEmpty())
+        !updater.setupPath().isEmpty())
         return fail("idle");
 
     Updater::Release parsed;
     const auto valid = sample("v10.12.3");
     if (!Updater::parseRelease(valid, parsed).isEmpty() || parsed.version != "10.12.3" ||
-        parsed.url.fileName() != "WaveTrace-v10.12.3-windows-x64.zip" || parsed.size != 3)
+        parsed.url.fileName() != "WaveTrace-v10.12.3-windows-x64-Setup.exe" || parsed.size != 3)
         return fail("stable asset");
     QTemporaryDir tmp;
-    QFile file(tmp.filePath("test.zip"));
+    QFile file(tmp.filePath("test.part"));
     if (!tmp.isValid() || !file.open(QIODevice::WriteOnly) || file.write("abc") != 3 || !file.flush())
         return fail("temporary fixture");
     file.close();
@@ -60,6 +61,40 @@ bool updaterSelfTest(QString &error) {
     input.close();
     if (!file.resize(2) || Updater::verified(input, parsed))
         return fail("truncated package");
+    input.close();
+
+    // 模拟下载完成，验证校验通过后才以正式名称保存，且必须等待用户操作。
+    updater.release = parsed;
+    updater.destination = tmp.filePath(parsed.url.fileName());
+    updater.staging = std::make_unique<QTemporaryDir>(tmp.filePath(".WaveTrace-XXXXXX"));
+    if (!updater.staging->isValid())
+        return fail("download staging");
+    updater.partial.setFileName(updater.staging->filePath("setup.part"));
+    if (!updater.partial.open(QIODevice::WriteOnly | QIODevice::NewOnly) || updater.partial.write("abc") != 3)
+        return fail("staged download");
+    updater.partial.close();
+    updater.saveDownload();
+    if (updater.state()["phase"] != "ready" || updater.setupPath() != updater.destination ||
+        updater.staging || !QFile::exists(updater.destination))
+        return fail("manual launch required");
+    updater.setPhase("available", {});
+    updater.download(tmp.path());
+    if (updater.state()["phase"] != "ready" || updater.network)
+        return fail("verified download reuse");
+    QFile saved(updater.setupPath());
+    if (!saved.open(QIODevice::WriteOnly | QIODevice::Truncate) || saved.write("xyz") != 3)
+        return fail("tamper fixture");
+    saved.close();
+    updater.launchSetup();
+    if (updater.state()["phase"] != "error" || !updater.setupPath().isEmpty() ||
+        !updater.state()["message"].toString().contains("SHA-256"))
+        return fail("recheck before launch");
+    updater.setPhase("available", {});
+    updater.download(tmp.path());
+    if (updater.state()["phase"] != "available" || updater.network ||
+        !saved.open(QIODevice::ReadOnly) || saved.readAll() != "xyz")
+        return fail("preserve existing file");
+    saved.close();
 
     for (const QString tag : {QString("v0.9.9"), QString("v") + WaveTraceRelease::version}) {
         if (!Updater::parseRelease(sample(tag), parsed).isEmpty() || !parsed.url.isEmpty() || parsed.size)
@@ -95,6 +130,16 @@ bool updaterSelfTest(QString &error) {
             return fail("missing asset property");
     }
     auto changed = asset;
+    changed["name"] = "WaveTrace-v10.12.3-windows-x64.exe";
+    invalid["assets"] = QJsonArray{changed};
+    if (!rejects(invalid))
+        return fail("wrong installer name");
+    changed = asset;
+    changed["browser_download_url"] = "https://example.org/setup.exe";
+    invalid["assets"] = QJsonArray{changed};
+    if (!rejects(invalid))
+        return fail("foreign download");
+    changed = asset;
     changed["size"] = 1024 * 1024 * 1024;
     invalid["assets"] = QJsonArray{changed};
     if (!rejects(invalid))

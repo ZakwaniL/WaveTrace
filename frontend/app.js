@@ -28,17 +28,33 @@
         toastTimer = setTimeout(() => { node.hidden = true; }, 3300);
     }
 
+    // 单独视图的第一次点击不能立即移走第二次点击的目标。双击仍可查看详情或恢复实时。
+    let linkedTimer;
+    const cancelLink = () => clearTimeout(linkedTimer);
+    function linked(views, select) {
+        return id => {
+            cancelLink();
+            if (views.includes($('panels').dataset.screen))
+                linkedTimer = setTimeout(() => select(id), 320);
+            else select(id);
+        };
+    }
+    for (const event of ['pointerdown','dblclick','wheel','keydown'])
+        document.addEventListener(event, cancelLink, {capture:true, passive:true});
     const attitude = new AxisView($('triad'));
-    const scope = new ScopeView($('plot'), id => {
+    const scope = new ScopeView($('plot'), linked(['scope'], id => {
         if (!terminal.reveal(id)) toast('对应报文已超出终端预览范围');
-    });
-    const terminal = new TerminalView(post, toast, id => {
+        else if ($('panels').dataset.screen === 'scope') screen('desk');
+    }));
+    const terminal = new TerminalView(post, toast, linked(['terminal'], id => {
         if (studio.page === 3 && studio.split) {
             post('frame', {id, action: 'plot'});
             return;
         }
         if (!scope.reveal(id)) toast('这条报文没有可定位的采样值');
-    });
+        else if ($('panels').dataset.screen === 'terminal') screen('desk');
+    }));
+    const mqtt = new MqttView(post, toast);
 
     function updateAngles() {
         const angles = attitude.angles;
@@ -54,13 +70,18 @@
     }
 
     function screen(view, notify = true) {
+        cancelLink();
         if (notify && $('panels').dataset.screen === 'studio') {
             studio.leaving = true;
             post('page', {group: -1});
         }
         $('panels').dataset.screen = view;
         $('channelList').hidden = true;
-        all('nav button').forEach(b => b.classList.toggle('chosen', b.dataset.screen === view));
+        const screenName = view === 'studio' ? ({1:'terminal',5:'tools'})[studio.page] : view;
+        const selected = screenName ? document.querySelector('nav [data-screen="' + screenName + '"]') :
+            document.querySelector('nav [data-page="' + studio.page + '"]');
+        workbenchMotion.select(view, selected);
+        if (view === 'mqtt') mqtt.render();
         for (const b of all('[data-grow]')) {
             const full = view === b.dataset.grow;
             setIcon(b.firstElementChild, full ? 'collapse' : 'expand');
@@ -137,10 +158,20 @@
         post('ports');
         dialog.showModal();
     }
-    $('device').onclick = openConnection;
-    $('chooseDevice').onclick = openConnection;
+    $('device').onclick = () =>
+        !state.replay && state.source && state.source !== 'serial' ? page(7) : openConnection();
+    $('chooseDevice').onclick = () => $('connect').click();
     $('port').onchange = updateSerialButton;
-    $('connect').onclick = () => state.active ? post('disconnect') : openConnection();
+    $('connect').onclick = () => {
+        if (state.replay) return page(4);
+        if (state.active) return post('disconnect');
+        if ($('panels').dataset.screen === 'mqtt' || state.source === 'mqtt') {
+            screen('mqtt');
+            return $('mqConnect').click();
+        }
+        if (state.source && state.source !== 'serial') return page(7);
+        openConnection();
+    };
     $('stopLink').onclick = () => post('disconnect');
     $('refresh').onclick = () => post('ports');
     dialog.querySelector('.close').onclick = () => dialog.close();
@@ -157,8 +188,16 @@
         const changed = s.active !== state.active || s.replay !== state.replay;
         if (s.active && !state.active && dialog.open) dialog.close();
         if (s.design !== state.design) designs.apply(s.design);
+        // 新解析协议可能使用完全不同的通道，旧通道不能一直占满 16 个位置。
+        if (state.mode && state.mode !== s.mode) {
+            cancelLink();
+            scope.reset();
+            attitude.reset();
+            updateAngles();
+        }
         studio.state(s);
         state = s;
+        mqtt.update(s);
         text('project', s.project || '本机配置');
         text('caption', s.replay ? '离线回放' : !s.active ? '未连接' :
             s.caption + (s.source === 'serial' ? ' · ' + s.baud : ''));
@@ -174,8 +213,9 @@
                 '等待可解析的数值通道' : '连接设备或打开录制以查看波形';
         }
         $('currentLink').querySelector('p').textContent = s.caption;
-        $('record').disabled = !s.ready || s.replay;
+        $('record').disabled = (!s.ready && !s.recording) || s.replay;
         $('record').classList.toggle('on', s.recording);
+        $('record').title = (s.recording ? '停止录制' : '录制') + ' · Ctrl + R';
         $('record').querySelector('span').textContent = s.recording ? '停止录制' : '录制';
         $('mode').value = s.mode;
         $('mode').disabled = s.replay;
@@ -200,15 +240,17 @@
         else if (e.ctrlKey && e.code === 'KeyJ') {
             if (studio.page === 1) screen('terminal');
             else page(1);
-        } else if (e.ctrlKey && e.key === 'Enter' && studio.page === 1) post('transmit');
+        } else if (e.ctrlKey && e.key === 'Enter' && studio.page === 1 && !studio.leaving &&
+                   $('panels').dataset.screen === 'studio' && state.ready && !state.replay &&
+                   e.target.matches('#formContent textarea:not([readonly]):not(:disabled)')) post('transmit');
         else if (e.ctrlKey && e.code === 'KeyB') page(7);
         else if (e.key === 'F1') $('help').click();
         else if (e.key === 'F5') $('connect').click();
         else if (e.ctrlKey && e.code === 'KeyR') $('record').click();
         else if (e.ctrlKey && e.code === 'KeyF') {
             const view = $('panels').dataset.screen;
-            if (!['desk','terminal','tools'].includes(view)) screen('terminal');
-            const field = $(view === 'tools' ? 'toolSearch' : 'search');
+            if (!['desk','terminal','tools','mqtt'].includes(view)) screen('terminal');
+            const field = $(view === 'tools' ? 'toolSearch' : view === 'mqtt' ? 'mqSearch' : 'search');
             field.focus();
             field.select();
         } else if (e.altKey && ['1','2','3','4'].includes(e.key)) {
@@ -223,13 +265,16 @@
         const msg = event.data;
         switch (msg.type) {
         case 'panel': studio.render(msg); break;
-        case 'home': screen('desk', false); break;
+        case 'home': screen(['mqtt','tools'].includes(msg.view) ? msg.view : 'desk', false); break;
         case 'logReset': terminal.reset(); break;
         case 'focus': terminal.reveal(msg.id); break;
         case 'state': paintState(msg); break;
         case 'update': updates.render(msg); break;
         case 'ports': ports(msg.ports); break;
+        case 'mqttData': mqtt.append(msg); break;
         case 'reset':
+            cancelLink();
+            mqtt.clear();
             dropped = 0;
             text('skip', '');
             terminal.reset();
@@ -257,5 +302,6 @@
         }
     });
     setInterval(updateAngles, 1000);
+    screen('desk', false);
     post('ready');
 })();

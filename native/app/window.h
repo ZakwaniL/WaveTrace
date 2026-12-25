@@ -59,7 +59,7 @@ private:
     void seek(int to);
     void play();
     void saveSlice();
-    void mark(const QString &title, int index = -1);
+    void mark(const QString &title, int index = 0, bool imported = false);
 
     // 本机配置、只读导入与最近打开的文件
     void rememberProject(const QString &path);

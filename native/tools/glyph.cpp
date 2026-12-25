@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QSaveFile>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QStringDecoder>
 #include <QTemporaryDir>
 #include <algorithm>
@@ -84,7 +85,7 @@ struct PixelLayout {
 
 QImage raster(int w, int h, const QImage &image, bool fit, const QString &text, const QFont &font, bool half,
               int dx, int dy, int threshold) {
-    if (half && !text.isEmpty() && text.front().unicode() <= 128)
+    if (half && !text.isEmpty() && text.front().unicode() < 128)
         w = qMax(1, w / 2);
     QImage result(w, h, QImage::Format_Grayscale8);
     result.fill(Qt::white);
@@ -334,29 +335,37 @@ class GlyphPage final : public QWidget {
     friend bool testGlyph(QString *error);
     ToolsPanel *owner;
     QComboBox *source = choices({"文字", "图片", "手绘 / 导入"});
+    QComboBox *preset = choices({"中文 12 × 12", "中文 16 × 16", "中文 24 × 24", "中文 32 × 32",
+                                 "ASCII 半宽 8 × 16", "ASCII 半宽 12 × 24", "OLED 8 点分页",
+                                 "逐列 · 高位先 · 阴码"});
     QLineEdit *text = new QLineEdit;
     QFontComboBox *font = new QFontComboBox;
     QSpinBox *w = integer(1, 256, 16), *h = integer(1, 256, 16), *size = integer(1, 512, 15);
     QSpinBox *dx = integer(-256, 256, 0), *dy = integer(-256, 256, 0), *threshold = integer(0, 255, 128);
     QCheckBox *bold = new QCheckBox("粗体"), *italic = new QCheckBox("斜体"),
               *half = new QCheckBox("ASCII 半宽");
-    QCheckBox *invert = new QCheckBox("阳码"), *msb = new QCheckBox("高位在前"),
-              *aspect = new QCheckBox("等比");
+    QCheckBox *aspect = new QCheckBox("等比");
+    QComboBox *bitOrder = choices({"低位先  D0 → D7", "高位先  D7 → D0"});
+    QComboBox *polarity = choices({"阴码 · 亮点 1", "阳码 · 亮点 0"});
     QComboBox *scan = choices({"逐列", "逐行", "列行", "行列"});
     QComboBox *output = choices({"C", "C51", "A51", "HEX", "DEC"});
     QComboBox *rgb = choices({"单色点阵", "RGB565 小端", "RGB565 大端"});
     QPlainTextEdit *code = terminal();
     PixelCanvas *canvas = new PixelCanvas;
     QLabel *summary = hint("");
-    QImage image;
+    QImage image, resizeBase;
     QByteArray data;
     struct Draft {
         Frames frames;
         QVector<Frames> undo, redo;
+        QSize extent;
+        bool edited = false;
     };
     Draft drafts[3];
     Draft &draft() { return drafts[source->currentIndex()]; }
-    PixelLayout packing() const { return {scan->currentIndex(), msb->isChecked(), invert->isChecked()}; }
+    PixelLayout packing() const {
+        return {scan->currentIndex(), bitOrder->currentIndex() == 1, polarity->currentIndex() == 1};
+    }
     bool colorMode() const { return source->currentIndex() == 1 && rgb->currentIndex() != 0; }
     QImage glyph(const QString &ch, const QImage &pic = {}) const {
         QFont face = font->currentFont();
@@ -368,10 +377,51 @@ class GlyphPage final : public QWidget {
         return raster(w->value(), h->value(), pic, aspect->isChecked(), ch, face, half->isChecked(),
                       dx->value(), dy->value(), threshold->value());
     }
+    void setExtent(QSize extent) {
+        const QSignalBlocker x(w), y(h);
+        w->setValue(extent.width());
+        h->setValue(extent.height());
+        draft().extent = extent;
+    }
+    void applyPreset(int index) {
+        static constexpr int sizes[] = {12, 16, 24, 32, 16, 24};
+        if (index < 0 || index >= preset->count())
+            return;
+        preset->setCurrentIndex(-1);
+        const bool characters = index < 6;
+        const bool pages = index == 6;
+        // 图案预设仅改变打包方法。文字预设切换到独立的文字草稿，不重绘手绘帧。
+        if (characters)
+            source->setCurrentIndex(0);
+        const QSignalBlocker a(scan), b(bitOrder), c(polarity);
+        scan->setCurrentIndex(pages ? 2 : 0);
+        bitOrder->setCurrentIndex(pages ? 0 : 1);
+        polarity->setCurrentIndex(0);
+        if (!characters) {
+            updateOutput();
+            return;
+        }
+        const int pixels = sizes[index];
+        const QSignalBlocker s(size), f(half);
+        setExtent({pixels, pixels});
+        size->setValue(pixels - 1);
+        half->setChecked(index >= 4);
+        render();
+    }
     void selectSource() {
         auto &d = draft();
         canvas->frames = &d.frames;
-        rgb->setEnabled(source->currentIndex() == 1);
+        const int mode = source->currentIndex();
+        if (d.extent.isValid())
+            setExtent(d.extent);
+        rgb->setEnabled(mode == 1);
+        aspect->setEnabled(mode == 1);
+        font->setEnabled(mode == 0);
+        size->setEnabled(mode == 0);
+        for (auto *check : {bold, italic, half})
+            check->setEnabled(mode == 0);
+        dx->setEnabled(mode != 2);
+        dy->setEnabled(mode != 2);
         if (d.frames.isEmpty())
             render();
         else
@@ -380,7 +430,36 @@ class GlyphPage final : public QWidget {
     }
     void render() {
         auto &d = draft();
-        d = {};
+        const QSize extent(w->value(), h->value());
+        if (source->currentIndex() == 2 && !d.frames.isEmpty()) {
+            // 输入 24 时会短暂经过 2。连续改尺寸始终从第一笔修改前的底稿复制，避免中间值裁掉手绘。
+            if (extent == d.frames.first().size())
+                return;
+            if (resizeBase.isNull()) {
+                snapshot();
+                resizeBase = d.frames.first();
+            }
+            QImage resized(extent, QImage::Format_Grayscale8);
+            resized.fill(Qt::white);
+            QPainter painter(&resized);
+            painter.drawImage(0, 0, resizeBase);
+            painter.end();
+            d.frames = {resized};
+            d.extent = extent;
+            canvas->fit();
+            updateOutput();
+            return;
+        }
+        // 文字和图片也可直接手绘。重新栅格化前保留手绘结果，连续打字不逐键堆积快照。
+        if (!d.frames.isEmpty() && (d.frames.first().format() == QImage::Format_RGB32) == colorMode()) {
+            if (d.edited)
+                snapshot();
+            d.frames.clear();
+            d.redo.clear();
+            d.edited = false;
+        } else
+            d = {};
+        d.extent = extent;
         if (source->currentIndex() == 0) {
             const auto symbols = text->text().toUcs4();
             for (char32_t point : symbols.mid(0, 128))
@@ -410,8 +489,10 @@ class GlyphPage final : public QWidget {
         const auto layout = packing();
         const bool color = colorMode();
         scan->setEnabled(!color);
-        msb->setEnabled(!color);
-        invert->setEnabled(!color);
+        bitOrder->setEnabled(!color);
+        polarity->setEnabled(!color);
+        preset->setEnabled(!color);
+        threshold->setEnabled(!color && source->currentIndex() != 2);
         if (color) {
             const auto &p = frames.first();
             for (int y = 0; y < p.height(); ++y)
@@ -425,7 +506,7 @@ class GlyphPage final : public QWidget {
                 data += layout.pack(f);
         const auto sz = frames.first().size();
         scan->setProperty("webScan", layout.preview(color));
-        summary->setText(QString("%1 幅    首幅 %2 × %3    共 %4 B%5")
+        summary->setText(QString("取模结果   %1 幅  ·  首幅 %2 × %3  ·  %4 B%5")
                              .arg(frames.size())
                              .arg(sz.width())
                              .arg(sz.height())
@@ -434,16 +515,26 @@ class GlyphPage final : public QWidget {
         code->setPlainText(formatted(data.left(4096), output->currentIndex()));
     }
     void snapshot() {
+        resizeBase = {};
         auto &d = draft();
         const int budget = 16 * 1024 * 1024;
-        qint64 bytes = 0;
-        for (auto &f : d.frames)
-            bytes += f.sizeInBytes();
-        if (bytes > 0)
-            while (!d.undo.isEmpty() && (d.undo.size() >= 32 || (d.undo.size() + 1) * bytes > budget))
-                d.undo.removeFirst();
+        // 预设会改变画布大小和字数，各次快照的实际内存并不相同。
+        const auto bytes = [](const Frames &frames) {
+            qint64 total = 0;
+            for (const auto &f : frames)
+                total += f.sizeInBytes();
+            return total;
+        };
+        qint64 total = bytes(d.frames);
+        for (const auto &previous : d.undo)
+            total += bytes(previous);
+        while (!d.undo.isEmpty() && (d.undo.size() >= 32 || total > budget)) {
+            total -= bytes(d.undo.first());
+            d.undo.removeFirst();
+        }
         d.undo << d.frames;
         d.redo.clear();
+        d.edited = true;
     }
     void history(bool undo) {
         auto &d = draft();
@@ -451,15 +542,17 @@ class GlyphPage final : public QWidget {
         auto &to = undo ? d.redo : d.undo;
         if (from.isEmpty())
             return;
+        resizeBase = {};
         to << d.frames;
         d.frames = from.takeLast();
-        // 撤销旋转会改变字符间距和网格原点，此前的手绘坐标随之失效。
-        for (int i = 0; i < d.frames.size(); ++i) {
-            if (d.frames.at(i).size() != to.last().at(i).size()) {
-                canvas->fit();
-                break;
-            }
-        }
+        d.edited = true;
+        if (source->currentIndex() == 2)
+            setExtent(d.frames.first().size());
+        // 旋转、改字号和切换文本会改变字符间距和网格原点，此前的手绘坐标随之失效。
+        const auto &previous = to.last();
+        if (!std::equal(d.frames.cbegin(), d.frames.cend(), previous.cbegin(), previous.cend(),
+                        [](const QImage &a, const QImage &b) { return a.size() == b.size(); }))
+            canvas->fit();
         updateOutput();
     }
     void transform(int which) {
@@ -479,8 +572,11 @@ class GlyphPage final : public QWidget {
             if (which == 4)
                 f.fill(Qt::white);
         }
-        if (which == 3)
+        if (which == 3) {
+            if (source->currentIndex() == 2)
+                setExtent(draft().frames.first().size());
             canvas->fit();
+        }
         updateOutput();
     }
     void loadImage() {
@@ -521,6 +617,7 @@ class GlyphPage final : public QWidget {
         source->setCurrentIndex(2);
         snapshot();
         draft().frames = {frame};
+        setExtent(frame.size());
         updateOutput();
         canvas->fit();
     }
@@ -552,18 +649,32 @@ public:
         aspect->setChecked(true);
         half->setChecked(true);
         text->setMaxLength(128);
+        text->setPlaceholderText("输入要取模的文字");
+        preset->setPlaceholderText("选择常用参数");
+        preset->setCurrentIndex(-1);
+        preset->setObjectName("glyphPreset");
+        preset->setToolTip("文字预设使用逐列、高位先、阴码。OLED 分页和逐列预设只调整输出格式。");
+        w->setPrefix("宽 ");
+        h->setPrefix("高 ");
+        size->setPrefix("字号 ");
+        threshold->setPrefix("阈值 ");
+        threshold->setToolTip("低于阈值的像素为亮点。设为 0 时关闭字体抗锯齿并使用阈值 128。");
+        bitOrder->setToolTip("每组的第一个点写入 D0 或 D7，扫描方向保持不变。");
+        polarity->setToolTip("阴码用 1 表示亮点，阳码用 0 表示亮点。末组不足 8 点时按背景补齐。");
+        summary->setObjectName("glyphSummary");
         auto *split = new QHBoxLayout(this);
         auto *form = new QFormLayout;
+        form->addRow("预设", preset);
         form->addRow("来源", source);
         form->addRow("文本", text);
         form->addRow("字体", font);
         form->addRow(line({bold, italic, half}));
-        form->addRow("宽 × 高", line({w, h}));
-        form->addRow("字号 / 阈值", line({size, threshold}));
+        form->addRow("点阵", line({w, h}));
+        form->addRow("渲染", line({size, threshold}));
         form->addRow("偏移 X / Y", line({dx, dy}));
         form->addRow("图片", line({rgb, aspect}));
         form->addRow("扫描", scan);
-        form->addRow(line({msb, invert}));
+        form->addRow(line({bitOrder, polarity}));
         form->addRow(line(
             {action("打开图片", [this] { loadImage(); }), action("导入点阵", [this] { importBytes(); })}));
         form->addRow(action("批量生成字库…", [this] { batch(); }));
@@ -597,10 +708,9 @@ public:
         canvas->before = [this] { snapshot(); };
         canvas->after = [this] { updateOutput(); };
         connect(source, &QComboBox::currentIndexChanged, this, &GlyphPage::selectSource);
-        connect(scan, &QComboBox::currentIndexChanged, this, &GlyphPage::updateOutput);
-        connect(output, &QComboBox::currentIndexChanged, this, &GlyphPage::updateOutput);
-        for (auto *chk : {msb, invert})
-            connect(chk, &QCheckBox::toggled, this, &GlyphPage::updateOutput);
+        connect(preset, &QComboBox::activated, this, &GlyphPage::applyPreset);
+        for (auto *setting : {scan, bitOrder, polarity, output})
+            connect(setting, &QComboBox::currentIndexChanged, this, &GlyphPage::updateOutput);
         for (auto *dim : {w, h, size, dx, dy, threshold})
             connect(dim, &QSpinBox::valueChanged, this, &GlyphPage::render);
         connect(rgb, &QComboBox::currentIndexChanged, this, &GlyphPage::render);
@@ -830,6 +940,16 @@ bool testGlyph(QString *error) {
     };
     const auto raw = QByteArray::fromHex("8161ce13b434862f4c2ced461e678ad79396cb2cff1c3fc7743db858cc702352");
     auto mask = PixelLayout{1, true, false}.unpack(raw, 16, 16);
+    // 独立的 2 × 10 参考图。第一列点亮 0、2、8 行，第二列点亮 1、9 行。
+    // 每列末组的六个空位必须补背景色，不能与下一列拼成一个字节。
+    QImage sample(2, 10, QImage::Format_Grayscale8);
+    sample.fill(Qt::white);
+    sample.scanLine(0)[0] = sample.scanLine(2)[0] = sample.scanLine(8)[0] = 0;
+    sample.scanLine(1)[1] = sample.scanLine(9)[1] = 0;
+    if (PixelLayout{0, true, false}.pack(sample) != QByteArray::fromHex("a080 4040") ||
+        PixelLayout{0, true, true}.pack(sample) != QByteArray::fromHex("5f7f bfbf") ||
+        PixelLayout{2, false, false}.pack(sample) != QByteArray::fromHex("0502 0102"))
+        return fail("非整字节点阵的逐列、极性与 OLED 分页导出");
     if (qobject_cast<QApplication *>(QCoreApplication::instance())) {
         QImage blank(10, 4, QImage::Format_Grayscale8);
         blank.fill(Qt::white);
@@ -908,20 +1028,50 @@ bool testGlyph(QString *error) {
         page.source->setCurrentIndex(1);
         page.w->setValue(17);
         page.scan->setCurrentIndex(3);
-        page.msb->setChecked(true);
-        page.invert->setChecked(true);
+        page.bitOrder->setCurrentIndex(1);
+        page.polarity->setCurrentIndex(1);
         for (int mode : {1, 2}) {
             page.rgb->setCurrentIndex(mode);
             const auto state = preview();
             if (!state["color"].toBool() || !state["order"].isArray() ||
-                !state["order"].toArray().isEmpty() || page.scan->isEnabled() || page.msb->isEnabled() ||
-                page.invert->isEnabled())
+                !state["order"].toArray().isEmpty() || page.scan->isEnabled() || page.bitOrder->isEnabled() ||
+                page.polarity->isEnabled())
                 return fail("RGB565 应停用单色扫描设置");
         }
         page.rgb->setCurrentIndex(0);
         if (preview() != PixelLayout{3, true, true}.preview(false) || page.scan->currentIndex() != 3 ||
-            !page.scan->isEnabled() || !page.msb->isEnabled() || !page.invert->isEnabled())
+            !page.scan->isEnabled() || !page.bitOrder->isEnabled() || !page.polarity->isEnabled())
             return fail("恢复单色扫描方式和位序");
+        page.source->setCurrentIndex(2);
+        page.setExtent(sample.size());
+        page.draft().frames = {sample};
+        page.applyPreset(6);
+        if (page.data != QByteArray::fromHex("0502 0102"))
+            return fail("OLED 分页预设输出");
+        page.applyPreset(7);
+        if (page.data != QByteArray::fromHex("a080 4040"))
+            return fail("逐列高位先阴码预设输出");
+        page.h->setValue(1);
+        page.h->setValue(12);
+        if (page.draft().frames.first().copy(0, 0, 2, 10) != sample)
+            return fail("连续输入高度不得丢失手绘点");
+        page.history(true);
+        page.text->setText("A中");
+        page.applyPreset(4);
+        if (page.draft().frames.first().size() != QSize(8, 16) ||
+            page.draft().frames.last().size() != QSize(16, 16))
+            return fail("半宽 ASCII 与全宽汉字预设");
+        page.snapshot();
+        page.draft().frames.first().scanLine(0)[0] ^= 255;
+        const auto handEdited = page.draft().frames;
+        page.text->setText("中");
+        page.applyPreset(2);
+        page.history(true);
+        if (page.draft().frames != handEdited)
+            return fail("更换文字和预设后仍可撤销恢复原手绘");
+        page.source->setCurrentIndex(2);
+        if (page.draft().frames.first() != sample || page.w->value() != 2 || page.h->value() != 10)
+            return fail("切换文字预设不得覆盖手绘草稿");
     }
     QStringList references = {"af67325624bc443df26e7e5cca8f218f8009e1e85d5286f51836fc1fea89cb18",
                               "818673c82d2c61f43234b76278e651ebc969d334ff38fce32ebc1d1a330ec44a",

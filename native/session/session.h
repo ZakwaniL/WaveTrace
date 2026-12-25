@@ -12,6 +12,7 @@ struct Event {
     QByteArray data;
     QString note;
     quint64 id = 0;
+    int traceIndex = 0; // 回放时的原始记录序号，从 1 开始，仅用于界面定位。
 };
 QByteArray encodeText(const QString &s, const QString &encoding, bool *ok = nullptr);
 QString decodeText(const QByteArray &b, const QString &encoding);

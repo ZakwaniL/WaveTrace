@@ -6,6 +6,7 @@
 #include <QEventLoop>
 #include <QHostAddress>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QNetworkDatagram>
 #include <QStackedWidget>
 #include <QTcpServer>
@@ -117,11 +118,11 @@ QString baudTest() {
             return "串口波特率预设重复、越界或顺序不一致";
         previous = rate;
     }
-    if (box->count() != index || box->findText("74880") < 0 || box->findText("921600") < 0)
+    if (box->count() != index || index != 10 || box->itemText(0) != "2400" || box->itemText(9) != "921600")
         return "串口波特率预设缺失";
 
     // 工程可能存储数字或字符串。自定义速率不必属于预设，切换工程后也应精确恢复。
-    for (int rate : {50, 74880, 123457, 4000000}) {
+    for (int rate : {50, 74880, 123457, 1000000, 4000000}) {
         panel.setSettings({{"type", "serial"}, {"baud", rate}});
         const auto saved = panel.settings();
         panel.setSettings({{"type", "serial"}});
@@ -205,12 +206,15 @@ QString udpTest() {
     return {};
 }
 
-// In-process MQTT 3.1.1/5 fixture for two test topics and QoS 0 only. No
-// service outside the loopback interface is contacted, provisioned or required.
+// 仅监听本机临时端口。按实际报文校验连接参数、订阅确认、发布标志和 QoS 握手。
 struct Broker {
     QTcpServer server;
-    QByteArray buffer, published;
-    bool subscribed = false, connected = false, v5 = false, bad = false;
+    QTcpSocket *socket = nullptr;
+    QByteArray buffer, published, destination, clientId, pendingAck, qos2Id;
+    QMap<QByteArray, int> subscriptions;
+    int keepAlive = -1, qos = -1, publishes = 0;
+    bool connected = false, v5 = false, bad = false, retained = false, authenticated = false;
+    bool completed = false;
     Broker() {
         QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
             auto *peer = server.nextPendingConnection();
@@ -219,10 +223,31 @@ struct Broker {
                 return;
             }
             server.close();
+            socket = peer;
             QObject::connect(peer, &QTcpSocket::readyRead, peer, [this, peer] { read(peer); });
             if (peer->bytesAvailable())
                 read(peer);
         });
+    }
+    // 此测试中所有 MQTT 5 属性块均小于 128 字节。
+    bool skipProperties(const QByteArray &body, int &pos) const {
+        if (!v5)
+            return true;
+        if (pos >= body.size() || quint8(body.at(pos)) >= 128)
+            return false;
+        pos += 1 + quint8(body.at(pos));
+        return pos <= body.size();
+    }
+    static bool field(const QByteArray &body, int &pos, QByteArray &result) {
+        if (pos + 2 > body.size())
+            return false;
+        const int n = 256 * quint8(body.at(pos)) + quint8(body.at(pos + 1));
+        pos += 2;
+        if (pos + n > body.size())
+            return false;
+        result = body.mid(pos, n);
+        pos += n;
+        return true;
     }
     void read(QTcpSocket *peer) {
         buffer += peer->readAll();
@@ -247,7 +272,8 @@ struct Broker {
             }
             if (buffer.size() < cursor + n)
                 return;
-            int kind = quint8(buffer.at(0)) >> 4;
+            const auto header = quint8(buffer.at(0));
+            int kind = header >> 4;
             auto body = buffer.mid(cursor, n);
             buffer.remove(0, cursor + n);
             if (kind == 1) {
@@ -256,58 +282,171 @@ struct Broker {
                     return;
                 }
                 v5 = quint8(body.at(6)) == 5;
-                connected = true;
-                peer->write(QByteArray::fromHex(v5 ? "2003000000" : "20020000"));
-            } else if (kind == 8 && connected) {
-                if (body.size() < 5 || !body.endsWith(QByteArray::fromHex("0008") + "board/rx" + char(0))) {
+                keepAlive = 256 * quint8(body.at(8)) + quint8(body.at(9));
+                int pos = 10;
+                QByteArray user, secret;
+                if ((!v5 && body.at(6) != 4) || !skipProperties(body, pos) || !field(body, pos, clientId)) {
                     bad = true;
                     return;
                 }
-                subscribed = true;
+                authenticated = (quint8(body.at(7)) & 0xc0) == 0xc0 && field(body, pos, user) &&
+                                field(body, pos, secret) && user == "lab" && secret == "loopback-only";
+                connected = true;
+                peer->write(QByteArray::fromHex(v5 ? "2003000000" : "20020000"));
+            } else if ((kind == 8 || kind == 10) && connected) {
+                int pos = 2;
+                QByteArray topic;
+                if (!skipProperties(body, pos) || !field(body, pos, topic) || topic.isEmpty() ||
+                    pos + (kind == 8 ? 1 : 0) != body.size()) {
+                    bad = true;
+                    return;
+                }
+                if (kind == 10) {
+                    subscriptions.remove(topic);
+                    peer->write(QByteArray::fromHex(v5 ? "b004" : "b002") + body.left(2) +
+                                (v5 ? QByteArray(2, 0) : QByteArray()));
+                    continue;
+                }
+                const int requested = quint8(body.at(pos)) & 3;
+                if (topic != "denied")
+                    subscriptions[topic] = requested;
                 QByteArray ack = QByteArray::fromHex(v5 ? "9004" : "9003") + body.left(2);
                 if (v5)
                     ack += char(0);
-                peer->write(ack + char(0));
-            } else if (kind == 3 && subscribed) {
-                if (!body.startsWith(QByteArray::fromHex("0008") + "board/tx")) {
+                ack += char(topic == "denied" ? 0x80 : requested);
+                if (topic == "live/#")
+                    pendingAck = ack;
+                else
+                    peer->write(ack);
+            } else if (kind == 3 && subscriptions.contains("board/rx")) {
+                int pos = 0;
+                retained = header & 1;
+                qos = (header >> 1) & 3;
+                if (!field(body, pos, destination) || qos == 3 || (qos && pos + 2 > body.size())) {
                     bad = true;
                     return;
                 }
-                published = body.mid(v5 ? 11 : 10);
+                if (qos) {
+                    auto id = body.mid(pos, 2);
+                    pos += 2;
+                    if (qos == 2)
+                        qos2Id = id;
+                    peer->write(QByteArray::fromHex(qos == 2 ? "5002" : "4002") + id);
+                }
+                if (!skipProperties(body, pos)) {
+                    bad = true;
+                    return;
+                }
+                published = body.mid(pos);
+                ++publishes;
                 auto response = QByteArray::fromHex("0008") + "board/rx";
                 if (v5)
                     response += char(0);
                 response += published;
                 peer->write(QByteArray(1, char(0x30)) + char(response.size()) + response);
+            } else if (kind == 6 && !qos2Id.isEmpty() && body.startsWith(qos2Id)) {
+                peer->write(QByteArray::fromHex("7002") + qos2Id);
+                completed = true;
             } else if (kind != 14)
                 bad = true;
         }
     }
 };
 
-QString mqttTest() {
+QString subscriptionState(const LinkPanel &panel, const QString &topic) {
+    for (const auto &entry : panel.mqttState()["subscriptions"].toArray()) {
+        const auto item = entry.toObject();
+        if (item["topic"] == topic)
+            return item["state"].toString();
+    }
+    return {};
+}
+
+QString mqttRoundTrip(bool v5) {
     Broker broker;
     if (!broker.server.listen(QHostAddress::LocalHost, 0))
         return broker.server.errorString();
     Capture c;
-    c.panel.setSettings({{"type", "mqtt"},
-                         {"broker", localAddress},
-                         {"mqtt", QString::number(broker.server.serverPort())},
-                         {"sub", "board/rx"},
-                         {"pub", "board/tx"},
-                         {"qos", "0"}});
-    if (c.panel.settings().contains("password"))
+    auto &panel = c.panel;
+    const QJsonArray filters{QJsonObject{{"topic", "board/rx"}, {"qos", 0}}};
+    panel.setSettings({{"type", "mqtt"}, {"mqttSubscriptions", filters}, {"pub", "board/tx"}, {"qos", "0"}});
+    if (subscriptionState(panel, "board/rx") != "idle" ||
+        !panel.subscribeMqtt("board/+/status", 1).isEmpty() ||
+        panel.subscribeMqtt("board/rx", 2).isEmpty() || panel.subscribeMqtt("bad/#/x", 0).isEmpty() ||
+        panel.subscribeMqtt("bad", 3).isEmpty())
+        return "MQTT 订阅列表恢复或校验失败";
+    const auto config = QJsonObject{{"broker", localAddress},
+                                    {"port", int(broker.server.serverPort())},
+                                    {"tls", false},
+                                    {"clientId", v5 ? "WTTest" : ""},
+                                    {"username", "lab"},
+                                    {"password", "loopback-only"},
+                                    {"version", v5 ? "5.0" : "3.1.1"},
+                                    {"keepAlive", v5 ? 23 : 0}};
+    if (!panel.configureMqtt(config).isEmpty() || panel.configureMqtt({{"port", 0}}).isEmpty() ||
+        panel.configureMqtt({{"keepAlive", -1}}).isEmpty() || panel.mqttState()["port"] != config["port"])
+        return "MQTT 参数校验或配置更新失败";
+    const auto saved = panel.settings();
+    if (saved.contains("sub") || saved.contains("subQos") || saved["mqttSubscriptions"].toArray().size() != 2)
+        return "MQTT 订阅列表格式错误";
+    if (saved.contains("password") || panel.mqttState().contains("password") ||
+        QJsonDocument(saved).toJson().contains("loopback-only") ||
+        QJsonDocument(panel.mqttState()).toJson().contains("loopback-only"))
         return "MQTT 密码进入工程配置";
-    if (!c.panel.open() || !await([&] { return broker.bad || (c.panel.ready() && broker.subscribed); }) ||
-        broker.bad)
+    LinkPanel restored;
+    restored.setSettings(saved);
+    if (restored.mqttState() != panel.mqttState())
+        return "MQTT 配置或多主题保存失败";
+    auto state = [&](const QString &topic) { return subscriptionState(panel, topic); };
+    if (!panel.open() || !await([&] {
+            return broker.bad || (panel.ready() && state("board/rx") == "subscribed" &&
+                                  state("board/+/status") == "subscribed");
+        }) || broker.bad)
         return "MQTT 回环连接或订阅失败 " + c.failure;
+    if (broker.v5 != v5 || broker.keepAlive != config["keepAlive"].toInt() || broker.clientId.isEmpty() ||
+        (v5 && broker.clientId != "WTTest") || !broker.authenticated ||
+        broker.subscriptions.value("board/rx", -1) != 0 || broker.subscriptions.value("board/+/status") != 1 ||
+        panel.configureMqtt(config).isEmpty())
+        return "MQTT 握手、独立订阅 QoS 或连接期间配置错误";
+    if (!panel.subscribeMqtt("live/#", 2).isEmpty() || !await([&] { return !broker.pendingAck.isEmpty(); }) ||
+        state("live/#") != "pending" || broker.subscriptions.value("live/#") != 2)
+        return "MQTT 提前确认或未提交订阅";
+    broker.socket->write(broker.pendingAck);
+    if (!await([&] { return state("live/#") == "subscribed"; }) ||
+        !panel.unsubscribeMqtt("live/#").isEmpty() || !await([&] { return state("live/#").isEmpty(); }) ||
+        broker.subscriptions.contains("live/#"))
+        return "MQTT 动态订阅或退订失败";
+    if (!panel.subscribeMqtt("denied", 0).isEmpty() || !await([&] { return state("denied") == "error"; }) ||
+        !panel.ready() || !panel.unsubscribeMqtt("denied").isEmpty())
+        return "MQTT 未隔离单条订阅失败";
     const auto payload = QByteArray::fromHex("0100ff455500");
     if (!c.panel.send(payload) || !await([&] { return broker.bad || c.receivedCount > 0; }) || broker.bad ||
         broker.published != payload || c.rx != payload || c.tx != payload || c.source != "board/rx" ||
-        c.destination != "board/tx")
+        c.destination != "board/tx" || broker.destination != "board/tx" || broker.qos || broker.retained)
         return "MQTT 发布、订阅或主题错误 " + c.failure;
+    if (panel.setMqttPublish("invalid/+", 0, false).isEmpty() ||
+        !panel.setMqttPublish("board/set", 1, true).isEmpty() || !panel.send("one") ||
+        !await([&] { return broker.publishes == 2; }) || !broker.retained || broker.qos != 1 ||
+        broker.destination != "board/set" || c.destination != "board/set")
+        return "MQTT Retain 或发布主题切换失败";
+    if (!panel.send("two") || !await([&] { return broker.publishes == 3; }) || broker.retained ||
+        broker.published != "two" || broker.destination != "board/tx" || broker.qos != 0)
+        return "MQTT 临时发布参数影响了后续普通发送";
+    if (!panel.setMqttPublish("board/ack", 2, true).isEmpty() || panel.send({}) ||
+        !panel.setMqttPublish("board/ack", 2, false).isEmpty() || !panel.send("three") ||
+        !await([&] { return broker.completed; }) || broker.retained || broker.qos != 2 || broker.bad ||
+        broker.destination != "board/ack" || c.sentCount != 4)
+        return "MQTT QoS 2 握手或失败后 Retain 清理错误";
     c.panel.stop();
+    if (state("board/rx") != "idle" || state("board/+/status") != "idle" ||
+        panel.mqttState()["subscriptions"].toArray().size() != 2)
+        return "MQTT 断开后订阅列表或状态错误";
     return {};
+}
+
+QString mqttTest() {
+    const auto error = mqttRoundTrip(false);
+    return error.isEmpty() ? mqttRoundTrip(true) : error;
 }
 } // namespace
 

@@ -1,11 +1,11 @@
-// 检查、下载与安装由 C++ 管理。收起面板只改变可见性，不取消后台任务。
+// 下载和运行安装程序必须分别确认。收起面板只改变可见性，不取消后台任务。
 (() => {
     'use strict';
     const $ = id => document.getElementById(id);
     const status = {
         idle: '检查是否有可用更新', checking: '正在检查更新…', current: '当前已是最新版本',
-        available: '发现新版本', downloading: '正在下载更新…', installing: '正在安装新版本…',
-        installed: '新版本已安装', error: '更新未完成，请重试。'
+        available: '发现新版本', downloading: '正在下载安装包…', ready: '安装包已校验',
+        launched: '安装程序已启动', error: '更新未完成，请重试。'
     };
 
     window.UpdatePanel = class UpdatePanel {
@@ -27,7 +27,7 @@
                 show(false);
                 trigger.focus();
             };
-            for (const action of ['Check', 'Install', 'Cancel', 'Launch', 'Folder'])
+            for (const action of ['Check', 'Download', 'Cancel', 'Launch', 'Folder'])
                 $('update' + action).onclick = () => send(action.toLowerCase());
             $('updateAuto').onchange = event => post('update', {action: 'toggleAuto', enabled: event.target.checked});
             document.addEventListener('pointerdown', e => {
@@ -44,8 +44,8 @@
 
         render({phase, current, latest, message, size, progress, autoCheck}) {
             if (!Object.hasOwn(status, phase)) return;
-            const available = phase === 'available', installed = phase === 'installed';
-            const transfer = phase === 'downloading' || phase === 'installing';
+            const available = phase === 'available', ready = phase === 'ready';
+            const transfer = phase === 'downloading';
             const hasSize = Number.isFinite(size) && size > 0;
             const percent = Number.isFinite(progress) ? Math.max(0, Math.min(100, Math.floor(progress))) : 0;
             this.phase = phase;
@@ -56,8 +56,7 @@
             if (typeof autoCheck === 'boolean') $('updateAuto').checked = autoCheck;
 
             // 只更新版本入口。自动检查的任何结果都不能弹出窗口或抢走焦点。
-            const flag = available ? '有新版' : installed ? '已安装' :
-                phase === 'installing' ? '安装中' : transfer ? percent + '%' : '';
+            const flag = available ? '有新版' : ready ? '待安装' : transfer ? percent + '%' : '';
             $('versionFlag').textContent = flag;
             $('versionFlag').hidden = !flag;
             $('version').classList.toggle('highlight', !!flag);
@@ -74,12 +73,13 @@
             $('updateProgress').value = percent;
             $('updatePercent').textContent = percent + '%';
 
-            $('updateCheck').hidden = transfer || installed || phase === 'checking';
+            $('updateCheck').hidden = transfer || ready || phase === 'checking';
             $('updateCheck').textContent = phase === 'error' ? '重试' : phase === 'idle' ? '检查更新' : '重新检查';
             $('updateCheck').classList.toggle('primary', !available);
             $('updateCancel').hidden = phase !== 'checking' && phase !== 'downloading';
-            $('updateInstall').hidden = !available;
-            $('updateLaunch').hidden = $('updateFolder').hidden = !installed;
+            $('updateDownload').hidden = !available;
+            $('updateLaunch').hidden = !ready;
+            $('updateFolder').hidden = !ready && phase !== 'launched';
         }
     };
 })();

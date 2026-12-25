@@ -16,14 +16,14 @@ void Workbench::log(Event e) {
 void Workbench::ingest(Event e) {
     if (!replay && recorder.active() && !recorder.append(e))
         finishRecord();
-    e.id = nextId + 1;
+    // 自动应答可能同步触发 TX，需在回调前为本批次及其第一帧占用 ID。
+    e.id = ++nextId;
     if (rawQueue.size() >= 5000)
         rawQueue.remove(0, 1000);
     rawQueue.append(e);
     if (webSession && showRaw->isChecked())
         webSession->appendEvent(e);
     if (e.dir == "GAP") {
-        ++nextId;
         protocol->resetStream();
         log(e);
         return;
@@ -33,20 +33,21 @@ void Workbench::ingest(Event e) {
     if (e.dir == "TX")
         tx += e.data.size();
     if (e.dir != "RX") {
-        e.id = ++nextId;
         log(e);
         return;
     }
     rx += e.data.size();
     if (!replay)
         automation->feed(e.data);
-    auto decoded = protocol->feed(e.data);
+    const auto decoded = protocol->feed(e.data);
     const bool framed = protocol->mode() == "power" || protocol->mode() == "binary" ||
                         protocol->mode() == "justfloat" || protocol->mode().startsWith("modbus");
-    for (auto &f : decoded) {
-        auto id = ++nextId;
+    for (qsizetype i = 0; i < decoded.size(); ++i) {
+        const auto &f = decoded.at(i);
+        const auto id = i == 0 ? e.id : ++nextId;
         auto text = f.error.isEmpty() ? f.description : f.error;
-        Event item{e.time, f.error.isEmpty() ? "RX" : "ERR", f.raw, (e.note + "  " + text).trimmed(), id};
+        Event item{e.time, f.error.isEmpty() ? "RX" : "ERR", f.raw, (e.note + "  " + text).trimmed(), id,
+                   e.traceIndex};
         if (!f.values.isEmpty() && f.error.isEmpty()) {
             references.insert(id, item);
             refOrder.enqueue(id);
@@ -61,12 +62,10 @@ void Workbench::ingest(Event e) {
         if (framed || decoded.size() > 1)
             log(item);
         else {
-            e.id = id;
+            e.dir = item.dir;
             e.note = item.note;
         }
     }
-    if (decoded.isEmpty())
-        ++nextId;
     if (!framed && decoded.size() < 2)
         log(e);
 }
@@ -125,6 +124,9 @@ void Workbench::clearSession() {
     model->reset();
     rawCache.clear();
     rawQueue.clear();
+    // 回放倒退时只重建数据，保留整条时间轴上的标记。
+    if (!replay)
+        marks->clear();
     references.clear();
     refOrder.clear();
     protocol->resetStream();

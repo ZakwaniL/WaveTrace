@@ -52,7 +52,7 @@ private:
     void formAction(const QJsonObject &action);
     void options(const QJsonObject &request);
     void frame(const QJsonObject &request);
-    void annotate(quint64 id = 0);
+    void annotate(quint64 id = 0, int traceIndex = 0);
 
     FormModel forms;
     QJsonObject lastPage;
@@ -80,5 +80,9 @@ private:
     };
     std::deque<Sample> samples;
     std::deque<Preview> events;
+    std::deque<Preview> mqttMessages;
+    qsizetype mqttBytes = 0;
+    qint64 mqttDropped = 0;
+    void mqttAction(const QJsonObject &request);
     qint64 droppedSamples = 0, droppedEvents = 0;
 };
