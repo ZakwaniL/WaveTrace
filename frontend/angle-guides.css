@@ -1,0 +1,80 @@
+/* 参考角和视角各自响应拖动。收起时画布恢复原有尺寸。 */
+#axis .bar #axisMode { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#axis .bar #axisZero { flex: none; }
+.axis-scene { --angle-pane: clamp(150px, 41%, 190px); }
+.axis-scene:has(> .angle-guides:not([hidden])) #triad { width: calc(100% - var(--angle-pane)); }
+.axis-scene > .angle-guides {
+    position: absolute; inset: 0 0 0 auto; margin-block: auto; width: var(--angle-pane);
+    height: min(100%, 288px); border-left: 1px solid var(--edge);
+}
+#studio:not([data-page="3"][data-tab="1"]) :is(#analysisAngleGuides, .angle-guides) { display: none; }
+#studio[data-page="3"][data-tab="1"] #studioLayout:has(> .angle-guides:not([hidden])) {
+    display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 12px; align-items: center;
+}
+#studioLayout > .angle-guides {
+    height: clamp(186px, 31vh, 300px); border-radius: 10px;
+    border: 1px solid var(--edge); background: var(--field);
+}
+.angle-guides {
+    display: grid; grid-template-rows: repeat(3, minmax(37px, 1fr)); container-type: size;
+    overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.angle-row {
+    --ink: #ff8774;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center;
+    margin-inline: 5%; column-gap: 4%; row-gap: 3px; font-size: 12px;
+}
+.angle-row + .angle-row { border-top: 1px solid var(--edge); }
+.angle-row[data-angle="pitch"] { --ink: #46dfab; }
+.angle-row[data-angle="yaw"] { --ink: #62beff; }
+.light .angle-row[data-angle="roll"] { --ink: #af302c; }
+.light .angle-row[data-angle="pitch"] { --ink: #046c57; }
+.light .angle-row[data-angle="yaw"] { --ink: #1458ad; }
+.angle-field { display: flex; align-items: center; color: var(--hint); height: 22px; }
+.angle-field b { margin-right: auto; font-weight: 600; color: var(--ink); }
+.angle-field input {
+    padding: 0 2px; height: 22px; width: 51px; border-radius: 5px; text-align: right;
+    font: 12px var(--mono); background: var(--field); color: var(--text);
+}
+.angle-field input::-webkit-inner-spin-button { appearance: none; }
+.angle-delta { color: var(--hint); font: 12px var(--mono); line-height: 14px; white-space: nowrap; }
+.angle-dial {
+    grid-row: 1 / 3; position: relative; width: clamp(30px, min(23cqh, 28cqw), 54px); aspect-ratio: 1;
+    cursor: grab; touch-action: none; border-radius: 50%;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.angle-dial:hover, .angle-dial:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.angle-dial:active { cursor: grabbing; }
+.angle-dial::before {
+    content: ""; position: absolute; inset: 2px; border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--ink) 47%, transparent);
+    background: repeating-conic-gradient(from -2deg, var(--ink) 0 4deg, transparent 4deg 45deg);
+    mask: radial-gradient(closest-side, transparent 78%, #000 80%);
+}
+.angle-row[data-angle="pitch"] .angle-dial::before { clip-path: inset(0 0 44% 0); }
+.angle-dial::after, .angle-target::after {
+    content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 5px; height: 5px; background: var(--ink); border-radius: 50%;
+}
+.angle-dial > span { position: absolute; inset: 0; pointer-events: none; }
+.angle-target { transform: rotate(var(--target)); }
+.angle-target::before, .angle-measured::before {
+    content: ""; position: absolute; left: 50%; top: 6%; height: 44%;
+    transform: translateX(-50%); border-left: 2px dashed var(--ink);
+}
+.angle-measured::before { top: 14%; height: 36%; border-left: 2px solid var(--text); }
+.angle-target::after { top: 6%; height: 7px; width: 7px; box-shadow: 0 0 0 1px var(--panel); }
+@container (max-height: 140px) {
+    .angle-row { row-gap: 0; }
+    .angle-field, .angle-field input { height: 19px; }
+    .angle-delta { font-size: 11px; }
+}
+@container (max-width:325px) {
+    .axis-scene { --angle-pane:121px; }
+    .axis-scene .angle-row { margin-inline:3%; column-gap:3px; }
+    .axis-scene .angle-dial { width:30px; }
+    .axis-scene .angle-field { font-size:11px; }
+    .axis-scene .angle-field input { width:43px; font-size:11px; }
+    .axis-scene .angle-delta { font-size:11px; }
+    .axis-scene:has(> .angle-guides:not([hidden])) .hint { display:none; }
+}

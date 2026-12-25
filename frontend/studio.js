@@ -3,37 +3,52 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const groups = [
-        ['本机配置', 'folder'], ['高级发送', 'send'], ['协议调试', 'layers'], ['信号分析', 'spectrum'],
+        ['本机配置', 'folder'], ['高级发送', 'send'], ['解析设置', 'layers'], ['信号分析', 'spectrum'],
         ['录制与回放', 'history'], ['开发工具箱', 'toolbox'], ['自动化测试', 'test'], ['连接设置', 'plug']
     ];
     const tools = {
-        protocolTools: [
-            ['MQTT 客户端', 'layers', 'mqtt', 0, '多主题订阅 · 发布 · QoS · TLS'],
-            ['协议编辑器', 'layers', 2, 0, '文本模板 · JustFloat · 二进制'],
-            ['校验计算', 'test', 2, 1, 'CRC 参数 · LRC · 帧尾校验'],
-            ['Modbus 调试', 'plug', 2, 2, 'RTU · ASCII · TCP · 轮询']
+        communicationTools: [
+            ['mqtt','MQTT','radio','订阅与发布 · QoS · TLS'],
+            ['tcp','TCP 调试','tcp','客户端 · 服务端 · 多连接'],
+            ['udp','UDP 调试','udp','数据报 · 端口绑定 · 快速回复'],
+            ['ble','蓝牙 BLE','bluetooth','GATT 服务 · 特征读写 · 通知']
         ],
-        signalTools: [
-            ['实时波形', 'pulse', 3, 0, '双游标 · 触发 · 运算 · 对比'],
-            ['三轴姿态', 'axis', 3, 1, 'IMU 字段映射 · 单位与滤波'],
-            ['仪表盘', 'grid', 3, 2, '通道绑定 · 报警 · 控制'],
-            ['频谱分析', 'spectrum', 3, 3, 'FFT · 窗函数 · 频率峰值'],
-            ['录制与回放', 'history', 4, 0, 'WTR · CSV · BIN · 事件标记'],
-            ['自动化测试', 'test', 6, 0, '步骤编排 · 自动应答 · 产测']
+        protocolTools: [
+            ['2-1','校验计算','shield','CRC 参数 · LRC · 帧尾校验'],
+            ['2-2','Modbus 调试','net','RTU · ASCII · TCP · 轮询'],
+            ['7-can','CAN 调试','can','CAN FD · 位速率 · 帧 ID'],
+            ['7-hid','USB HID','usb','设备枚举 · 报告 ID · 载荷']
         ],
         hardwareTools: [
-            ['字节与位', 'terminal', 5, 0, '进制 · 大小端 · 浮点 · 位域'],
-            ['硬件计算', 'bolt', 5, 1, 'PWM · UART · ADC · 分压 · RGB565'],
-            ['点阵字库', 'grid', 5, 2, '文字 · 图片取模 · 手绘 · 字库'],
-            ['固件文件', 'folder', 5, 3, '转换 · 合并 · 差异 · ELF / MAP'],
-            ['烧录与调试', 'chip', 5, 4, 'STM32 · ST-LINK · RTT / SWO'],
-            ['总线分析', 'pulse', 5, 5, 'I²C · SPI · CAN / DBC 解码']
+            ['5-0','字节与位','binary','进制 · 大小端 · 浮点 · 位域'],
+            ['5-1','硬件计算','bolt','PWM · UART · ADC · 分压 · RGB565'],
+            ['5-2','点阵字库','dots','文字 · 图片取模 · 手绘 · 字库'],
+            ['5-3','固件文件','folder','转换 · 合并 · 差异 · ELF / MAP']
+        ],
+        debugTools: [
+            ['4-0','录制与回放','history','WTR · CSV · BIN · 事件标记'],
+            ['6-0','自动化测试','test','步骤编排 · 自动应答 · 产测'],
+            ['5-4','烧录与调试','chip','STM32 · ST-LINK · RTT / SWO'],
+            ['5-5','总线分析','bus','I²C · SPI · CAN / DBC 解码']
         ]
+    };
+    const analysis = [['波形分析','pulse'],['姿态映射','axis'],['频谱分析','spectrum']];
+    const catalog = new Map(Object.values(tools).flat().map(([key,label,icon,description]) => {
+        const [group,section] = key.split('-');
+        // 通信视图在网页内切换，其余工具由原生工作台返回表单。
+        const route = section === undefined ? null : {group:Number(group),tab:Number(section) || 0};
+        if (group === '7') route.source = section;
+        return [key,{key,label,icon,description,route}];
+    }));
+    const glyph = name => {
+        const node = document.createElement('i');
+        setIcon(node,name);
+        return node;
     };
     const shortcuts = [
         ['新建会话', 'Ctrl N'], ['打开配置或录制', 'Ctrl O'], ['连接或断开', 'F5'],
         ['开始或停止录制', 'Ctrl R'], ['高级发送', 'Ctrl J'], ['搜索工具或报文', 'Ctrl F'],
-        ['查看帮助', 'F1'], ['连接设置', 'Ctrl B'], ['清空数据', 'Ctrl Shift L'], ['终端 / 波形 / 姿态 / 取模', 'Alt 1 – 4'], ['返回', 'Esc']
+        ['查看帮助', 'F1'], ['串口设置', 'Ctrl B'], ['清空数据', 'Ctrl Shift L'], ['双视图 / 波形 / 姿态 / 取模', 'Alt 1 – 4'], ['返回', 'Esc']
     ];
 
     window.Studio = class Studio {
@@ -41,16 +56,13 @@
             this.post = post;
             this.screen = screen;
             this.page = -1;
-            this.backTo = 'desk';
+            this.backTo = 'terminal';
             const emit = obj => post('form', {epoch: this.epoch, ...obj});
             this.form = new FormView($('formContent'), emit);
-            $('formContent').addEventListener('input', () => {
-                if (this.page === 7) this.updateConnection();
-            });
             this.transport = new FormView($('transport'), emit);
             this.modal = new FormView($('sheetBody'), emit);
             $('back').onclick = () => screen(this.backTo);
-            $('openDevice').onclick = () => post('openDevice');
+            $('openDevice').onclick = () => post('openDevice',{epoch:this.epoch,source:this.deviceSource});
             $('linkLog').onclick = () => post('options', {split: !this.split});
             $('dismiss').onclick = () => post('dismiss', {epoch: this.epoch});
             $('sheet').oncancel = e => {
@@ -68,41 +80,66 @@
             this.catalog();
         }
 
+        openTool(key, keyword = '') {
+            const tool = catalog.get(key);
+            if (!tool) return;
+            if (!tool.route) {
+                this.keyword = '';
+                return this.screen(key);
+            }
+            this.keyword = keyword;
+            this.post('page', tool.route);
+        }
+
         catalog() {
+            const search = $('toolSearch');
+            this.pins = [];
+            this.pinButtons = new Map();
+            const normalized = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
             for (const [id, entries] of Object.entries(tools)) {
-                for (const [label, icon, group, tab, description] of entries) {
-                    const b = document.createElement('button');
-                    const glyph = document.createElement('i'), arrow = document.createElement('i');
+                for (const [key] of entries) {
+                    const {label, icon, description, route} = catalog.get(key);
+                    const card = document.createElement('div');
+                    card.className = 'tool-card';
+                    const open = document.createElement('button');
+                    open.className = 'tool-open';
+                    open.dataset.tool = key;
+                    if (route) {
+                        open.dataset.page = route.group;
+                        open.dataset.tab = route.tab;
+                    }
+                    open.title = label + ' · ' + description;
                     const body = document.createElement('span'), info = document.createElement('small');
-                    setIcon(glyph, icon);
-                    setIcon(arrow, 'right');
                     info.textContent = description;
-                    body.append(label, info);
-                    b.append(glyph, body, arrow);
-                    b.dataset.page = group;
-                    b.dataset.tab = tab;
-                    b.title = label + ' · ' + description;
-                    // 关键字精确命中子工具时直接打开，例如 ADC 或 DBC。
-                    b.onclick = () => {
-                        if (group === 'mqtt') return this.screen('mqtt');
-                        this.keyword = search.value.trim().normalize('NFKC').toLowerCase();
-                        this.post('page', {group, tab});
+                    body.append(label,info);
+                    open.append(glyph(icon),body);
+                    open.onclick = () => this.openTool(key, normalized(search.value.trim()));
+                    const pin = document.createElement('button');
+                    pin.className = 'icon pin-tool';
+                    pin.dataset.pin = key;
+                    pin.append(glyph('pin'));
+                    pin.onclick = () => {
+                        const pins = this.pins.includes(key) ? this.pins.filter(id => id !== key) : [...this.pins,key];
+                        this.setPins(pins);
+                        this.post('options',{pins});
+                        if (pins.includes(key)) $('pinList').lastElementChild.scrollIntoView({block:'nearest'});
                     };
-                    $(id).append(b);
+                    this.pinButtons.set(key,pin);
+                    card.append(open,pin);
+                    $(id).append(card);
                 }
             }
-            const normalize = value => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-            const search = $('toolSearch');
+            this.setPins([]);
             search.oninput = () => {
-                const query = normalize(search.value);
+                const query = normalized(search.value);
                 let count = 0;
                 for (const id of Object.keys(tools)) {
-                    const buttons = Array.from($(id).children);
-                    for (const b of buttons) {
-                        b.hidden = !normalize(b.title).includes(query);
-                        if (!b.hidden) ++count;
+                    const cards = Array.from($(id).children);
+                    for (const card of cards) {
+                        card.hidden = !normalized(card.firstElementChild.title).includes(query);
+                        if (!card.hidden) ++count;
                     }
-                    $(id).parentElement.hidden = buttons.every(b => b.hidden);
+                    $(id).parentElement.hidden = cards.every(card => card.hidden);
                 }
                 $('toolCount').textContent = count + ' 项';
                 $('noTools').hidden = count > 0;
@@ -110,7 +147,7 @@
             };
             search.onkeydown = e => {
                 if (e.isComposing) return;
-                if (e.key === 'Enter') $('catalog').querySelector('button:not([hidden])')?.click();
+                if (e.key === 'Enter') $('catalog').querySelector('.tool-card:not([hidden]) .tool-open')?.click();
                 if (e.key === 'Escape' && search.value) {
                     e.stopPropagation();
                     search.value = '';
@@ -120,28 +157,46 @@
             search.oninput();
         }
 
-        // 和串口快捷弹窗共用后台参数，所有网络与总线配置在同一处选择。
-        devices(body) {
-            const source = body.children.find(c => c.kind === 'select');
-            if (!source) return;
-            const icons = ['plug', 'net', 'net', 'send', 'layers', 'chip', 'terminal', 'radio'];
-            const list = $('deviceTypes');
-            if (!list.children.length) {
-                for (const [i, label] of source.items.entries()) {
-                    const button = document.createElement('button'), icon = document.createElement('i');
-                    setIcon(icon, icons[i]);
-                    button.append(icon, label);
-                    list.append(button);
-                }
+        setPins(values) {
+            const pins = Array.from(new Set(values.filter(id => catalog.has(id))));
+            const key = pins.join(',');
+            if (key === this.pinKey) return;
+            this.pinKey = key;
+            this.pins = pins;
+            const list = $('pinList');
+            for (const [id,b] of this.pinButtons) {
+                const selected = pins.includes(id);
+                b.setAttribute('aria-pressed',String(selected));
+                b.title = (selected ? '取消固定 · ' : '固定到侧栏 · ') + catalog.get(id).label;
+                b.setAttribute('aria-label',b.title);
             }
-            for (const [idx, button] of Array.from(list.children).entries()) {
-                button.classList.toggle('on', idx === source.index);
-                button.setAttribute('aria-pressed', String(idx === source.index));
-                button.disabled = !!source.disabled;
-                button.onclick = () => this.post('form', {
-                    epoch: this.epoch, id: source.id, op: 'select', value: idx
-                });
-            }
+            const focused = list.contains(document.activeElement) && document.activeElement.dataset.tool;
+            const top = list.scrollTop;
+            list.replaceChildren(...pins.map(id => {
+                const {label,icon} = catalog.get(id);
+                const button = document.createElement('button');
+                button.dataset.tool = id;
+                button.title = label;
+                const name = document.createElement('span');
+                name.textContent = label;
+                button.append(glyph(icon),name);
+                button.onclick = () => this.openTool(id);
+                return button;
+            }));
+            $('pinTitle').hidden = list.hidden = pins.length === 0;
+            list.scrollTop = top;
+            if (focused) list.querySelector('[data-tool="' + focused + '"]')?.focus({preventScroll:true});
+            const view = $('panels').dataset.screen;
+            if (view === 'studio' || catalog.has(view)) workbenchMotion.select(view,this.selection(view));
+        }
+
+        selection(view = 'studio') {
+            const key = view === 'studio' ? this.toolKey : view;
+            if (catalog.has(key)) return $('pinList').querySelector('[data-tool="' + key + '"]') ||
+                document.querySelector('nav [data-screen="tools"]');
+            if (view === 'tools') return document.querySelector('nav [data-screen="tools"]');
+            if (view === 'studio' && this.page === 0) return null;
+            return document.querySelector('nav [data-screen="terminal"]');
         }
 
         calculators(body) {
@@ -158,20 +213,15 @@
         }
 
         state(s) {
+            if (Array.isArray(s.pins)) this.setPins(s.pins);
             this.split = s.split;
             $('linkLog').classList.toggle('on', s.split);
             $('linkLog').setAttribute('aria-pressed', String(s.split));
             $('openDevice').textContent = s.active ? '断开连接' : '连接设备';
             this.replay = s.replay;
             this.active = s.active;
-            this.updateConnection();
+            $('openDevice').disabled = this.replay;
             this.layout();
-        }
-
-        updateConnection() {
-            const serial = $('formContent').querySelector('.serial-port input');
-            const invalid = serial && (!serial.value.trim() || $('formContent').querySelector('.baud-control input:invalid'));
-            $('openDevice').disabled = this.replay || (!this.active && !!invalid);
         }
 
         layout() {
@@ -204,7 +254,10 @@
 
             // 离开实时仪表时，途中仍可能收到上一轮刷新。
             if (this.leaving && msg.page >= 0) return;
-            const changed = this.page !== msg.page || this.tab !== msg.tab;
+            const key = msg.page + '-' + (msg.page === 7 ? msg.deviceSource : msg.tab);
+            const changed = this.page !== msg.page || this.tab !== msg.tab || this.deviceSource !== msg.deviceSource;
+            this.deviceSource = msg.deviceSource;
+            this.toolKey = catalog.has(key) ? key : null;
             this.page = msg.page;
             this.tab = msg.tab;
             this.layout();
@@ -217,23 +270,16 @@
                 const previous = $('panels').dataset.screen;
                 if (previous !== 'studio') this.backTo = previous;
                 this.screen('studio', false);
-                const [title, icon] = groups[msg.page];
+                const tool = catalog.get(this.toolKey);
+                const [title, icon] = tool ? [tool.label,tool.icon] :
+                    (msg.page === 3 && analysis[msg.tab]) || groups[msg.page];
                 $('studioName').textContent = title;
                 setIcon($('studioIcon'), icon);
                 $('studio').dataset.page = msg.page;
                 $('studio').dataset.tab = msg.tab;
-                $('studioTabs').replaceChildren();
-                msg.tabs.forEach((label, tab) => {
-                    const button = document.createElement('button');
-                    button.textContent = label;
-                    button.classList.toggle('on', tab === msg.tab);
-                    button.setAttribute('aria-pressed', String(tab === msg.tab));
-                    button.onclick = () => this.post('page', {group: msg.page, tab});
-                    $('studioTabs').append(button);
-                });
                 $('deviceActions').hidden = msg.page !== 7;
                 $('linkLog').hidden = msg.page !== 3;
-                $('allTools').hidden = msg.page !== 5;
+                $('quickCheck').hidden = this.toolKey !== '2-1';
                 $('studioScroll').scrollTop = 0;
             }
             this.form.render(msg.body);
@@ -242,11 +288,6 @@
                 const match = tabs.find(b => b.textContent.normalize('NFKC').toLowerCase().includes(this.keyword));
                 this.keyword = '';
                 if (match && !match.classList.contains('on')) match.click();
-            }
-            $('deviceTypes').hidden = this.page !== 7;
-            if (this.page === 7) {
-                this.devices(msg.body);
-                this.updateConnection();
             }
             const calculator = this.page === 5 && this.tab === 1;
             $('calculatorView').hidden = !calculator;

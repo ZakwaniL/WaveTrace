@@ -1,6 +1,5 @@
 #include "analysis.h"
 #include "attitude.h"
-#include "dashboard.h"
 #include "spectrum.h"
 #include "wave_scope.h"
 #include "web/web_dialog.h"
@@ -38,13 +37,12 @@ struct AnalysisPanel::Impl {
     Scope *scope;
     AxisView *axisView;
     SpectrumView *fft;
-    Dashboard *dashboard;
     QPushButton *pause, *range, *zero, *fftPause, *compare;
     QCheckBox *axes, *removeDc;
     QComboBox *period, *fftChannel, *fftSize, *fftWindow;
     QDoubleSpinBox *rate;
     QString preferredChannel;
-    bool dirty = true, namesDirty = true;
+    bool dirty = true, namesDirty = true, spectrumDirty = true;
     QString mathLeft, mathRight, mathName;
     int mathOp = 0;
     QString triggerName;
@@ -62,17 +60,13 @@ struct AnalysisPanel::Impl {
         root->addWidget(pages);
         scope = new Scope(&live);
         axisView = new AxisView(&orientation);
-        dashboard = new Dashboard(&live);
         fft = new SpectrumView;
-        dashboard->send = [this](const QByteArray &payload) { emit q->sendRequested(payload); };
-        dashboard->notify = [this](quint64 id, const QString &reason) { emit q->alarm(id, reason); };
         setupScope();
         setupOrientation();
-        pages->addWidget(dashboard);
         setupSpectrum();
         auto *timer = new QTimer(parent);
         QObject::connect(timer, &QTimer::timeout, parent, [this] {
-            // HTML 页面挂接的是隐藏状态树，仍需刷新通道、FFT 与仪表读数。
+            // 控件状态可合并刷新，FFT 只在有可见视图请求时计算。
             if (dirty)
                 refresh();
         });
@@ -405,50 +399,49 @@ struct AnalysisPanel::Impl {
         bar->addWidget(removeDc);
         QObject::connect(fftChannel, &QComboBox::currentTextChanged, q, [this](const QString &s) {
             preferredChannel = s;
-            dirty = true;
+            spectrumDirty = true;
         });
         for (auto *c : {fftWindow, fftSize})
-            QObject::connect(c, &QComboBox::currentIndexChanged, q, [this] { dirty = true; });
-        QObject::connect(rate, &QDoubleSpinBox::valueChanged, q, [this] { dirty = true; });
-        QObject::connect(removeDc, &QCheckBox::toggled, q, [this] { dirty = true; });
+            QObject::connect(c, &QComboBox::currentIndexChanged, q, [this] { spectrumDirty = true; });
+        QObject::connect(rate, &QDoubleSpinBox::valueChanged, q, [this] { spectrumDirty = true; });
+        QObject::connect(removeDc, &QCheckBox::toggled, q, [this] { spectrumDirty = true; });
         fftPause = button(bar, "暂停", [this] {
             bool stopped = fftPause->isChecked();
             fftPause->setText(stopped ? "继续" : "暂停");
-            dirty = true;
+            if (!stopped)
+                spectrumDirty = true;
             for (QWidget *control : QList<QWidget *>{fftChannel, fftWindow, fftSize, rate, removeDc})
                 control->setEnabled(!stopped);
         });
         fftPause->setCheckable(true);
         button(bar, "CSV", [this] {
-            if (!fft->amplitudes.empty())
+            refreshSpectrum();
+            if (!fft->bins.isEmpty())
                 saveCsv(q, "spectrum.csv", fft->csv());
         });
     }
     void refresh() {
-        if (namesDirty) {
+        if (namesDirty && !fftPause->isChecked()) {
             QSignalBlocker block(fftChannel);
             fftChannel->clear();
             fftChannel->addItems(live.names);
             int idx = live.names.indexOf(preferredChannel);
             if (!live.names.isEmpty())
                 fftChannel->setCurrentIndex(qMax(0, idx));
-            dashboard->sync();
             namesDirty = false;
         }
-        switch (pages->currentIndex()) {
-        case 1:
+        if (pages->currentIndex() == 1)
             zero->setEnabled(orientation.mode != Orientation::Idle);
-            break;
-        case 2:
-            dashboard->refresh();
-            break;
-        case 3:
-            if (!fftPause->isChecked())
-                fft->compute(live, fftChannel->currentIndex(), fftSize->currentData().toInt(), rate->value(),
-                             !fftWindow->currentIndex(), removeDc->isChecked());
-            break;
-        }
         dirty = false;
+    }
+    void refreshSpectrum() {
+        if (!spectrumDirty || fftPause->isChecked())
+            return;
+        if (namesDirty)
+            refresh();
+        fft->compute(live, fftChannel->currentIndex(), fftSize->currentData().toInt(), rate->value(),
+                     !fftWindow->currentIndex(), removeDc->isChecked());
+        spectrumDirty = false;
     }
     void append(qint64 ms, quint64 id, const QMap<QString, double> &values) {
         if (values.isEmpty())
@@ -469,9 +462,8 @@ struct AnalysisPanel::Impl {
         changed = orientation.feed(ms, values) || changed;
         if (!changed)
             return;
-        dirty = true;
+        dirty = spectrumDirty = true;
         namesDirty = namesDirty || before != live.names.size();
-        dashboard->check(id, v);
         if (triggerMode && v.contains(triggerName)) {
             double x = v.value(triggerName);
             bool hit = triggerMode == 1 ? x < level : x > level;
@@ -502,22 +494,20 @@ struct AnalysisPanel::Impl {
         scope->resume();
         stopAt.reset();
         triggered = false;
-        for (auto &c : dashboard->configs)
-            c.active = false;
         if (fftPause->isChecked())
             fftPause->click();
-        fft->amplitudes.clear();
-        fft->hint.clear();
-        namesDirty = dirty = true;
-        refresh();
+        namesDirty = dirty = spectrumDirty = true;
+        refreshSpectrum();
     }
 };
 
 AnalysisPanel::AnalysisPanel(QWidget *parent) : QWidget(parent), d(std::make_unique<Impl>(this)) {}
 AnalysisPanel::~AnalysisPanel() = default;
 void AnalysisPanel::setPage(int page) {
-    d->pages->setCurrentIndex(std::clamp(page, 0, 3));
+    d->pages->setCurrentIndex(std::clamp(page, 0, 2));
     d->refresh();
+    if (d->pages->currentIndex() == 2)
+        d->refreshSpectrum();
 }
 void AnalysisPanel::addSample(qint64 timeMs, quint64 id, const QMap<QString, double> &values) {
     d->append(timeMs, id, values);
@@ -529,32 +519,64 @@ void AnalysisPanel::selectFrame(quint64 id) {
     d->scope->locate(id);
 }
 
-QJsonObject AnalysisPanel::settings() const {
+void AnalysisPanel::refreshSpectrum() {
+    d->refreshSpectrum();
+}
+
+QJsonObject AnalysisPanel::spectrumState() {
+    d->refreshSpectrum();
+    auto result = d->fft->snapshot();
+    result["channels"] = QJsonArray::fromStringList(d->live.names);
+    result["channel"] = d->fftChannel->currentText();
+    result["paused"] = d->fftPause->isChecked();
+    return result;
+}
+
+void AnalysisPanel::setSpectrumChannel(const QString &name) {
+    if (d->fftPause->isChecked())
+        return;
+    if (d->namesDirty)
+        d->refresh();
+    const auto index = d->live.names.indexOf(name);
+    if (index >= 0) {
+        d->preferredChannel = name;
+        d->fftChannel->setCurrentIndex(index);
+    }
+}
+
+void AnalysisPanel::setSpectrumPaused(bool paused) {
+    if (d->fftPause->isChecked() != paused) {
+        if (paused)
+            d->refreshSpectrum();
+        d->fftPause->click();
+    }
+}
+
+QJsonObject AnalysisPanel::orientationSettings() const {
     const auto &att = d->orientation;
-    QJsonArray fields, tiles;
+    QJsonArray fields;
     for (const auto &name : att.mapping)
         fields.append(name);
-    if (!d->dashboard->automatic)
-        for (const auto &c : d->dashboard->configs)
-            tiles.append(c.json());
+    return {{"mapping", fields}, {"radians", att.radians}, {"mps", att.mps}, {"blend", att.blend}};
+}
+
+QJsonObject AnalysisPanel::settings() const {
+    const auto orientation = orientationSettings();
     return {{"window", d->period->currentData().toInt()},
             {"hidden", QJsonArray::fromStringList(d->scope->hidden.values())},
             {"fixed", d->scope->manual},
             {"yMin", d->scope->yLow},
             {"yMax", d->scope->yHigh},
-            {"mapping", fields},
-            {"radians", att.radians},
-            {"mps", att.mps},
-            {"blend", att.blend},
+            {"mapping", orientation["mapping"]},
+            {"radians", orientation["radians"]},
+            {"mps", orientation["mps"]},
+            {"blend", orientation["blend"]},
             {"axes", d->axes->isChecked()},
             {"fftField", d->preferredChannel},
             {"fftRate", d->rate->value()},
             {"fftSize", d->fftSize->currentData().toInt()},
             {"hann", !d->fftWindow->currentIndex()},
             {"removeDc", d->removeDc->isChecked()},
-            {"autoTiles", d->dashboard->automatic},
-            {"tiles", tiles},
-            {"columns", d->dashboard->columns},
             {"mathA", d->mathLeft},
             {"mathB", d->mathRight},
             {"mathOp", d->mathOp},
@@ -601,20 +623,6 @@ void AnalysisPanel::setSettings(const QJsonObject &o) {
     d->fftSize->setCurrentIndex(index < 0 ? 2 : index);
     d->fftWindow->setCurrentIndex(!o["hann"].toBool(true));
     d->removeDc->setChecked(o["removeDc"].toBool(true));
-    auto *dash = d->dashboard;
-    dash->configs.clear();
-    dash->automatic = o["autoTiles"].toBool(true);
-    if (!dash->automatic)
-        for (const auto entry : o["tiles"].toArray()) {
-            if (dash->configs.size() >= 24)
-                break;
-            TileConfig c;
-            c.read(entry.toObject());
-            dash->configs.push_back(c);
-        }
-    dash->findChild<QComboBox *>("dashboardColumns")
-        ->setCurrentIndex(std::clamp(o["columns"].toInt(3), 2, 4) - 2);
-    dash->sync();
     d->mathLeft = o["mathA"].toString();
     d->mathRight = o["mathB"].toString();
     d->mathName = o["mathName"].toString();

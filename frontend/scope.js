@@ -43,6 +43,8 @@
             this.selected = selected;
             this.duration = 10000;
             this.theme = chartTheme();
+            this.orientation = {};
+            this.guides = new ScopeGuides(this);
             this.reset();
             this.observe = new ResizeObserver(() => this.draw());
             this.observe.observe(canvas);
@@ -67,6 +69,23 @@
             this.bindPointer();
         }
 
+        configure(orientation) {
+            this.orientation = orientation;
+            this.menu();
+            this.draw();
+        }
+
+        unit(key) {
+            const {mapping = [], mps, radians} = this.orientation;
+            const index = mapping.indexOf(key);
+            const name = key.toLowerCase().replace(/[_. -]/g, '');
+            if ((index >= 0 && index < 3) || (index < 0 && /^(a|acc|accel|acceleration)[xyz]$/.test(name)))
+                return mps ? 'm/s²' : 'g';
+            if (index >= 3 || /^(g|gyro|gyroscope|w|omega)[xyz]$/.test(name))
+                return radians ? 'rad/s' : '°/s';
+            return /^(yaw|pitch|roll)(deg)?$/.test(name) ? '°' : '';
+        }
+
         applyTheme() {
             this.theme = chartTheme();
             const {colors} = this.theme;
@@ -86,6 +105,7 @@
             this.frozen = null;
             this.cursor = this.pointer = this.drag = this.nearest = null;
             this.offset = 0;
+            this.guides.clear();
             this.menu();
             this.showHold();
             $('sampleRate').textContent = '';
@@ -128,9 +148,10 @@
             legend.replaceChildren();
             $('channels').disabled = !this.channels.size;
             $('lanes').disabled = this.channels.size < 2;
+            this.guides.channels(this.channels);
             if (!this.channels.size) {
                 const p = document.createElement('p');
-                p.textContent = '连接设备后，数值通道将在此显示';
+                p.textContent = '解析到数值后，这里会显示通道和读数';
                 legend.append(p);
             }
             for (const [key, channel] of this.channels) {
@@ -159,9 +180,7 @@
                 channel.value = document.createTextNode('—');
                 reading.append(channel.value);
                 const unit = document.createElement('small');
-                if (/^a[xyz]$/i.test(key)) unit.textContent = 'g';
-                if (/^g[xyz]$/i.test(key)) unit.textContent = '°/s';
-                if (/^(yaw|pitch|roll)$/i.test(key)) unit.textContent = '°';
+                unit.textContent = this.unit(key);
                 reading.append(unit);
                 button.append(name, reading);
                 button.title = key + ' · 单击隐藏，可在通道菜单恢复';
@@ -207,7 +226,7 @@
         bindPointer() {
             const c = this.canvas;
             c.onpointerdown = e => {
-                if (!this.samples.length || e.button !== 0) return;
+                if (!this.samples.length || e.button !== 0 || this.guides.drag || !e.isPrimary) return;
                 c.setPointerCapture(e.pointerId);
                 this.drag = {x: e.offsetX, offset: this.offset};
                 // 首次触屏轻点可能没有 pointermove，也要按本次落点计算最近采样。
@@ -215,6 +234,7 @@
                 this.draw();
             };
             c.onpointermove = e => {
+                if (this.guides.drag || !e.isPrimary) return;
                 this.pointer = e.offsetX;
                 if (this.drag && Math.abs(e.offsetX - this.drag.x) > 3) {
                     if (!this.frozen) this.freeze(true);
@@ -226,6 +246,7 @@
                 this.draw();
             };
             c.onpointerup = e => {
+                if (!e.isPrimary) return;
                 if (this.drag && !this.drag.moved && this.nearest) {
                     this.freeze(true);
                     this.cursor = this.nearest;
@@ -237,13 +258,16 @@
             c.onpointercancel = () => { this.drag = this.pointer = null; this.draw(); };
             c.onpointerleave = () => { this.pointer = null; this.draw(); };
             c.ondblclick = () => this.freeze(false);
-            c.addEventListener('wheel', event => {
+            // 游标覆盖在曲线上，滚轮命中线条或手柄时仍围绕同一时间点缩放。
+            c.parentElement.addEventListener('wheel', event => {
                 event.preventDefault();
+                if (this.guides.drag || this.drag || !event.deltaY) return;
                 const index = steps.indexOf(this.duration / 1000);
                 const next = steps[clamp(index + Math.sign(event.deltaY), 0, steps.length - 1)];
                 if (this.frozen) {
                     // 暂停时，滚轮缩放围绕指针处的时间展开。实时模式始终贴住最新点。
-                    const pivot = clamp((event.offsetX - 58) / Math.max(1, c.clientWidth - 80), 0, 1);
+                    const x = event.clientX - c.getBoundingClientRect().left;
+                    const pivot = clamp((x - 58) / Math.max(1, c.clientWidth - 80), 0, 1);
                     this.offset += (1 - pivot) * (this.duration - next * 1000);
                 }
                 $('duration').value = next;
@@ -254,7 +278,7 @@
         draw() {
             const c = this.canvas, g = this.ctx, theme = this.theme;
             const w = c.clientWidth, h = c.clientHeight;
-            if (w < 100 || h < 60) return;
+            if (w < 100 || h < 60) return this.guides.suspend();
             const ratio = window.devicePixelRatio || 1;
             if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) {
                 c.width = Math.round(w * ratio);
@@ -266,7 +290,8 @@
             const tracks = [...this.channels].filter(([,v]) => v.visible);
             const latest = data.at(-1)?.time || 0;
             const span = this.duration;
-            this.offset = clamp(this.offset, 0, Math.max(0, latest - (data[0]?.time || 0) - span));
+            // 时间戳以毫秒保存，平移/滚轮产生的小数不能让端点游标被误判为越界。
+            this.offset = Math.round(clamp(this.offset, 0, Math.max(0, latest - (data[0]?.time || 0) - span)));
             const end = latest - this.offset;
             const rows = data.filter(s => s.time >= end - span && s.time <= end);
             const split = this.split && tracks.length > 1;
@@ -290,7 +315,7 @@
             const gap = spacing((hi - lo) / clamp(Math.floor(h / 42), 3, 8));
             const floor = Math.floor((lo - gap * .15) / gap) * gap;
             const ceil = Math.ceil((hi + gap * .15) / gap) * gap;
-            if (!(ceil > floor && Number.isFinite(ceil - floor))) return;
+            if (!(ceil > floor && Number.isFinite(ceil - floor))) return this.guides.suspend();
             const left = 58, right = w - 22, top = 19, bottom = h - 32;
             const px = t => left + (right - left) * (1 - (end - t) / span);
             const py = v => bottom - (bottom - top) * ((v - floor) / (ceil - floor));
@@ -356,8 +381,18 @@
             g.save();
             g.beginPath(); g.rect(left-4,top-5,right-left+10,bottom-top+10); g.clip();
             for (const [index, [key, track]] of tracks.entries()) {
-                const yFor = !split ? py : v => top + band * (index + (track.max === track.min ? .5 :
-                    .14 + .72 * (track.max - v) / (track.max - track.min)));
+                // 曲线和水平游标共用每个通道的实际标尺，分轨上下各留 14%。
+                let low = floor, high = ceil;
+                const y0 = split ? top + index * band : top;
+                const y1 = split ? y0 + band : bottom;
+                if (split) {
+                    const pad = track.max === track.min ? Math.abs(track.min) * .1 || 1 :
+                        (track.max - track.min) * .14 / .72;
+                    low = track.min - pad;
+                    high = track.max + pad;
+                }
+                track.scale = {low, high, start:y1, end:y0};
+                const yFor = v => y1 - (y1 - y0) * ((v - low) / (high - low));
                 g.strokeStyle = g.fillStyle = track.color;
                 g.lineJoin = 'round'; g.lineWidth = 2;
                 g.beginPath();
@@ -385,6 +420,7 @@
                 track.value.data = numeric(value);
             }
             g.restore();
+            this.guides.render({left, right, top, bottom, split, span, offset:this.offset, latest});
         }
     };
 })();

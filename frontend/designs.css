@@ -30,7 +30,7 @@
     --shadow: 0 2px 5px #314a6710;
 }
 
-.light .brand, .light #device, .light #log, .light #detailBody pre { color: var(--text); }
+.light .brand, .light #log, .light #detailBody pre { color: var(--text); }
 .light .brand svg rect { fill: var(--mint); }
 .light .brand svg path { stroke: #fff; }
 .light button.on, .light nav button.chosen { color: var(--mint); background: var(--chip); }
@@ -72,26 +72,50 @@
 .light .dir.ERR { background: #ffe8ea; color: #b73039; }
 .light .f-cell, .light .f-number input { background: transparent; border-color: transparent; }
 .light .f-combo select, .light .f-combo select:hover:not(:disabled) { color: transparent; }
-.light .tool-list button { background: var(--field); border-color: var(--edge); }
-.light .tool-list button:hover { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
 .light #quickCheck { background: color-mix(in srgb,var(--base) 38%,var(--panel)); }
 .light #toast { background: var(--text); color: var(--panel); border: 0; box-shadow: 0 6px 20px #23354a25; }
 .light #toast.error { background: #973044; }
 .light ::-webkit-scrollbar-thumb { background: var(--hairline); }
 .light ::-webkit-scrollbar-thumb:hover { background: var(--hint); }
 
-/* 晴空使用独立的白色工具栏。宽屏展开导航标题，为仪表和终端留出固定列宽。 */
-[data-design="mist"] .panel { border-radius: 12px; }
-[data-design="mist"] nav button { gap: 6px; }
-@media (min-width: 1370px) {
-    :root[data-design="mist"] { --rail: 146px; --gap: 16px; }
-    [data-design="mist"] nav { padding: 19px 12px 12px; gap: 7px; }
-    [data-design="mist"] nav button {
-        flex-direction: row; justify-content: start; height: clamp(40px,5.7vh,55px);
-        gap: 14px; padding: 0 17px; font-size: 14px;
-    }
-    [data-design="mist"] nav .chosen::before { left: -13px; }
-    [data-design="mist"] nav hr { width: 90%; }
+/* 终端和工具箱常驻，固定工具较多时只滚动列表。 */
+[data-design="mist"] .panel { border-radius:12px; }
+:root[data-design] { --rail:152px; }
+:root nav { padding:15px 11px 12px; gap:5px; overflow:hidden; min-height:0; }
+:root nav button {
+    flex-direction:row; justify-content:start; height:clamp(39px,5.4vh,50px);
+    padding:0 14px; font-size:14px; gap:12px; min-width:0;
+}
+:root nav i[data-icon] { width:18px; height:18px; flex:none; }
+:root nav .chosen::before { left:-12px; }
+:root nav hr { width:91%; margin:6px 0; }
+:root nav > .spacer { flex:1 0 0; }
+#pinTitle {
+    display:flex; align-items:center; gap:10px; color:var(--hint); width:100%;
+    padding:15px 14px 4px; font-size:12px; line-height:18px; flex:none;
+}
+#pinTitle::after { content:""; height:1px; flex:1; background:var(--edge); }
+#pinList {
+    display:flex; flex:0 1 auto; gap:3px; flex-direction:column; overflow:hidden auto;
+    min-height:0; width:100%; scrollbar-width:thin; overscroll-behavior:contain; scroll-padding-block:4px;
+}
+#pinList button { gap:12px; padding-inline:14px 3px; height:42px; font-size:13px; }
+#pinList span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#pinList button:focus-visible { outline-offset:-2px; }
+#pinList::-webkit-scrollbar { width:4px; }
+@media (min-width:1370px) { :root[data-design="mist"] { --gap:16px; } }
+@media (max-width:1170px) {
+    :root[data-design] { --rail:125px; }
+    :root nav { padding-inline:8px; }
+    :root nav button { gap:9px; padding-inline:10px; font-size:13px; }
+    #pinTitle { padding-inline:10px; }
+    #pinList button { gap:7px; padding-inline:9px 2px; }
+    #pinList button i { width:16px; height:16px; }
+}
+@media (max-height:780px) {
+    :root nav { gap:2px; padding-block:8px; }
+    #pinTitle { padding-top:9px; }
+    #pinList button { height:36px; }
 }
 
 /* 按钮里的微缩布局与实际工作区一一对应。 */
@@ -144,8 +168,6 @@
     #terminal .bar .find input { width: 75px; }
     #terminal .bar select { padding-inline: 4px; }
     #terminal .bar button.icon { width: 27px; }
-    #studioTabs { margin-left: 6px; gap: 5px; }
-    #studioTabs button { padding-inline: 9px; }
 }
 @media (max-height: 799px) {
     nav { gap: 1px; padding-block: 6px; }

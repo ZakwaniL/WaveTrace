@@ -19,6 +19,27 @@
 
 namespace {
 constexpr int maxMqttFilters = 64;
+constexpr int maxTcpPeers = 32;
+
+QString endpoint(const QHostAddress &address, quint16 port) {
+    const auto host = address.toString();
+    return (host.contains(':') ? "[" + host + "]" : host) + ":" + QString::number(port);
+}
+
+bool validPort(const QJsonValue &value) {
+    const int number = value.toInt();
+    return number >= 1 && number <= 65535;
+}
+
+bool validIpv4(const QString &text) {
+    return QHostAddress(text).protocol() == QAbstractSocket::IPv4Protocol;
+}
+
+bool validTcpHost(const QString &text) {
+    return !text.isEmpty() && text.size() <= 253 && !text.contains(QChar::Null) &&
+           !text.contains(QRegularExpression("[\\s/@?#]")) &&
+           (!text.contains(':') || !QHostAddress(text).isNull());
+}
 
 bool validMqttString(const QString &v) {
     return !v.contains(QChar::Null) && v.size() <= 32767 && v.toUtf8().size() <= 65535;
@@ -225,7 +246,31 @@ QJsonObject LinkPanel::settings() const {
             it.key() != "sub" && it.key() != "subQos")
             o[it.key()] = get(it.key());
     o["mqttSubscriptions"] = mqttFilters();
+    o["tcpNoDelay"] = noDelay;
+    o["tcpKeepAlive"] = keepAlive;
     return o;
+}
+QWidget *LinkPanel::deviceForm() const {
+    // 工具只公开自己的参数页，不把另一套串口或网络入口传给前端。
+    return type() == "can" || type() == "hid" ? pages->currentWidget() : nullptr;
+}
+
+QString LinkPanel::selectDeviceSource(const QString &source) {
+    if (source != "can" && source != "hid")
+        return "请选择 CAN 或 USB HID";
+    if (active() && type() != source)
+        return "请先断开当前数据源，或新建独立会话";
+    if (active())
+        return {};
+    const auto index = kind->findData(source);
+    if (index < 0)
+        return "此设备类型不可用";
+    // 仅切换参数页。恢复工程会重置串口和 MQTT 密码，不能用于导航。
+    kind->setCurrentIndex(index);
+    // 切到 CAN 时 currentIndexChanged 已经扫描。HID 首次进入时再枚举，保留已有选择。
+    if (source == "hid" && !devices->count())
+        scan();
+    return {};
 }
 bool LinkPanel::setBaudRate(int rate) {
     if (active() || !SerialBaud::valid(rate))
@@ -254,6 +299,10 @@ void LinkPanel::setSettings(const QJsonObject &o) {
     // 适配器变化会触发接口扫描，先切换插件再恢复工程记录的 CAN 接口。
     if (o.contains("plugin"))
         static_cast<QComboBox *>(fields["plugin"])->setCurrentText(o["plugin"].toString());
+    if (o.contains("tcpNoDelay"))
+        noDelay = o["tcpNoDelay"].toBool(true);
+    if (o.contains("tcpKeepAlive"))
+        keepAlive = o["tcpKeepAlive"].toBool(true);
     for (const auto &k : fields.keys()) {
         if (k == "password" || k == "plugin" || k == "baud" || k == "sub" || k == "subQos" ||
             (k == "port" && channel < 0) || !o.contains(k))
@@ -272,6 +321,227 @@ void LinkPanel::setSettings(const QJsonObject &o) {
             emit message(error, true);
     }
 }
+QJsonObject LinkPanel::networkState() const {
+    QJsonArray peers;
+    for (auto it = tcpPeers.cbegin(); it != tcpPeers.cend(); ++it) {
+        const auto *socket = it.value();
+        peers.append(QJsonObject{{"id", it.key()}, {"address", socket->peerAddress().toString()},
+                                 {"port", int(socket->peerPort())}});
+    }
+    const QJsonObject tcp{{"host", get("host")}, {"port", int(port("tcp"))}, {"listen", get("listen")},
+                          {"serverPort", int(port("server"))}, {"noDelay", noDelay}, {"keepAlive", keepAlive},
+                          {"peers", peers}, {"selected", selectedPeer}, {"local", tcpLocal},
+                          {"remote", tcpRemote}};
+    const QJsonObject udp{{"bind", get("bind")}, {"local", int(port("local"))},
+                          {"peer", get("peer")}, {"port", int(port("udp"))}};
+    return {{"tcp", tcp}, {"udp", udp}};
+}
+
+QString LinkPanel::configureNetwork(const QString &mode, const QJsonObject &config) {
+    if (active())
+        return "请先断开当前连接";
+    const auto set = [this](const QString &key, const QString &text) {
+        static_cast<QLineEdit *>(fields[key])->setText(text);
+    };
+    if (mode == "udp") {
+        const auto local = config["bind"].toString().trimmed();
+        const auto peer = config["peer"].toString().trimmed();
+        if (!validIpv4(local) || !validIpv4(peer) || !validPort(config["local"]) || !validPort(config["port"]))
+            return "请填写本地和目标 IPv4 地址，端口为 1 至 65535 的整数";
+        set("bind", local);
+        set("local", QString::number(config["local"].toInt()));
+        set("peer", peer);
+        set("udp", QString::number(config["port"].toInt()));
+    } else if (mode == "tcp" || mode == "server") {
+        const bool server = mode == "server";
+        const auto key = server ? "listen" : "host";
+        const auto host = config[key].toString().trimmed();
+        const auto number = config[server ? "serverPort" : "port"];
+        if (!validPort(number) || (server ? QHostAddress(host).isNull() : !validTcpHost(host)))
+            return "请检查 TCP 地址，端口为 1 至 65535 的整数";
+        for (const auto option : {"noDelay", "keepAlive"})
+            if (config.contains(option) && !config[option].isBool())
+                return "TCP 选项无效";
+        set(key, host);
+        set(mode, QString::number(number.toInt()));
+        noDelay = config["noDelay"].toBool(noDelay);
+        keepAlive = config["keepAlive"].toBool(keepAlive);
+    } else {
+        return "请选择 TCP 客户端、服务端或 UDP";
+    }
+    kind->setCurrentIndex(kind->findData(mode));
+    emit stateChanged();
+    return {};
+}
+
+bool LinkPanel::isNetworkSource(const QString &meta) const {
+    // UDP 同一端口可收到多个来源的报文。只有已选目标能触发自动应答。
+    if (type() == "udp" && !meta.isEmpty())
+        return ready() && meta == txMeta;
+    return type() != "server" || (ready() && meta == tcpRemote);
+}
+
+QString LinkPanel::targetPeer(const QJsonObject &request) {
+    if (!active())
+        return "请先连接数据源";
+    if (type() == "server") {
+        const auto id = request["id"].toString();
+        const auto *peer = tcpPeers.value(id);
+        if (!peer || peer->state() != QAbstractSocket::ConnectedState)
+            return "该客户端已断开，请重新选择";
+        if (selectedPeer != id)
+            updateServerTarget(id);
+    } else if (type() == "udp" && ready()) {
+        const auto peer = request["peer"].toString().trimmed();
+        if (!validIpv4(peer) || !validPort(request["port"]))
+            return "请填写目标 IPv4 地址与有效端口";
+        const auto number = request["port"].toInt();
+        if (peer != get("peer") || number != port("udp")) {
+            emit routingChanged();
+            static_cast<QLineEdit *>(fields["peer"])->setText(peer);
+            static_cast<QLineEdit *>(fields["udp"])->setText(QString::number(number));
+            txMeta = endpoint(QHostAddress(peer), quint16(number));
+            emit stateChanged();
+        }
+    } else {
+        return "当前连接不支持切换目标";
+    }
+    return {};
+}
+
+QString LinkPanel::disconnectPeer(const QString &id) {
+    if (!active() || type() != "server" || !tcpPeers.contains(id))
+        return "该客户端已断开";
+    removePeer(id);
+    return {};
+}
+
+void LinkPanel::updateServerTarget(const QString &id) {
+    // 更换目标时终止与原端点绑定的自动发送和流式解码，避免误发或跨客户端拼帧。
+    emit routingChanged();
+    selectedPeer = id;
+    const auto *peer = tcpPeers.value(id);
+    online = peer != nullptr;
+    txMeta = tcpRemote = peer ? endpoint(peer->peerAddress(), peer->peerPort()) : QString{};
+    label = online ? "TCP · " + tcpRemote : "监听 " + tcpLocal;
+    emit stateChanged();
+}
+
+void LinkPanel::removePeer(const QString &id) {
+    auto *peer = tcpPeers.take(id);
+    if (!peer)
+        return;
+    const auto name = endpoint(peer->peerAddress(), peer->peerPort());
+    QObject::disconnect(peer, nullptr, context, nullptr);
+    peer->abort();
+    peer->deleteLater();
+    if (selectedPeer == id)
+        updateServerTarget({});
+    else
+        emit stateChanged();
+    emit message("客户端已断开  " + name, false);
+}
+
+bool LinkPanel::openTcp(bool server) {
+    const auto configure = [this](QTcpSocket *socket) {
+        socket->setSocketOption(QAbstractSocket::LowDelayOption, int(noDelay));
+        socket->setSocketOption(QAbstractSocket::KeepAliveOption, int(keepAlive));
+    };
+    const auto sendBytes = [](QTcpSocket *socket, const QByteArray &data) {
+        return socket && socket->state() == QAbstractSocket::ConnectedState &&
+               socket->bytesToWrite() + data.size() <= 2 * 1024 * 1024 && socket->write(data) == data.size();
+    };
+    if (!server) {
+        const auto host = get("host").trimmed();
+        if (!port("tcp") || !validTcpHost(host)) {
+            failure("请检查 TCP 主机和端口");
+            return false;
+        }
+        auto *socket = new QTcpSocket(context);
+        connect(socket, &QTcpSocket::connected, context, [this, socket, configure] {
+            configure(socket);
+            tcpLocal = endpoint(socket->localAddress(), socket->localPort());
+            txMeta = tcpRemote = endpoint(socket->peerAddress(), socket->peerPort());
+            connected("TCP · " + tcpRemote);
+        });
+        connect(socket, &QTcpSocket::readyRead, context, [this, socket] {
+            const auto data = socket->readAll();
+            if (!data.isEmpty())
+                emit received(data, tcpRemote);
+        });
+        connect(socket, &QTcpSocket::errorOccurred, context, [this, socket] { failure(socket->errorString()); });
+        connect(socket, &QTcpSocket::disconnected, context, [this] { failure("TCP 连接已断开"); });
+        QTimer::singleShot(10000, context, [this, owner = context] {
+            if (context == owner && !ready())
+                failure("TCP 连接超时，请检查主机和端口");
+        });
+        write = [socket, sendBytes](const QByteArray &data) { return sendBytes(socket, data); };
+        cleanup = [socket] { socket->abort(); };
+        socket->connectToHost(host, port("tcp"));
+        return active();
+    }
+
+    auto *listener = new QTcpServer(context);
+    const QHostAddress address(get("listen").trimmed());
+    if (!port("server") || address.isNull()) {
+        failure("请检查 TCP 监听地址和端口");
+        return false;
+    }
+    if (!listener->listen(address, port("server"))) {
+        failure("监听失败 " + listener->errorString());
+        return false;
+    }
+    tcpLocal = endpoint(listener->serverAddress(), listener->serverPort());
+    label = "监听 " + tcpLocal;
+    write = [this, sendBytes](const QByteArray &data) { return sendBytes(tcpPeers.value(selectedPeer), data); };
+    cleanup = [this, listener] {
+        listener->close();
+        for (auto *peer : std::as_const(tcpPeers))
+            peer->abort();
+    };
+    connect(listener, &QTcpServer::newConnection, context,
+            [this, listener, configure, owner = context, firstId = peerSequence + 1] {
+        while (context == owner && listener->hasPendingConnections()) {
+            auto *peer = listener->nextPendingConnection();
+            if (!peer)
+                break;
+            if (tcpPeers.size() >= maxTcpPeers) {
+                peer->abort();
+                peer->deleteLater();
+                emit message(QString("已达到 %1 个客户端上限").arg(maxTcpPeers), true);
+                continue;
+            }
+            configure(peer);
+            const auto id = QString::number(++peerSequence);
+            const auto name = endpoint(peer->peerAddress(), peer->peerPort());
+            const auto read = [this, peer, name] {
+                const auto data = peer->readAll();
+                if (!data.isEmpty())
+                    emit received(data, name);
+            };
+            tcpPeers.insert(id, peer);
+            connect(peer, &QTcpSocket::readyRead, context, read);
+            connect(peer, &QTcpSocket::disconnected, context, [this, id] { removePeer(id); });
+            connect(peer, &QTcpSocket::errorOccurred, context, [this, id](QAbstractSocket::SocketError error) {
+                if (error != QAbstractSocket::RemoteHostClosedError)
+                    removePeer(id);
+            });
+            // 每次监听仅首次接入时自动选中，防止上一连接的发送请求落到重连的设备上。
+            if (peerSequence == firstId)
+                updateServerTarget(id);
+            else
+                emit stateChanged();
+            emit message("客户端已连接  " + name, false);
+            if (tcpPeers.contains(id) && peer->bytesAvailable())
+                read();
+            if (peer->state() == QAbstractSocket::UnconnectedState)
+                removePeer(id);
+        }
+    });
+    emit stateChanged();
+    return active();
+}
+
 // 连接设置页仍可修改首条订阅。其余主题与它一起保存，不持久化本次会话的确认状态。
 QJsonArray LinkPanel::mqttFilters() const {
     auto result = mqttExtra;
@@ -479,16 +749,9 @@ void LinkPanel::scan() {
             emit message(error, true);
     } else if (type() == "ble") {
 #ifdef Q_OS_WIN
-        ble->clear();
-        QString error;
-        for (const auto &d : WinBle::devices(&error)) {
-            ble->addItem(d.name, d.path);
-            ble->setItemData(ble->count() - 1, d.name, Qt::ToolTipRole);
-        }
+        const auto error = refreshBluetooth();
         if (!error.isEmpty())
             emit message(error, true);
-        else
-            emit message(QString("找到 %1 个 BLE 接口，请先在 Windows 设置中配对").arg(ble->count()), false);
 #else
         if (scanner && scanner->isActive())
             return;
@@ -503,6 +766,8 @@ void LinkPanel::scan() {
                         return;
                     bleList.append(info);
                     ble->addItem(info.name() + " " + info.address().toString());
+                    ble->setItemData(ble->count() - 1, QUuid::createUuid().toString(QUuid::WithoutBraces),
+                                     Qt::UserRole + 1);
                 });
             connect(scanner, &QBluetoothDeviceDiscoveryAgent::errorOccurred, this,
                     [this] { emit message(scanner->errorString(), true); });
@@ -543,6 +808,10 @@ void LinkPanel::stop() {
     if (cleanup)
         cleanup();
     cleanup = {};
+    tcpPeers.clear();
+    selectedPeer.clear();
+    tcpLocal.clear();
+    tcpRemote.clear();
     old->deleteLater();
     online = false;
     label.clear();
@@ -636,41 +905,7 @@ bool LinkPanel::open() {
         write = [s](const auto &b) { return s->bytesToWrite() < 524288 && s->write(b) == b.size(); };
         connected(get("port") + " · " + QString::number(rate));
     } else if (k == "tcp" || k == "server") {
-        auto attach = [this](QTcpSocket *s) {
-            s->setParent(context);
-            connect(s, &QTcpSocket::readyRead, context, [this, s] { emit received(s->readAll(), {}); });
-            connect(s, &QTcpSocket::errorOccurred, context, [this, s] { failure(s->errorString()); });
-            connect(s, &QTcpSocket::disconnected, context, [this] { failure("TCP 连接已断开"); });
-            write = [s](const auto &b) { return s->bytesToWrite() < 2097152 && s->write(b) == b.size(); };
-            cleanup = [s] { s->abort(); };
-        };
-        if (k == "tcp") {
-            if (!port(k))
-                return fail("端口无效");
-            auto s = new QTcpSocket(context);
-            attach(s);
-            connect(s, &QTcpSocket::connected, context,
-                    [this] { connected(get("host") + ":" + get("tcp")); });
-            s->connectToHost(get("host"), port(k));
-        } else {
-            auto srv = new QTcpServer(context);
-            if (!port(k) || QHostAddress(get("listen")).isNull() ||
-                !srv->listen(QHostAddress(get("listen")), port(k)))
-                return fail("监听失败 " + srv->errorString());
-            label = "监听 " + get("listen") + ":" + get(k);
-            emit stateChanged();
-            cleanup = [srv] { srv->close(); };
-            connect(srv, &QTcpServer::newConnection, context, [this, srv, attach] {
-                auto s = srv->nextPendingConnection();
-                if (!s)
-                    return;
-                srv->close();
-                attach(s);
-                connected("TCP · " + s->peerAddress().toString());
-                if (s->bytesAvailable())
-                    emit received(s->readAll(), {});
-            });
-        }
+        return openTcp(k == "server");
     } else if (k == "udp") {
         auto s = new QUdpSocket(context);
         if (!port("local") || !port(k) || QHostAddress(get("peer")).isNull())
@@ -681,12 +916,15 @@ bool LinkPanel::open() {
             return fail("请指定本地和目标 IPv4 地址");
         if (!s->bind(bind, port("local")))
             return fail(s->errorString());
-        connect(s, &QUdpSocket::readyRead, context, [this, s] {
-            while (s->hasPendingDatagrams()) {
+        connect(s, &QUdpSocket::readyRead, context, [this, s, owner = context] {
+            while (context == owner && s->hasPendingDatagrams()) {
                 auto d = s->receiveDatagram();
-                emit received(d.data(), d.senderAddress().toString() + ":" + QString::number(d.senderPort()));
+                if (!d.isValid())
+                    break;
+                emit received(d.data(), endpoint(d.senderAddress(), quint16(d.senderPort())));
             }
         });
+        txMeta = endpoint(QHostAddress(get("peer")), port("udp"));
         write = [this, s](const auto &b) {
             return s->writeDatagram(b, QHostAddress(get("peer")), port("udp")) == b.size();
         };
@@ -807,9 +1045,11 @@ bool LinkPanel::open() {
         };
         cleanup = [dev] { hid_close(dev); };
         connected("USB HID");
-    } else if (k == "ble")
+    } else if (k == "ble") {
+        if (bleBusy)
+            return fail("请等待蓝牙设备扫描完成");
         return openBle();
-    else
+    } else
         return fail("不支持的连接类型");
     return active();
 }
@@ -821,12 +1061,13 @@ bool LinkPanel::openBle() {
             ble->currentData().toString(), get("service"), get("notify"), get("writable"), context,
             [this, owner = context](QByteArray b) {
                 if (owner == context)
-                    emit received(b, "BLE");
+                    emit received(b, "BLE · " + get("notify"));
             },
             &error)) {
         failure(error);
         return false;
     }
+    txMeta = "BLE · " + get("writable");
     write = [device](const QByteArray &b) { return device->send(b); };
     connected("BLE · " + ble->currentText());
     return true;

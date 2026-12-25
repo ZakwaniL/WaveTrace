@@ -5,13 +5,70 @@
 
 using namespace WorkbenchUi;
 
+namespace {
+const QStringList terminalLayouts{"split", "scope", "axis", "log", "charts", "plot", "triad"};
+const QStringList spectrumLayouts{"fft", "fftLog", "scopeFft", "axisFft", "scopeFftLog", "axisFftLog",
+                                  "allCharts", "all"};
+
+int splitPercent(int value, int fallback) {
+    return value >= 10 && value <= 90 ? value : fallback;
+}
+
+QStringList validatedPins(const QJsonArray &items) {
+    static const QStringList allowed{"mqtt", "tcp", "udp", "ble", "2-1", "2-2", "4-0", "5-0",
+                                     "5-1", "5-2", "5-3", "5-4", "5-5", "6-0", "7-can", "7-hid"};
+    QStringList pins;
+    for (const auto item : items) {
+        const auto id = item.toString();
+        if (allowed.contains(id) && !pins.contains(id))
+            pins.append(id);
+    }
+    return pins;
+}
+
+void savePreference(bool temporary, const QString &name, const QVariant &value) {
+    if (temporary)
+        return;
+    QSettings settings;
+    if (settings.value(name) != value)
+        settings.setValue(name, value);
+}
+} // namespace
+
+void SessionBridge::restoreLayout() {
+    if (owner->temporary)
+        return;
+    QSettings settings;
+    // 新会话始终从纯终端开始，只恢复分隔比例和时间戳偏好。
+    timestamps = settings.value("timestamps", true).toBool();
+    splitX = splitPercent(settings.value("splitX").toString().toInt(), splitX);
+    splitY = splitPercent(settings.value("splitY").toString().toInt(), splitY);
+}
+
+bool SessionBridge::showsSpectrum() const {
+    return page < 0 && spectrumVisible && spectrumLayouts.contains(terminalLayout);
+}
+
+QStringList &SessionBridge::pinnedTools() {
+    if (owner->temporary)
+        return temporaryPins;
+    // 多窗口在工作台线程共享固定工具，当前布局仍由各窗口独立控制。
+    static QStringList pins =
+        validatedPins(QJsonArray::fromStringList(QSettings().value("pinnedTools").toStringList()));
+    return pins;
+}
+
 void SessionBridge::showPage(int group, int tab) {
+    if (page == Terminal && group != Terminal)
+        owner->senderOpen = false;
     page = group;
+    if (group >= 0)
+        lastSpectrum = {};
     section = tab;
     ++epoch;
     if (group < 0)
         emit message({{"type", "home"},
-                      {"view", owner->link->active() && owner->link->type() == "mqtt" ? "mqtt" : "desk"}});
+                      {"view", owner->link->active() && owner->link->type() == "mqtt" ? "mqtt" : "terminal"}});
     publishPage();
 }
 
@@ -27,6 +84,8 @@ void SessionBridge::publishPage() {
     }
     QJsonObject result{
         {"type", "panel"}, {"page", page}, {"tab", section}, {"epoch", epoch}, {"modal", modal}};
+    if (page == Devices)
+        result["deviceSource"] = owner->link->type();
     forms.begin();
     if (dialog) {
         result["body"] = forms.describe(dialog);
@@ -45,6 +104,8 @@ void SessionBridge::publishPage() {
             root = owner->protocol;
             break;
         case Analysis:
+            if (section == 2)
+                owner->analysis->refreshSpectrum();
             root = owner->analysis;
             break;
         case Playback:
@@ -57,7 +118,7 @@ void SessionBridge::publishPage() {
             root = owner->automation;
             break;
         case Devices:
-            root = owner->link;
+            root = owner->link->deviceForm();
             break;
         }
         if (root) {
@@ -104,12 +165,44 @@ void SessionBridge::options(const QJsonObject &obj) {
     }
     if (obj.contains("split"))
         owner->split = obj["split"].toBool();
+    const auto layout = obj["layout"].toString();
+    if (terminalLayouts.contains(layout) || spectrumLayouts.contains(layout))
+        terminalLayout = layout;
+    if (obj["timestamps"].isBool() && timestamps != obj["timestamps"].toBool()) {
+        timestamps = obj["timestamps"].toBool();
+        savePreference(owner->temporary, "timestamps", timestamps);
+    }
+    if (obj["spectrumVisible"].isBool())
+        spectrumVisible = obj["spectrumVisible"].toBool();
+    const auto paused = obj["spectrumPaused"];
+    if (paused.isBool() && !paused.toBool())
+        owner->analysis->setSpectrumPaused(false);
+    if (obj["spectrumChannel"].isString())
+        owner->analysis->setSpectrumChannel(obj["spectrumChannel"].toString());
+    if (paused.isBool() && paused.toBool())
+        owner->analysis->setSpectrumPaused(true);
+    const auto updateSplit = [&](const QString &name, int &current) {
+        const int next = splitPercent(obj[name].toInt(), current);
+        if (next != current) {
+            current = next;
+            savePreference(owner->temporary, name, current);
+        }
+    };
+    updateSplit("splitX", splitX);
+    updateSplit("splitY", splitY);
+    if (obj["pins"].isArray()) {
+        const auto pins = validatedPins(obj["pins"].toArray());
+        auto &current = pinnedTools();
+        if (current != pins) {
+            current = pins;
+            savePreference(owner->temporary, "pinnedTools", pins);
+        }
+    }
     const auto design = obj["design"].toString();
-    if (designs.contains(design)) {
+    if (designs.contains(design) && owner->design != design) {
         owner->design = design;
         // 新建会话使用最近一次主动选择的外观，其他窗口关闭时不覆盖。
-        if (!owner->temporary)
-            QSettings().setValue("dashboardDesign", design);
+        savePreference(owner->temporary, "dashboardDesign", design);
     }
     if (obj.contains("sidebar"))
         owner->sidebar = obj["sidebar"].toBool();

@@ -37,6 +37,16 @@ void Workbench::ingest(Event e) {
         return;
     }
     rx += e.data.size();
+    // 端点切换时丢弃尚未解出的半帧，防止回放时将不同连接的数据拼成一条报文。
+    if (replay && replaySource != e.note) {
+        protocol->resetStream();
+        replaySource = e.note;
+    }
+    // TCP 服务端和 UDP 记录所有来源，只有选中的对端参与解帧、自动应答与波形分析。
+    if (!replay && !link->isNetworkSource(e.note)) {
+        log(e);
+        return;
+    }
     if (!replay)
         automation->feed(e.data);
     const auto decoded = protocol->feed(e.data);
@@ -116,6 +126,7 @@ void Workbench::clearSession() {
     if (webSession)
         webSession->clear();
     rx = tx = prevRx = nextId = selectedId = 0;
+    replaySource.clear();
     rate = 0;
     rateClock.restart();
     visible.clear();

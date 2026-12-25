@@ -30,6 +30,7 @@ target_sources(WaveTrace PRIVATE
     update/updater_test.cpp
 
     transport/baud.h
+    transport/bluetooth.cpp
     transport/link.h
     transport/link.cpp
     session/session.h
@@ -60,8 +61,6 @@ target_sources(WaveTrace PRIVATE
     analysis/spectrum.cpp
     analysis/attitude.h
     analysis/attitude.cpp
-    analysis/dashboard.h
-    analysis/dashboard.cpp
 
     tools/tools.h
     tools/tools.cpp

@@ -52,7 +52,9 @@ SpectrumView::SpectrumView() {
 }
 
 void SpectrumView::compute(const History &h, int channel, int n, double hz, bool hann, bool removeDc) {
-    amplitudes.clear();
+    bins = {};
+    title.clear();
+    rate = 0;
     hint = "请选择有数据的通道";
     if (channel < 0 || channel >= h.names.size())
         return;
@@ -87,21 +89,33 @@ void SpectrumView::compute(const History &h, int channel, int n, double hz, bool
         }
         rate = 1000. / dt;
     }
-    amplitudes = spectrum(in, hann, removeDc);
+    // 工具页、终端和 CSV 共用同一批频点，避免每轮界面刷新重新转换整个数组。
+    for (const auto value : spectrum(in, hann, removeDc)) {
+        if (!std::isfinite(value)) {
+            bins = {};
+            hint = "采样幅值超出计算范围";
+            return;
+        }
+        bins.append(value);
+    }
     title = h.names[channel] + QString("    ·    %1 %2 Hz    ·    分辨率 %3 Hz")
                                    .arg(hz > 0 ? "采样率" : "估计采样率", number(rate), number(rate / n));
     hint = "频率 / Hz    ·    线性幅值";
 }
 
+QJsonObject SpectrumView::snapshot() const {
+    return {{"bins", bins}, {"rate", rate}, {"title", title.left(256)}, {"hint", hint}};
+}
+
 double SpectrumView::freq(int k) const {
-    return k * rate / (2 * (amplitudes.size() - 1));
+    return k * rate / (2 * (bins.size() - 1));
 }
 
 QByteArray SpectrumView::csv() const {
     QByteArray out("frequency_hz,amplitude\r\n");
-    for (int i = 0; i < int(amplitudes.size()); ++i)
-        out +=
-            QByteArray::number(freq(i), 'g', 14) + ',' + QByteArray::number(amplitudes[i], 'g', 14) + "\r\n";
+    for (int i = 0; i < bins.size(); ++i)
+        out += QByteArray::number(freq(i), 'g', 14) + ',' +
+               QByteArray::number(bins.at(i).toDouble(), 'g', 14) + "\r\n";
     return out;
 }
 

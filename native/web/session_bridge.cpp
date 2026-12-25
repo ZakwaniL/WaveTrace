@@ -35,28 +35,53 @@ QString portName(const QString &name) {
 bool decodeHex(const QString &hex, QByteArray &bytes) {
     return hex.size() <= maxBytes * 5 && parseBytes(hex, "HEX", "UTF-8", bytes) && bytes.size() <= maxBytes;
 }
+
+bool isChannel(const QString &source) {
+    return source == "tcp" || source == "server" || source == "udp" || source == "ble";
+}
 } // namespace
 
 SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner) {
-    // MQTT 消息须保留原始主题和边界，不能从切帧后的终端说明中反推主题。
-    const auto capture = [this](const QString &dir, const QByteArray &bytes, const QString &topic) {
-        if (!active || !ready || this->owner->replay || this->owner->link->type() != "mqtt")
+    restoreLayout();
+    // 按原始收发批次保留来源、对端或主题。终端切帧后无法还原这些信息。
+    const auto capture = [this](const QString &dir, const QByteArray &bytes, const QString &peer,
+                                const QString &explicitSource = QString()) {
+        if (!active || !ready || this->owner->replay)
             return;
+        const auto source = explicitSource.isEmpty() ? this->owner->link->type() : explicitSource;
+        if (source != "mqtt" && !isChannel(source))
+            return;
+        auto &queue = source == "mqtt" ? mqttMessages : channelMessages;
         const auto payload = bytes.left(maxBytes);
-        while (!mqttMessages.empty() &&
-               (mqttMessages.size() >= maxEvents || mqttBytes + payload.size() > 256 * 1024)) {
-            mqttBytes -= mqttMessages.front().data.size();
-            mqttMessages.pop_front();
-            ++mqttDropped;
+        while (!queue.packets.empty() &&
+               (queue.packets.size() >= maxEvents || queue.bytes + payload.size() > 256 * 1024)) {
+            queue.bytes -= queue.packets.front().data.size();
+            queue.packets.pop_front();
+            ++queue.dropped;
         }
-        mqttBytes += payload.size();
-        mqttMessages.push_back({QDateTime::currentMSecsSinceEpoch(), 0, dir, topic.left(1024),
-                                payload, bytes.size()});
+        queue.bytes += payload.size();
+        queue.packets.push_back({QDateTime::currentMSecsSinceEpoch(), source, dir, peer.left(1024),
+                                 payload, bytes.size()});
     };
     connect(owner->link, &LinkPanel::received, this,
             [capture](const QByteArray &b, const QString &t) { capture("RX", b, t); });
     connect(owner->link, &LinkPanel::transmitted, this,
             [capture](const QByteArray &b, const QString &t) { capture("TX", b, t); });
+    // 单次读取只显示在蓝牙页，不把独立 GATT 值注入工作台的连续字节流。
+    connect(owner->link, &LinkPanel::bluetoothValue, this,
+            [owner, capture](const QString &id, const QString &service, const QString &characteristic,
+                             const QByteArray &bytes) {
+                const auto state = owner->link->bluetoothState();
+                if (state["serviceDevice"] != id)
+                    return;
+                for (const auto &device : state["devices"].toArray()) {
+                    if (device.toObject()["id"] == id) {
+                        const auto name = device.toObject()["name"].toString().left(96);
+                        capture("RX", bytes, "读取 · " + name + " · " + characteristic + " / " + service, "ble");
+                        break;
+                    }
+                }
+            });
     timer.setInterval(100);
     connect(&timer, &QTimer::timeout, this, [this] {
         requests = 0;
@@ -78,6 +103,7 @@ void SessionBridge::setActive(bool shown) {
 
 void SessionBridge::initialize() {
     lastState = {};
+    lastSpectrum = {};
     lastPage = {};
     timer.start();
     publish();
@@ -103,7 +129,7 @@ void SessionBridge::publishState() {
     const auto settings = link->settings();
     const auto source = link->type();
     const auto serial = portName(settings["port"].toString());
-    QString caption = source.toUpper();
+    QString caption = source == "server" ? QStringLiteral("TCP 服务端") : source.toUpper();
     if (source == "serial")
         caption = serial.isEmpty() ? "串口 UART" : serial;
     if (owner->replay)
@@ -116,7 +142,15 @@ void SessionBridge::publishState() {
         {"recording", owner->recorder.active()},
         {"source", source},
         {"mqtt", link->mqttState()},
+        {"network", link->networkState()},
+        {"bluetooth", link->bluetoothState()},
+        {"orientation", owner->analysis->orientationSettings()},
         {"design", owner->design},
+        {"layout", terminalLayout},
+        {"timestamps", timestamps},
+        {"splitX", splitX},
+        {"splitY", splitY},
+        {"pins", QJsonArray::fromStringList(pinnedTools())},
         {"split", owner->split},
         {"sidebar", owner->sidebar},
         {"raw", owner->showRaw->isChecked()},
@@ -137,9 +171,22 @@ void SessionBridge::publishState() {
         {"stop", settings["stop"].toString().toDouble()},
         {"flow", settings["flow"].toString()},
     };
-    if (state != lastState) {
+    // 频谱可能有 4097 个频点。普通计数、搜索或状态变化不应让同一数组反复过桥。
+    bool sendSpectrum = false;
+    if (showsSpectrum()) {
+        const auto spectrum = owner->analysis->spectrumState();
+        if (spectrum != lastSpectrum || lastState.value("mode") != state.value("mode")) {
+            lastSpectrum = spectrum;
+            sendSpectrum = true;
+        }
+    } else {
+        lastSpectrum = {};
+    }
+    if (state != lastState || sendSpectrum) {
         const bool initial = lastState.isEmpty();
         lastState = state;
+        if (sendSpectrum)
+            state["spectrum"] = lastSpectrum;
         // 预设只在每次握手时发送，不参与运行时状态去重。
         if (initial) {
             QJsonArray rates;
@@ -154,8 +201,9 @@ void SessionBridge::publishState() {
 }
 
 void SessionBridge::clear() {
-    mqttMessages.clear();
-    mqttBytes = mqttDropped = 0;
+    lastSpectrum = {};
+    mqttMessages = {};
+    channelMessages = {};
     samples.clear();
     events.clear();
     droppedSamples = droppedEvents = 0;
@@ -180,6 +228,28 @@ void SessionBridge::sample(qint64 time, quint64 id, const QMap<QString, double> 
     samples.push_back({time, id, values});
 }
 
+void SessionBridge::publishPackets(PacketQueue &queue, bool mqtt) {
+    if (queue.packets.empty())
+        return;
+    QJsonArray list;
+    for (const auto &packet : queue.packets) {
+        QJsonObject item{{"time", packet.time},
+                         {"dir", packet.direction},
+                         {"payload", QString::fromLatin1(packet.data.toBase64())},
+                         {"size", packet.size}};
+        if (mqtt) {
+            item["topic"] = packet.peer;
+        } else {
+            item["source"] = packet.source;
+            item["peer"] = packet.peer;
+        }
+        list.append(item);
+    }
+    const auto skipped = queue.dropped;
+    queue = {};
+    emit message({{"type", mqtt ? "mqttData" : "channelData"}, {"items", list}, {"skipped", skipped}});
+}
+
 void SessionBridge::publish() {
     if (!active || !ready)
         return;
@@ -189,17 +259,8 @@ void SessionBridge::publish() {
     }
     publishState();
     publishPage();
-    if (!mqttMessages.empty()) {
-        QJsonArray list;
-        for (const auto &e : mqttMessages)
-            list.append(QJsonObject{{"time", e.time}, {"dir", e.direction}, {"topic", e.note},
-                                    {"payload", QString::fromLatin1(e.data.toBase64())}, {"size", e.size}});
-        mqttMessages.clear();
-        mqttBytes = 0;
-        const auto skipped = mqttDropped;
-        mqttDropped = 0;
-        emit message({{"type", "mqttData"}, {"items", list}, {"skipped", skipped}});
-    }
+    publishPackets(mqttMessages, true);
+    publishPackets(channelMessages, false);
     if (samples.empty() && events.empty())
         return;
     QJsonArray logs, points;
@@ -307,6 +368,105 @@ void SessionBridge::checksum(const QString &hex) {
     notice("未找到 CRC-32/ISO-HDLC");
 }
 
+void SessionBridge::channelAction(const QJsonObject &request) {
+    auto *link = owner->link;
+    const auto source = request["source"].toString();
+    const auto action = request["action"].toString();
+    const auto id = request["id"].toString();
+    if (!isChannel(source))
+        return notice("不支持此连接类型");
+    if (link->active() && link->type() != source)
+        return notice("请先断开当前数据源，或新建独立会话");
+
+    QString error;
+    if (action == "connect") {
+        if (link->active())
+            return notice("请先断开当前连接");
+        if (!request["config"].isObject())
+            return notice("请填写连接参数");
+        const auto config = request["config"].toObject();
+        error = source == "ble" ? link->configureBluetooth(config) : link->configureNetwork(source, config);
+        if (error.isEmpty())
+            owner->toggleConnection();
+    } else if (source == "ble" && (action == "refresh" || action == "discover" || action == "read")) {
+        if (link->active())
+            return notice("请先断开连接，再刷新蓝牙设备或服务");
+        if (action != "refresh" && id.isEmpty())
+            return notice("请先选择已配对的蓝牙设备");
+        if (action == "read")
+            error = link->readBluetooth(id, request["service"].toString(), request["characteristic"].toString());
+        else
+            error = action == "refresh" ? link->refreshBluetooth() : link->discoverBluetooth(id);
+    } else if (!link->active()) {
+        return notice("此数据源尚未连接");
+    } else if (action == "disconnect") {
+        owner->toggleConnection();
+    } else if (action == "send") {
+        return channelSend(request);
+    } else if (action == "target" && (source == "server" || source == "udp")) {
+        error = link->targetPeer(request);
+    } else if (action == "kick" && source == "server" && !id.isEmpty()) {
+        error = link->disconnectPeer(id);
+    } else {
+        return notice("此数据源不支持该操作");
+    }
+    if (!error.isEmpty())
+        notice(error);
+    publishState();
+}
+
+void SessionBridge::channelSend(const QJsonObject &request) {
+    const auto *link = owner->link;
+    if (!link->ready())
+        return notice("连接尚未就绪，请先选择可用的对端");
+    // 发送排队期间对端可能已变化。不要把前一客户端的命令发给新连接。
+    if (link->type() == "server") {
+        const auto selected = link->networkState()["tcp"].toObject()["selected"].toString();
+        if (selected.isEmpty() || request["id"] != selected)
+            return notice("TCP 客户端已变化，请重新选择发送目标");
+    } else if (link->type() == "udp") {
+        const auto udp = link->networkState()["udp"].toObject();
+        if (request["peer"] != udp["peer"] || request["port"] != udp["port"])
+            return notice("UDP 目标已变化，请核对地址和端口");
+    }
+
+    const auto format = request["format"].toString();
+    const auto text = request["payload"].toString();
+    const auto encoding = request.contains("encoding") ? request["encoding"].toString() : QString("UTF-8");
+    const int ending = request.contains("ending") ? request["ending"].toInt(-1) : 0;
+    if (ending < 0 || ending >= WorkbenchUi::tails.size())
+        return notice("请选择有效的行尾");
+    if (text.isEmpty() || text.size() > maxBytes * 5)
+        return notice("请填写发送内容，单次不超过 32 KB");
+    QByteArray bytes;
+    if (format == "hex") {
+        if (!decodeHex(text, bytes))
+            return notice("请输入完整的 HEX 字节，单次不超过 32 KB");
+    } else if (format == "dec") {
+        if (!parseBytes(text, "DEC", "", bytes))
+            return notice("请输入 0 至 255 的十进制字节");
+    } else if (format == "text" || format == "json") {
+        if (text.size() > maxBytes)
+            return notice("单次发送不能超过 32 KB");
+        if (encoding != "UTF-8" && encoding != "GBK" && encoding != "GB18030" && encoding != "ASCII")
+            return notice("不支持此字符编码");
+        // 用单元素数组校验顶层标量，也允许正常的 JSON 对象和数组。
+        if (format == "json" && QJsonDocument::fromJson("[" + text.toUtf8() + "]").array().size() != 1)
+            return notice("请输入有效的 JSON");
+        bool ok;
+        bytes = encodeText(text, encoding, &ok);
+        if (!ok)
+            return notice("无法用当前编码表示发送内容");
+    } else {
+        return notice("不支持此发送格式");
+    }
+    bytes += WorkbenchUi::tails.at(ending);
+    const int limit = link->type() == "ble" ? link->bluetoothState()["maxWrite"].toInt(512) : maxBytes;
+    if (bytes.isEmpty() || bytes.size() > limit)
+        return notice(QString("包含行尾的发送内容须为 1 至 %1 字节").arg(limit));
+    owner->dispatch(bytes);
+}
+
 void SessionBridge::mqttAction(const QJsonObject &request) {
     auto *link = owner->link;
     const auto op = request["action"].toString();
@@ -394,11 +554,20 @@ void SessionBridge::handle(const QJsonObject &request) {
             page = -1;
             section = 0;
             ++epoch;
-            return publishPage();
+            publishPage();
+            return publishState();
         }
         if (group < 0 || group >= WorkbenchUi::sections.size() || tab < 0 ||
             tab >= qMax(1, int(WorkbenchUi::sections.at(group).size())))
             return notice("此工具不可用");
+        if (group == WorkbenchUi::Devices) {
+            if (owner->replay)
+                return notice("当前为只读回放，请先退出回放");
+            const auto error = owner->link->selectDeviceSource(request["source"].toString());
+            if (!error.isEmpty())
+                return notice(error);
+            publishState();
+        }
         if (group == WorkbenchUi::Terminal)
             owner->senderOpen = true;
         owner->navigate(group, tab);
@@ -425,6 +594,8 @@ void SessionBridge::handle(const QJsonObject &request) {
     }
     if (owner->replay)
         return notice("当前为只读回放，请先退出回放");
+    if (type == "channel")
+        return channelAction(request);
     if (type == "mqtt")
         return mqttAction(request);
     if (type == "baud") {
@@ -433,13 +604,9 @@ void SessionBridge::handle(const QJsonObject &request) {
         if (!owner->link->setBaudRate(request["baud"].toInt()))
             return notice(SerialBaud::requirement());
     } else if (type == "openDevice" && page == WorkbenchUi::Devices) {
-        if (!owner->link->active() && owner->link->type() == "serial") {
-            const auto settings = owner->link->settings();
-            if (!SerialBaud::parse(settings["baud"]))
-                return notice(SerialBaud::requirement());
-            if (!availablePorts().contains(settings["port"].toString()))
-                return notice("该串口不可用，请刷新端口列表");
-        }
+        if (request["epoch"].toInt(-1) != epoch || !owner->link->deviceForm() ||
+            request["source"] != owner->link->type())
+            return notice("当前设备已变化，请确认后重新操作");
         owner->toggleConnection();
         if (owner->link->active())
             showPage(-1);

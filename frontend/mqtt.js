@@ -32,7 +32,6 @@
             this.filter = '';
             this.follow = true;
             $('mqConnect').onclick = () => this.connected ? post('disconnect') : this.setup();
-            $('mqEdit').onclick = () => this.setup();
             for (const id of ['mqSetup','mqSubscription']) {
                 $(id).querySelector('button[type=button]').onclick = () => $(id).close();
             }
@@ -128,7 +127,6 @@
             $('mqConnect').textContent = connected ? '断开连接' : '配置并连接';
             $('mqConnect').classList.toggle('live', connected);
             $('mqAdd').disabled = blocked || (connected && !this.ready);
-            $('mqEdit').disabled = blocked || connected;
             $('mqConnect').disabled = blocked;
             $('mqStatus').textContent = status;
             $('mqStatus').previousElementSibling.classList.toggle('live', this.ready);

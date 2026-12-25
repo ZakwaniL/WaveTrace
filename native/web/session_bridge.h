@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QObject>
+#include <QStringList>
 #include <QTimer>
 #include <deque>
 
@@ -50,6 +51,9 @@ private:
 
     void publishPage();
     void formAction(const QJsonObject &action);
+    void restoreLayout();
+    bool showsSpectrum() const;
+    QStringList &pinnedTools();
     void options(const QJsonObject &request);
     void frame(const QJsonObject &request);
     void annotate(quint64 id = 0, int traceIndex = 0);
@@ -61,10 +65,14 @@ private:
     bool modal = false;
 
     Workbench *const owner;
+    QString terminalLayout = "log";
+    bool timestamps = true, spectrumVisible = true;
+    int splitX = 58, splitY = 60;
+    QStringList temporaryPins;
     QTimer timer;
     bool active = false, ready = false, handling = false, needsReset = true;
     int requests = 0;
-    QJsonObject lastState;
+    QJsonObject lastState, lastSpectrum;
     // 先按原始类型缓存，等到页面需要刷新时才格式化文本、HEX 和 JSON。
     struct Sample {
         qint64 time;
@@ -80,9 +88,21 @@ private:
     };
     std::deque<Sample> samples;
     std::deque<Preview> events;
-    std::deque<Preview> mqttMessages;
-    qsizetype mqttBytes = 0;
-    qint64 mqttDropped = 0;
+    struct Packet {
+        qint64 time;
+        QString source, direction, peer;
+        QByteArray data;
+        qsizetype size;
+    };
+    struct PacketQueue {
+        std::deque<Packet> packets;
+        qsizetype bytes = 0;
+        qint64 dropped = 0;
+    };
+    PacketQueue mqttMessages, channelMessages;
+    void publishPackets(PacketQueue &queue, bool mqtt);
     void mqttAction(const QJsonObject &request);
+    void channelAction(const QJsonObject &request);
+    void channelSend(const QJsonObject &request);
     qint64 droppedSamples = 0, droppedEvents = 0;
 };

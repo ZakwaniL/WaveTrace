@@ -1,0 +1,125 @@
+#panels:is([data-screen="tcp"],[data-screen="udp"],[data-screen="ble"]) > .panel { display: none; }
+.channel {
+    display:none; min-width:0; min-height:0; gap:var(--gap);
+    grid-template-columns:clamp(286px,23.5vw,372px) minmax(0,1fr);
+}
+#panels[data-screen="tcp"] #tcp, #panels[data-screen="udp"] #udp, #panels[data-screen="ble"] #ble { display:grid; }
+.channel .mq-sidebar { overflow-y:auto; padding: clamp(16px,1.55vw,26px); }
+.channel .mq-sidebar > * { flex-shrink:0; }
+.ch-title, .ch-status, .ch-options, .ch-options label, .ch-row, .ch-timing label, .ch-peer {
+    display:flex; align-items:center; gap:9px;
+}
+.ch-title { justify-content:space-between; margin-bottom:21px; }
+.ch-title h2 { font-size:16px; }
+.ch-status { color:var(--hint); font-size:12px; padding-inline:5px; }
+.ch-status:has(.live) { color:var(--mint); }
+.ch-field, .ch-fields label, #bleUUIDs label { display:grid; gap:7px; color:var(--hint); font-size:13px; min-width:0; }
+.ch-fields { display:grid; grid-template-columns:minmax(0,1fr) 82px; gap:10px; }
+.ch-fields + .ch-fields:not([hidden]) { margin-top:16px; }
+#tcpServer:not([hidden]) { margin-top:0; }
+.channel .mq-sidebar :is(input:not([type="checkbox"]),select) {
+    min-width:0; width:100%; height:36px; font:14px var(--mono); color:var(--text);
+}
+.channel .mq-sidebar select { font:13px "Segoe UI","Microsoft YaHei UI",sans-serif; }
+.channel .mq-sidebar input:disabled { opacity:.72; }
+#tcpMode { height:38px; margin-bottom:19px; position:relative; isolation:isolate; padding:3px; }
+#tcpMode button { flex:1; height:30px; font-size:13px; }
+#tcpMode button.on:disabled { opacity:1; color:var(--mint); }
+body:has(#panels:is([data-screen="tcp"],[data-screen="udp"],[data-screen="ble"])) > #toast {
+    pointer-events:none; top:76px; bottom:auto;
+}
+#tcpMode[data-slide]::after { background:var(--panel); border-radius:6px; box-shadow:0 1px 4px #192e501a; }
+.ch-options { justify-content:space-between; margin-top:17px; font-size:13px; color:var(--hint); }
+.ch-options label, .ch-options input { cursor:pointer; }
+.ch-options input { margin:0; height:15px; width:15px; accent-color:var(--mint); }
+.channel button.ch-connect { height:39px; margin:20px 0 0; font-size:14px; border-radius:9px; width:100%; }
+.channel button.ch-connect.live, .channel .ch-start.live { color:var(--red); background:var(--soft); }
+.channel h3 {
+    font-size:14px; font-weight:600; color:var(--text); margin:22px 0 12px;
+    padding-top:18px; border-top:1px solid var(--edge); display:flex; gap:6px; align-items:center;
+}
+.ch-note, .ch-peer-empty { font-size:13px; line-height:1.7; color:var(--hint); }
+.ch-note { margin-top:14px; }
+.ch-info dl { display:grid; grid-template-columns:auto 1fr; gap:12px; margin:0; align-items:baseline; }
+.ch-info dt { font-size:13px; color:var(--hint); }
+.ch-info dd { font:14px var(--mono); text-align:right; margin:0; overflow-wrap:anywhere; user-select:text; }
+.ch-peer { border-radius:8px; padding-inline:2px; margin-bottom:3px; gap:2px; }
+.ch-peer.chosen { background:var(--chip); }
+.ch-peer button:first-child {
+    flex:1; min-width:0; justify-content:flex-start; display:block; text-align:left;
+    font:13px var(--mono); overflow:hidden; text-overflow:ellipsis;
+}
+.ch-peer .chosen, .ch-peer.chosen button:first-child { color:var(--mint); }
+.ch-peer button.icon { width:27px; }
+.ch-peer button.icon i { width:14px; }
+.ch-small { font:12px var(--mono); min-width:35px; color:var(--hint); }
+#udpApply { margin-top:10px; font-size:13px; color:var(--mint); }
+.ch-ble-actions { margin-top:13px; }
+.ch-ble-actions button { font-size:13px; }
+#bleReadable { text-overflow:ellipsis; }
+#bleReadPanel h3 { margin-top:15px; padding-top:13px; }
+#bleUUIDs label { margin-top:14px; }
+#bleUUIDs input { font-size:12px; padding-inline:7px; }
+#bleUUIDs select { margin-top:6px; }
+.ch-stats { margin-top:auto; padding-top:25px; }
+.ch-stats > div { display:grid; grid-template-columns:1fr 1fr; border-radius:10px; padding:14px 0; background:var(--soft); }
+.ch-stats span { display:grid; gap:6px; font-size:12px; color:var(--hint); padding-inline:14px; }
+.ch-stats span + span { border-left:1px solid var(--hairline); }
+.ch-stats b { font:600 15px var(--mono); color:var(--text); }
+.ch-stats small { font:12px var(--mono); }
+.channel .mq-main { container-type:inline-size; }
+.ch-bar input { width:clamp(115px,15vw,265px); height:31px; font-size:13px; }
+.ch-feed { flex:1; overflow:auto; min-height:0; outline-offset:-2px; padding:0 20px; user-select:text; }
+.ch-feed .mq-empty { min-height:148px; font-size:13px; text-align:center; padding-inline:10px; }
+.ch-feed .mq-empty i { height:32px; width:32px; }
+.ch-feed .mq-empty strong { font-size:16px; }
+.ch-entries { overflow-anchor:none; }
+.ch-event { padding:11px 0; border-bottom:1px solid var(--edge); }
+.ch-event:last-child { border:0; }
+.ch-event .ch-row { font:12px var(--mono); color:var(--hint); }
+.ch-event .ch-peer-label { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); }
+.ch-event pre { margin:4px 0 0; font:14px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:170px; overflow:auto; }
+.ch-event button { height:25px; font:12px "Segoe UI","Microsoft YaHei UI",sans-serif; padding:0 5px; }
+.ch-event button.icon { height:24px; width:24px; padding:0; }
+.ch-event button i { width:15px; }
+.ch-notice { padding:6px 15px; background:var(--soft); font-size:12px; color:var(--amber); }
+.ch-compose { padding:12px 19px 16px; border-top:1px solid var(--edge); }
+.ch-compose textarea { width:100%; display:block; resize:none; margin-block:8px 12px; height:clamp(72px,11vh,174px); font-size:14px; }
+.ch-draft strong { font-size:14px; white-space:nowrap; }
+.ch-to { font:13px var(--mono); color:var(--hint); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ch-draft button, .ch-draft select { font-size:13px; height:30px; }
+.ch-draft button { padding-inline:6px; }
+.ch-history { width:106px; text-overflow:ellipsis; flex:none; }
+.ch-send { min-width:93px; }
+.ch-bytes, .ch-timing { color:var(--hint); font-size:12px; }
+.ch-bytes.invalid { color:var(--red); }
+.ch-timing { margin-block:9px; padding:8px; border-radius:8px; background:var(--soft); }
+.ch-timing input { font:13px var(--mono); width:67px; padding:0 8px; height:28px; }
+.ch-timing button { height:28px; font-size:13px; }
+.ch-running { color:var(--mint); }
+.ch-compose :disabled { cursor:default; }
+@container (max-width:735px) {
+    .ch-bar { padding-inline:11px; gap:4px; }
+    .ch-bar h2, .ch-bar select, .ch-bar input { font-size:12px; }
+    .ch-bar input { flex:1; width:96px; }
+    .ch-bar .spacer { display:none; }
+    .ch-bar .icon { width:26px; }
+    .ch-bar select, .ch-controls select { padding-inline:3px; }
+    .ch-feed { padding-inline:13px; }
+    .ch-compose { padding-inline:12px; }
+    .ch-controls { gap:5px; }
+    .ch-send { min-width:72px; }
+    .ch-row { gap:6px; }
+}
+@media (max-height:780px) {
+    .channel .mq-sidebar { padding:14px; }
+    .ch-title, #tcpMode { margin-bottom:13px; }
+    .ch-options, .channel button.ch-connect, .channel h3 { margin-top:13px; }
+    .channel h3 { padding-top:13px; }
+    .ch-stats { padding-top:12px; }
+    .ch-stats > div { padding-block:9px; }
+    .ch-compose { padding-block:8px 11px; }
+    .ch-compose textarea { margin-block:5px 9px; }
+    #bleUUIDs label { margin-top:9px; gap:4px; }
+    #bleUUIDs input { height:31px; }
+}

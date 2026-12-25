@@ -42,8 +42,6 @@ using Samples = std::deque<Sample>;
 struct History {
     QStringList names;
     Samples samples;
-    std::array<double, maxChannels> latest;
-    History();
     bool append(qint64 ms, quint64 id, const QMap<QString, double> &input);
     Samples::const_iterator beginAt(double start) const;
 };

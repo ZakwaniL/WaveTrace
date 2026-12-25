@@ -372,12 +372,31 @@
         }
     }
 
+    // 目标角采用与实测姿态相同的旋转顺序和相机投影，虚线端点不随采样漂移。
+    function targetAxes(ctx, quaternion, radius, theme, markers, pan) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        basis(quaternion).forEach(([a, b], i) => {
+            const x = a * radius, y = -b * radius;
+            if (Math.hypot(x, y) < 9) return;
+            const color = theme.axes[i].line;
+            ctx.setLineDash([4, 4]);
+            line(ctx, [0, 0], [x, y], color, 1.5);
+            ctx.setLineDash([]);
+            circle(ctx, x, y, 3.5, theme.label);
+            ctx.stroke();
+            markers.push([x + pan.x, y + pan.y, 5]);
+        });
+        ctx.restore();
+    }
+
     window.AxisView = class AxisView {
         constructor(canvas) {
             this.canvas = canvas;
             this.ctx = canvas.getContext('2d');
             this.model = new Orientation();
             this.guides = true;
+            this.angleGuides = window.AngleGuides?.attach(this);
             this.applyTheme();
             this.bindCamera();
             this.home();
@@ -539,7 +558,13 @@
             const markers = referenceAxes(ctx, half, theme);
             ctx.translate(this.pan.x, this.pan.y);
             if (this.guides) dial(ctx, this.tilt, this.azimuth, radius, theme);
-            triad(ctx, product(camera, this.telemetry?.quaternion || this.model.shown),
+            const attitude = this.telemetry?.quaternion || this.model.shown;
+            if (this.angleGuides?.visible) {
+                const valid = this.telemetry ? this.telemetry.valid : this.valid;
+                const target = this.angleGuides.update(valid ? angles(attitude) : null);
+                targetAxes(ctx, product(camera, rotation(...target)), radius, theme, markers, this.pan);
+            }
+            triad(ctx, product(camera, attitude),
                 radius, this.guides, theme, markers, this.pan, bounds);
             ctx.restore();
             if (this.telemetry) this.drawReadings(w, h);

@@ -14,6 +14,7 @@ class QFormLayout;
 class QBluetoothDeviceDiscoveryAgent;
 class QBluetoothDeviceInfo;
 class QMqttClient;
+class QTcpSocket;
 // 一个面板只管理一条连接。监听或握手时 active() 为真，ready() 仍为假。
 class LinkPanel : public QWidget {
     Q_OBJECT
@@ -22,7 +23,19 @@ public:
     ~LinkPanel() override;
     QJsonObject settings() const;
     void setSettings(const QJsonObject &obj);
+    QString selectDeviceSource(const QString &source);
+    QWidget *deviceForm() const;
     bool setBaudRate(int rate);
+    QJsonObject networkState() const;
+    QString configureNetwork(const QString &mode, const QJsonObject &config);
+    QString targetPeer(const QJsonObject &request);
+    QString disconnectPeer(const QString &id);
+    bool isNetworkSource(const QString &meta) const;
+    QJsonObject bluetoothState() const;
+    QString configureBluetooth(const QJsonObject &config);
+    QString refreshBluetooth();
+    QString discoverBluetooth(const QString &id);
+    QString readBluetooth(const QString &id, const QString &service, const QString &characteristic);
     QJsonObject mqttState() const;
     QString configureMqtt(const QJsonObject &options);
     QString subscribeMqtt(const QString &topic, int qos);
@@ -41,8 +54,11 @@ public:
     bool send(const QByteArray &data);
 signals:
     void received(const QByteArray &data, const QString &meta);
+    void bluetoothValue(const QString &id, const QString &service, const QString &characteristic,
+                        const QByteArray &bytes);
     void transmitted(const QByteArray &data, const QString &meta);
     void stateChanged();
+    void routingChanged();
     void message(const QString &text, bool error);
 
 private:
@@ -50,6 +66,16 @@ private:
     void failure(const QString &text);
     void scan();
     bool openBle();
+    bool bleBusy = false;
+    QJsonArray bleServices;
+    QString bleServiceDevice;
+    bool openTcp(bool server);
+    void updateServerTarget(const QString &id);
+    void removePeer(const QString &id);
+    QMap<QString, QTcpSocket *> tcpPeers;
+    QString selectedPeer, tcpLocal, tcpRemote;
+    quint64 peerSequence = 0;
+    bool noDelay = true, keepAlive = true;
     QString get(const QString &key) const;
     quint16 port(const QString &key) const;
     QJsonArray mqttFilters() const;

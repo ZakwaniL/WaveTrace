@@ -89,6 +89,14 @@ void Workbench::setup() {
 // 所有来源经过同一条收发路径。回放只读，命令预览不能直接写设备。
 void Workbench::bindSession() {
     connect(link, &LinkPanel::stateChanged, this, &Workbench::updateState);
+    // 更换网络对端后不能沿用上一台设备的半帧或自动发送任务。
+    connect(link, &LinkPanel::routingChanged, this, [this] {
+        loop->setChecked(false);
+        cycle.stop();
+        protocol->stopPolling();
+        automation->stop();
+        protocol->resetStream();
+    });
     connect(link, &LinkPanel::message, this, &Workbench::notify);
     connect(link, &LinkPanel::received, this, [this](auto b, auto meta) {
         if (!replay)
@@ -130,7 +138,6 @@ void Workbench::bindSession() {
         if (!dispatch(b))
             protocol->stopPolling();
     });
-    connect(analysis, &AnalysisPanel::sendRequested, this, &Workbench::dispatch);
     connect(analysis, &AnalysisPanel::frameSelected, this, &Workbench::reveal);
     connect(analysis, &AnalysisPanel::alarm, this, [this](quint64 id, QString s) {
         if (seeking || replay)

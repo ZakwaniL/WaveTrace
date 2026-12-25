@@ -53,31 +53,160 @@
       <label class="motionOption"><input type="checkbox" id="motion">界面动效</label>
     </div>
   </div>
+  <button id="help" class="icon" title="使用指南与快捷键 · F1" aria-label="使用指南"><i data-icon="help"></i></button>
   <span class="divider"></span>
-  <button id="device" class="quiet" title="配置数据源"><b class="led"></b><span id="caption">未连接</span><i data-icon="down"></i></button>
   <button id="record" disabled><i data-icon="record"></i><span>录制</span></button>
-  <button id="connect" class="primary"><i data-icon="plug"></i><span>连接设备</span></button>
 </header>
 <nav aria-label="工作区">
-  <button data-screen="desk" class="chosen" aria-current="page"><i data-icon="grid"></i>工作台</button>
-  <button data-screen="terminal"><i data-icon="terminal"></i>终端</button>
-  <button data-screen="scope"><i data-icon="pulse"></i>波形</button>
-  <button data-screen="axis"><i data-icon="axis"></i>姿态</button>
-  <button data-page="3"><i data-icon="spectrum"></i>分析</button>
+  <button data-screen="terminal" class="chosen" aria-current="page"><i data-icon="terminal"></i>终端</button>
+  <div id="pinTitle" hidden>已固定</div>
+  <div id="pinList" role="group" aria-labelledby="pinTitle" hidden></div>
+  <div class="spacer"></div>
   <hr>
   <button data-screen="tools"><i data-icon="toolbox"></i>工具箱</button>
-  <button data-page="2"><i data-icon="layers"></i>协议</button>
-  <button data-page="4"><i data-icon="history"></i>回放</button>
-  <button data-page="6"><i data-icon="test"></i>测试</button>
-  <button data-screen="mqtt" title="MQTT 客户端"><i data-icon="radio"></i>MQTT</button>
-  <div class="spacer"></div>
-  <button id="help" title="使用指南与快捷键 · F1"><i data-icon="help"></i>帮助</button>
 </nav>
-<main id="panels" data-screen="desk">
+<template id="channelView">
+  <div class="mq-main">
+    <div class="bar ch-bar">
+      <h2>收发记录</h2><span class="tag ch-count"></span><div class="spacer"></div>
+      <input class="ch-search" type="search" placeholder="搜索地址或内容" aria-label="筛选收发记录">
+      <select class="ch-direction" aria-label="消息方向">
+        <option value="">全部方向</option><option value="RX">接收</option><option value="TX">发送</option>
+      </select>
+      <select class="ch-display" aria-label="显示格式">
+        <option value="auto">自动显示</option><option value="text">文本</option><option value="hex">HEX</option><option value="dec">DEC</option>
+      </select>
+      <button class="icon ch-freeze" aria-label="暂停显示" title="暂停显示，继续接收"><i data-icon="pause"></i></button>
+      <button class="icon ch-follow on" aria-pressed="true" aria-label="自动滚动" title="自动滚动"><i data-icon="follow"></i></button>
+      <button class="icon ch-clear" aria-label="清空预览" title="清空本页预览和计数"><i data-icon="trash"></i></button>
+    </div>
+    <div class="ch-feed" tabindex="0" aria-label="收发记录">
+      <div class="mq-empty"><i></i><strong></strong><span></span></div>
+      <div class="ch-entries"></div>
+    </div>
+    <div class="ch-notice" hidden></div>
+    <div class="ch-compose">
+      <div class="ch-row ch-draft">
+        <strong>发送区</strong><span class="ch-to"></span><div class="spacer"></div>
+        <select class="ch-history" aria-label="发送历史" disabled><option>发送历史</option></select>
+        <button class="quiet ch-repeat" aria-expanded="false" title="设置发送间隔和次数"><i data-icon="timer"></i>定时发送</button>
+      </div>
+      <div class="ch-row ch-timing" hidden>
+        <label>间隔 <input class="ch-interval" inputmode="numeric" value="1000" maxlength="5"> ms</label>
+        <label>次数 <input class="ch-times" inputmode="numeric" value="5" maxlength="4"></label>
+        <span class="ch-running"></span><div class="spacer"></div>
+        <button class="ch-start">开始定时</button>
+      </div>
+      <textarea class="ch-payload" placeholder="输入内容，按 Ctrl + Enter 发送" spellcheck="false" aria-label="发送内容"></textarea>
+      <div class="ch-row ch-controls">
+        <select class="ch-format" aria-label="发送格式"><option value="text">文本</option><option value="hex">HEX</option><option value="dec">DEC</option><option value="json">JSON</option></select>
+        <select class="ch-encoding" aria-label="文本编码" title="收发文本编码">
+          <option>UTF-8</option><option>GBK</option><option>GB18030</option><option>ASCII</option>
+        </select>
+        <select class="ch-ending" aria-label="追加行尾">
+          <option>无行尾</option><option>CR</option><option>LF</option><option>CRLF</option>
+        </select>
+        <span class="ch-bytes" role="status"></span><div class="spacer"></div>
+        <button class="primary ch-send" disabled><i data-icon="send"></i>发送</button>
+      </div>
+    </div>
+  </div>
+</template>
+<main id="panels" data-screen="terminal" data-layout="log">
   <div id="transport" hidden></div>
+  <div id="terminalBar" role="group" aria-label="终端设置">
+    <button id="connect" class="primary" title="选择串口与通信参数 · Ctrl+B"><i data-icon="plug"></i><span>串口设置</span></button>
+    <span id="terminalSource" hidden></span>
+    <span class="bar-divider"></span>
+    <label for="mode">解析</label>
+    <div class="protocol-field">
+      <select id="mode" aria-label="解析协议" title="选择解析协议"></select>
+      <button class="icon" id="editProtocol" data-page="2" data-tab="0" title="编辑解析规则和字段映射" aria-label="编辑解析规则"><i data-icon="tune"></i></button>
+    </div>
+    <div id="paneShelf" role="group" aria-label="已收起的面板">
+      <button data-restore="scope" title="展开波形分析" aria-controls="scope"><i data-icon="pulse"></i>波形</button>
+      <button data-restore="axis" title="展开三轴姿态" aria-controls="axis"><i data-icon="axis"></i>姿态</button>
+      <button data-restore="spectrum" title="展开频谱分析" aria-controls="spectrum"><i data-icon="spectrum"></i>频谱</button>
+      <button data-restore="terminal" title="展开收发记录" hidden><i data-icon="terminal"></i>收发记录</button>
+    </div>
+  </div>
+  <section id="tcp" class="channel" aria-label="TCP 调试">
+    <aside class="mq-sidebar">
+      <div class="ch-title"><h2>TCP 调试</h2></div>
+      <div class="switch" id="tcpMode" role="group" aria-label="TCP 角色">
+        <button class="on" aria-pressed="true" data-role="tcp">客户端</button>
+        <button aria-pressed="false" data-role="server">服务端</button>
+      </div>
+      <div class="ch-fields" id="tcpClient">
+        <label>远程主机<input id="tcpHost" placeholder="IP 或主机名" maxlength="253" spellcheck="false"></label>
+        <label>端口<input id="tcpPort" inputmode="numeric" maxlength="5"></label>
+      </div>
+      <div class="ch-fields" id="tcpServer" hidden>
+        <label>监听地址<input id="tcpListen" spellcheck="false" placeholder="本地 IP"></label>
+        <label>端口<input id="tcpServerPort" inputmode="numeric" maxlength="5"></label>
+      </div>
+      <div class="ch-options">
+        <label title="启用 TCP KeepAlive 检测失效连接"><input id="tcpKeepAlive" type="checkbox">保持连接</label>
+        <label title="启用 TCP_NODELAY，减少小数据包延迟"><input id="tcpNoDelay" type="checkbox">低延迟</label>
+      </div>
+      <button class="primary ch-connect"></button>
+      <div id="tcpPeers" hidden>
+        <h3>在线客户端 <span class="tag" id="peerCount"></span></h3>
+        <div id="tcpClients"></div>
+          <div class="ch-note" id="tcpNote" hidden>选择客户端后，可向它发送数据并解析它的报文。</div>
+      </div>
+      <div id="tcpRoute" class="ch-info">
+        <h3>连接信息</h3>
+        <dl><dt>本地</dt><dd id="tcpLocal">—</dd><dt>远端</dt><dd id="tcpRemote">—</dd></dl>
+      </div>
+    </aside>
+  </section>
+  <section id="udp" class="channel" aria-label="UDP 调试">
+    <aside class="mq-sidebar">
+      <div class="ch-title"><h2>UDP 调试</h2></div>
+      <div class="ch-fields">
+        <label>本地 IPv4<input id="udpBind" placeholder="本地 IP" spellcheck="false"></label>
+        <label>本地端口<input id="udpLocal" inputmode="numeric" maxlength="5"></label>
+      </div>
+      <div class="ch-fields">
+        <label>目标 IPv4<input id="udpPeer" placeholder="目标 IP" spellcheck="false"></label>
+        <label>目标端口<input id="udpPort" inputmode="numeric" maxlength="5"></label>
+      </div>
+      <button id="udpApply" hidden>应用目标地址</button>
+      <button class="primary ch-connect"></button>
+      <h3>最近来源 <span class="tag" id="udpSourceCount"></span></h3>
+      <div id="udpSources"></div>
+        <div class="ch-note" id="udpNote" hidden>仅解析当前目标的报文。切换目标会停止定时发送和自动化任务。</div>
+    </aside>
+  </section>
+  <section id="ble" class="channel" aria-label="蓝牙 BLE 调试">
+    <aside class="mq-sidebar">
+      <div class="ch-title"><h2>蓝牙 BLE</h2></div>
+      <label class="ch-field">已配对设备
+        <span class="ch-row"><select id="bleDevice" aria-label="已配对设备"></select>
+          <button id="bleRefresh" class="icon" aria-label="刷新已配对设备" title="刷新已配对设备"><i data-icon="refresh"></i></button></span>
+      </label>
+      <div class="ch-row ch-ble-actions">
+        <select id="blePreset" aria-label="服务预设">
+          <option value="nus">Nordic UART</option><option value="custom">自定义 UUID</option>
+        </select>
+        <button id="bleDiscover">发现服务</button>
+      </div>
+      <div id="bleUUIDs"></div>
+      <button class="primary ch-connect"></button>
+      <div id="bleReadPanel" hidden>
+        <h3>单次读取</h3>
+        <div class="ch-row ch-ble-actions">
+          <select id="bleReadable" aria-label="可读特征"></select>
+          <button id="bleRead" title="单次读取该特征并显示原始数据">读取特征</button>
+        </div>
+      </div>
+      <div id="bleNote" class="ch-note"></div>
+    </aside>
+  </section>
   <section id="mqtt" aria-label="MQTT 客户端">
     <aside class="mq-sidebar">
-      <div class="mq-heading"><h2>MQTT 客户端</h2><button class="icon" id="mqEdit" title="编辑连接" aria-label="编辑连接"><i data-icon="tune"></i></button></div>
+      <div class="mq-heading"><h2>MQTT 客户端</h2></div>
       <div class="mq-endpoint">
         <strong id="mqAddress"></strong>
         <div><b class="led"></b><span id="mqStatus">未连接</span><span id="mqVersion"></span></div>
@@ -115,15 +244,24 @@
   <section id="studio" class="panel">
     <div class="bar studio-bar">
       <h2><i id="studioIcon" data-icon="layers"></i><span id="studioName"></span></h2>
-      <div id="studioTabs"></div><div class="spacer"></div>
+      <div class="spacer"></div>
       <button class="quiet" id="linkLog" hidden><i data-icon="terminal"></i>联动终端</button>
-      <button class="quiet" id="allTools" data-screen="tools" hidden><i data-icon="toolbox"></i>全部工具</button>
       <button class="icon" id="back" title="返回上一视图 · Esc"><i data-icon="close"></i></button>
     </div>
     <div id="studioScroll">
       <div id="studioLayout">
-        <aside id="deviceTypes" hidden></aside>
         <div id="formContent"></div>
+        <details id="quickCheck" hidden>
+        <summary>快速核对 CRC-16、CRC-32 和 LRC</summary>
+        <label for="bytes">HEX 字节流<span id="byteSize"></span></label>
+        <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840">01 03 00 00 00 0A</textarea>
+        <button class="primary" id="calc">计算校验值</button>
+        <dl class="checks">
+          <dt>CRC-16 / Modbus <small>低字节在前</small></dt><dd id="crc16">—</dd>
+          <dt>CRC-32 / ISO-HDLC</dt><dd id="crc32">—</dd>
+          <dt>LRC</dt><dd id="lrc">—</dd>
+        </dl>
+      </details>
         <canvas id="calculatorView" hidden aria-label="硬件参数示意图"></canvas>
         <div id="deviceActions" hidden><button class="primary" id="openDevice">连接</button></div>
       </div>
@@ -131,18 +269,18 @@
   </section>
   <section id="scope" class="panel">
     <div class="bar">
-      <h2><i data-icon="pulse"></i>实时波形</h2>
+      <h2><i data-icon="pulse"></i><span><span class="prefix">实时</span>波形</span></h2>
       <span id="sampleRate" class="tag"></span><div class="spacer"></div>
-      <button id="lanes" class="quiet" aria-pressed="false" title="按通道分轨显示，各自缩放纵轴"><i data-icon="layers"></i>分轨</button>
-      <button id="channels" class="quiet" title="选择通道"><i data-icon="tune"></i>通道</button>
+      <button id="lanes" class="quiet" aria-pressed="false" title="按通道分轨显示，各自缩放纵轴" aria-label="分轨"><i data-icon="layers"></i><span>分轨</span></button>
+      <button id="channels" class="quiet" title="选择通道" aria-label="选择通道"><i data-icon="channels"></i><span>通道</span></button>
       <select id="duration" title="时间窗口"><option value="1">1 s</option><option value="2">2 s</option><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select>
-      <button class="icon" data-page="3" title="波形分析、游标与触发"><i data-icon="spectrum"></i></button>
+      <button id="scopeGuides" class="icon" title="测量游标" aria-label="测量游标" aria-pressed="false"><i data-icon="ruler"></i></button>
       <button class="icon" id="hold" title="暂停波形"><i data-icon="pause"></i></button>
-      <button class="icon" data-grow="scope" title="展开波形"><i data-icon="expand"></i></button>
+      <button class="icon" id="scopeAnalysis" title="波形分析 · 量程、统计、运算、触发与对比" aria-label="波形分析" data-page="3" data-tab="0"><i data-icon="tune"></i></button>
     </div>
     <div class="scene plot-scene">
       <canvas id="plot" aria-label="实时多通道曲线"></canvas>
-      <div class="empty" id="plotHint"><p>等待采样数据</p><button id="chooseDevice" class="primary"><i data-icon="plug"></i>连接设备</button></div>
+      <div class="empty" id="plotHint"><p>等待采样数据</p></div>
       <button id="realtime" hidden><i data-icon="play"></i>回到实时</button>
     </div>
     <div id="legend"></div>
@@ -150,12 +288,12 @@
   </section>
   <section id="axis" class="panel">
     <div class="bar">
-      <h2><i data-icon="axis"></i>三轴姿态</h2><span class="tag" id="axisMode">等待数据</span>
+      <h2><i data-icon="axis"></i><span><span class="prefix">三轴</span>姿态</span></h2><span class="tag" id="axisMode">等待数据</span>
       <div class="spacer"></div>
       <button id="axisZero" class="quiet" title="将当前姿态设为参考零点">归零</button>
-      <button class="icon" data-page="3" data-tab="1" title="姿态映射与滤波"><i data-icon="tune"></i></button>
+      <button id="axisGuides" class="icon" title="角度参考线" aria-label="角度参考线" aria-pressed="false"><i data-icon="ruler"></i></button>
       <button id="axisHome" class="icon" title="复位视角"><i data-icon="reset"></i></button>
-      <button class="icon" data-grow="axis" title="展开姿态"><i data-icon="expand"></i></button>
+      <button class="icon" id="axisAnalysis" title="姿态映射 · IMU 字段、单位与滤波" aria-label="姿态映射" data-page="3" data-tab="1"><i data-icon="tune"></i></button>
     </div>
     <div class="scene axis-scene">
       <canvas id="triad" aria-label="可拖动旋转视角的 XYZ 坐标轴"></canvas>
@@ -167,20 +305,21 @@
       <div><span><b>Z</b> 偏航 Yaw</span><strong id="yaw">—</strong></div>
     </div>
   </section>
+  <section id="spectrum" class="panel" aria-label="实时频谱"></section>
   <section id="terminal" class="panel">
     <div class="bar">
-      <h2><i data-icon="terminal"></i>数据终端</h2><span id="eventCount" class="tag">0</span>
+      <h2><i data-icon="terminal"></i>收发记录</h2><span id="eventCount" class="tag">0</span>
       <div class="spacer"></div>
       <label class="find"><i data-icon="search"></i><input id="search" placeholder="筛选报文" maxlength="120" aria-label="筛选报文"></label>
       <select title="收发方向" id="direction"><option value="">全部</option><option>RX</option><option>TX</option><option>ERR</option><option>MARK</option></select>
       <select id="encoding" title="收发编码"><option>UTF-8</option><option>GBK</option><option>GB18030</option><option>ASCII</option></select>
       <button id="raw" title="切换传输层的原始批次">原始批次</button>
       <div class="switch"><button id="asText" class="on">文本</button><button id="asHex">HEX</button><button id="asDec">DEC</button></div>
+      <button class="quiet on" id="timestamps" title="隐藏收发时间" aria-label="显示收发时间" aria-controls="log" aria-pressed="true"><i data-icon="clock"></i><span>时间</span></button>
       <button class="icon on" id="follow" title="自动滚动"><i data-icon="follow"></i></button>
       <button class="icon" id="mark" title="添加标记"><i data-icon="flag"></i></button>
       <button class="icon" id="export" title="导出收发记录"><i data-icon="save"></i></button>
       <button class="icon" id="erase" title="清空终端预览"><i data-icon="trash"></i></button>
-      <button class="icon" data-grow="terminal" title="展开终端"><i data-icon="expand"></i></button>
     </div>
     <div id="log" tabindex="0" aria-label="收发记录"></div>
     <div class="sendbar">
@@ -195,27 +334,17 @@
     <div class="bar studio-bar">
       <h2><i data-icon="toolbox"></i>开发工具箱</h2><span class="tag" id="toolCount"></span>
       <div class="spacer"></div>
-      <label class="find"><i data-icon="search"></i><input type="search" id="toolSearch" placeholder="查找工具或协议" maxlength="64" aria-label="查找工具"><kbd>Ctrl F</kbd></label>
+      <label class="find"><i data-icon="search"></i><input type="search" id="toolSearch" placeholder="搜索名称或功能" maxlength="64" aria-label="查找工具"><kbd>Ctrl F</kbd></label>
     </div>
     <div class="tool-content">
       <div id="catalog">
-        <section><h3>协议与通信</h3><div class="tool-list" id="protocolTools"></div></section>
-        <section><h3>信号与测试</h3><div class="tool-list" id="signalTools"></div></section>
+        <p class="pin-tip"><i data-icon="pin"></i>点图钉将工具固定到侧栏，再点一次即可移除。</p>
+        <section><h3>通信调试</h3><div class="tool-list" id="communicationTools"></div></section>
+        <section><h3>协议与接口</h3><div class="tool-list" id="protocolTools"></div></section>
         <section><h3>硬件与固件</h3><div class="tool-list" id="hardwareTools"></div></section>
+        <section><h3>调试与测试</h3><div class="tool-list" id="debugTools"></div></section>
         <p hidden id="noTools">没有匹配的工具，请换个关键词</p>
       </div>
-      <aside id="quickCheck">
-        <h2><i data-icon="bolt"></i>快速校验</h2>
-        <label for="bytes">HEX 字节流<span id="byteSize"></span></label>
-        <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840">01 03 00 00 00 0A</textarea>
-        <button class="primary" id="calc">计算校验值</button>
-        <dl class="checks">
-          <dt>CRC-16 / Modbus <small>低字节在前</small></dt><dd id="crc16">—</dd>
-          <dt>CRC-32 / ISO-HDLC</dt><dd id="crc32">—</dd>
-          <dt>LRC</dt><dd id="lrc">—</dd>
-        </dl>
-        <button class="quiet" data-page="2" data-tab="1">更多校验算法<i data-icon="right"></i></button>
-      </aside>
     </div>
   </section>
 </main>
@@ -223,7 +352,7 @@
   <span id="status">正在初始化</span><span id="throughput">0 B/s</span>
   <span id="rx">RX 0 B</span><span id="tx">TX 0 B</span>
   <span class="spacer"></span><span id="skip"></span>
-  <i data-icon="layers"></i><select id="mode" title="解析协议"></select>
+  <span id="caption"></span>
 </footer>
 <dialog id="mqSetup">
   <form id="mqForm" autocomplete="off">
@@ -252,11 +381,10 @@
   </form>
 </dialog>
 <dialog id="connection">
-  <div class="bar"><h2><i data-icon="plug"></i>数据源</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
+  <div class="bar"><h2><i data-icon="plug"></i>串口设置</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
   <div class="connection-body">
-    <div id="currentLink" hidden><p></p><button id="stopLink">断开当前连接</button></div>
     <fieldset>
-      <h3>串口 UART</h3>
+      <label for="port" class="port-label">串口</label>
       <div class="port-row"><select id="port" aria-label="可用串口"></select><button id="refresh" title="刷新串口"><i data-icon="refresh"></i>刷新</button></div>
       <label class="baud-label" for="baud">波特率</label>
       <div id="quickBaud" class="baud-control"></div>
@@ -268,7 +396,6 @@
       </div>
       <button id="openSerial" class="primary" disabled>连接串口</button>
     </fieldset>
-    <button class="quiet more" data-page="7">更多连接方式 · TCP / UDP / MQTT / CAN / HID / BLE <i data-icon="right"></i></button>
   </div>
 </dialog>
 <dialog id="details"><div class="bar"><h2>报文详情</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div><div id="detailBody"></div></dialog>
@@ -287,9 +414,13 @@
   <div class="bar"><h2><i data-icon="help"></i>使用指南</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
   <div class="connection-body">
     <h3>第一次调试</h3>
-    <p>点击「连接设备」选择串口。波特率预设从 2400 到 921600 bps，也可直接输入自定义值。其他接口在「更多连接方式」中配置。</p>
-    <p>左侧切换工作区。可在顶栏「外观」中关闭界面动效。</p>
-    <p>单击波形采样点定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。打开「分析」可使用游标、触发、FFT 和姿态映射。</p>
+    <p>在终端点击「串口设置」选择端口和波特率。连接后，在「解析」中选择协议，旁边的设置按钮可编辑解析规则。</p>
+    <p>拖动分隔线调整大小，双击分隔线恢复默认比例。双击面板标题或点放大图标单独查看，再点一次或按 Esc 还原。点减号收起面板，点解析设置旁的面板名展开。</p>
+    <p>点击图表标题栏的直尺，拖动参考线测量时间、幅值、角度偏差或频率差。频谱默认自动估算采样率。若串口分批到达，请在频谱设置中填写设备实际采样率。</p>
+    <p>每个新终端默认只显示收发记录。点「波形」「姿态」或「频谱」展开图表，点对应标题栏的调节按钮进入波形分析、姿态映射或频谱分析设置。</p>
+    <p>点收发记录的时钟按钮显示或隐藏时间，原始时间仍保留在报文详情中。单击采样点可定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。</p>
+    <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。可用搜索快速定位 Modbus、蓝牙和硬件计算。</p>
+    <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。顶栏的＋可另开窗口并行调试。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>
     <p>在「工具箱 → 点阵字库」中，右侧的「取模演示」会连续扫完整张 16 × 16 点阵。点击「序号」可同时查看 32 个字节的位置和组内走向。</p>

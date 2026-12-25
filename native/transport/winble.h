@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonArray>
 #include <QList>
 #include <QString>
 #include <functional>
@@ -14,6 +15,9 @@ struct Device {
 };
 
 QList<Device> devices(QString *error);
+QJsonArray services(const QString &path, QString *error);
+QByteArray readValue(const QString &path, const QString &service, const QString &characteristic,
+                     QString *error);
 
 class Client {
 public:

@@ -1,6 +1,5 @@
 #include "analysis.h"
 #include "attitude.h"
-#include "dashboard.h"
 #include "spectrum.h"
 #include "wave_scope.h"
 #include "web/canvas_model.h"
@@ -44,10 +43,6 @@ bool analysisSelfTest(QString *error) {
     h.append(1500, 3, {{"A", 4}});
     if (h.samples.size() != 3 || std::isfinite(h.samples[1].v[0]))
         return fail("稀疏通道失败");
-    TileConfig tile;
-    tile.command = "SET={value}";
-    if (tile.bytes(5) != "SET=5\r\n")
-        return fail("仪表盘命令格式错误");
     if (qobject_cast<QApplication *>(QCoreApplication::instance())) {
         Scope test(&h);
         test.freeze();
@@ -82,15 +77,52 @@ bool analysisSelfTest(QString *error) {
         AnalysisPanel panel;
         int alarms = 0;
         QObject::connect(&panel, &AnalysisPanel::alarm, [&alarms] { ++alarms; });
-        panel.setSettings({{"trigger", 1}, {"triggerField", "A"}, {"level", 3.}, {"window", 30}});
+        panel.setSettings({{"trigger", 1}, {"triggerField", "A"}, {"level", 3.}, {"window", 30},
+                           {"fftSize", 256}, {"fftField", "B"}});
         for (int i = 0; i < 256; ++i)
             panel.addSample(1000 + 10 * i, i, {{"A", i < 10 ? 2. : 4.}, {"B", x[i]}});
         if (alarms != 1 || panel.settings()["window"].toInt() != 30)
             return fail("阈值触发或工程恢复失败");
         panel.selectFrame(55);
-        for (int page = 0; page < 4; ++page)
+        for (int page = 0; page < 3; ++page)
             panel.setPage(page);
+        const auto initial = panel.spectrumState();
+        const auto initialBins = initial["bins"].toArray();
+        if (initial["channel"] != "B" || initial["rate"] != 100 || initialBins.size() != 129 ||
+            !equal(initialBins.at(17).toDouble(), 2.5))
+            return fail("频谱通道、采样率估计或幅值错误");
+        panel.setSpectrumPaused(true);
+        panel.addSample(3560, 256, {{"A", 3.}, {"B", 1000.}});
+        panel.setSpectrumChannel("A");
+        const auto held = panel.spectrumState();
+        if (!held["paused"].toBool() || held["channel"] != "B" || held["bins"].toArray() != initialBins)
+            return fail("暂停频谱期间样本或通道改变");
+        panel.setPage(0);
+        panel.setSpectrumPaused(false);
+        panel.setSpectrumChannel("A");
+        panel.setSpectrumChannel("unknown");
+        const auto resumed = panel.spectrumState();
+        if (resumed["paused"].toBool(true) || resumed["channel"] != "A" || panel.settings()["fftField"] != "A" ||
+            resumed["bins"].toArray() == initialBins)
+            return fail("切出频谱页后无法恢复或更换通道");
+        panel.setSpectrumPaused(true);
         panel.clearData();
+        const auto cleared = panel.spectrumState();
+        if (cleared["paused"].toBool(true) || !cleared["channels"].toArray().isEmpty() ||
+            !cleared["bins"].toArray().isEmpty() || !cleared["title"].toString().isEmpty() ||
+            cleared["rate"] != 0 || cleared["hint"].toString().isEmpty())
+            return fail("重置后频谱未清空");
+        const QJsonObject orientation{{"mapping", QJsonArray{"x", "y", "z", "wx", "wy", "wz"}},
+                                      {"mps", true},
+                                      {"radians", true},
+                                      {"blend", .25}};
+        panel.setSettings(orientation);
+        if (panel.orientationSettings() != orientation)
+            return fail("终端姿态参数与六轴配置不一致");
+        const auto saved = panel.settings();
+        for (auto it = orientation.cbegin(); it != orientation.cend(); ++it)
+            if (saved[it.key()] != it.value())
+                return fail("工程中的姿态参数未保留");
     }
     return true;
 }

@@ -1,0 +1,81 @@
+#spectrum { container: fft-panel / size; }
+#spectrum .bar { padding-inline: 14px 10px; gap: 5px; }
+#spectrum .bar h2 { gap: 7px; }
+#spectrum .bar .spacer { min-width: 0; }
+#spectrum .bar button.icon { width: 28px; }
+#spectrum .bar button[aria-pressed="true"] { color: var(--mint); background: var(--chip); }
+#spectrumChannel {
+    min-width: 47px; width: clamp(61px, 24%, 156px); overflow: hidden; text-overflow: ellipsis;
+    padding-inline: 6px; font-size: 12px;
+}
+#spectrum .spectrum-scene { background: var(--chart-bg); overflow: hidden; }
+#spectrumPlot { inset: 0; cursor: crosshair; }
+#spectrumPlot:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+#spectrumHint {
+    position: absolute; inset: 0; display: grid; place-items: center; padding: 0 16px;
+    font-size: 13px; text-align: center; line-height: 1.6; color: var(--chart-text);
+    overflow-wrap: anywhere; pointer-events: none;
+}
+#spectrumProbe {
+    position: absolute; pointer-events: none; z-index: 2; border-radius: 5px;
+    color: var(--chart-bg); background: var(--chart-ink); padding: 5px 7px;
+    font: 12px/14px var(--mono); white-space: nowrap; max-width: calc(100% - 4px);
+    overflow: hidden; text-overflow: ellipsis;
+}
+.spectrum-summary, .spectrum-ruler {
+    flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center; border-top: 1px solid var(--edge); font-variant-numeric: tabular-nums;
+}
+.spectrum-summary { height: 64px; }
+.spectrum-summary > div { display: grid; gap: 4px; padding-inline: 10%; min-width: 0; }
+.spectrum-summary > div + div { border-left: 1px solid var(--edge); }
+.spectrum-summary span { font-size: 12px; color: var(--hint); }
+.spectrum-summary strong { color: var(--text); font: 500 16px var(--mono); }
+.spectrum-summary strong, .spectrum-ruler span {
+    min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+#spectrumPeak { color: var(--mint); }
+.spectrum-ruler { font: 13px var(--mono); height: 30px; text-align: center; }
+.spectrum-ruler span:first-child { color: var(--amber); }
+.spectrum-ruler span:nth-child(2) { color: var(--blue); }
+.spectrum-line {
+    --marker: var(--amber);
+    position: absolute; width: 18px; transform: translateX(-50%); outline: none;
+    cursor: ew-resize; touch-action: none;
+}
+#spectrumB { --marker: var(--blue); }
+.spectrum-line::before {
+    content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px dashed var(--marker);
+    transform: translateX(-50%);
+}
+.spectrum-line > span {
+    display: grid; place-items: center; position: absolute; width: 18px; height: 18px; top: -17px;
+    font: 600 12px var(--mono); color: var(--panel); background: var(--marker); border-radius: 5px;
+}
+.spectrum-line.lower > span { top: auto; bottom: 0; }
+.spectrum-line:is(:hover,:focus-visible,:active)::before { border-left-width: 2px; }
+.spectrum-line:is(:hover,:focus-visible,:active) > span { outline: 2px solid var(--focus); }
+@container fft-panel (max-width: 409px) {
+    #spectrum .bar { padding-inline: 8px; gap: 3px; }
+    #spectrum .bar button.icon { width: 26px; }
+    #spectrum .bar h2 { font-size: 14px; gap: 5px; }
+    #spectrumChannel { padding-inline: 4px; }
+    .spectrum-summary > div { padding-inline: 7%; }
+    .spectrum-summary strong { font-size: 14px; }
+    .spectrum-ruler { font-size: 12px; }
+}
+@container fft-panel (max-width: 329px) {
+    #spectrum .bar { padding-inline: 6px; gap: 2px; }
+    #spectrum .bar h2 i { display: none; }
+    #spectrum .bar button.icon { width: 25px; }
+    .spectrum-summary > div { padding-inline: 4%; }
+    .spectrum-summary strong { font-size: 12px; }
+    .spectrum-ruler { font-size: 11px; }
+}
+@container fft-panel (max-height: 285px) {
+    #spectrum .bar { height: 43px; }
+    .spectrum-summary { height: 43px; }
+    .spectrum-summary > div { gap: 1px; }
+    .spectrum-summary span { font-size: 11px; }
+    .spectrum-ruler { height: 24px; }
+}

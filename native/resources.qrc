@@ -8,6 +8,8 @@
     <file alias="motion.css">../frontend/motion.css</file>
     <file alias="mqtt.js">../frontend/mqtt.js</file>
     <file alias="mqtt.css">../frontend/mqtt.css</file>
+    <file alias="channels.js">../frontend/channels.js</file>
+    <file alias="channels.css">../frontend/channels.css</file>
     <file alias="workbench.css">../frontend/workbench.css</file>
     <file alias="icons.js">../frontend/icons.js</file>
     <file alias="scope.js">../frontend/scope.js</file>
@@ -25,6 +27,14 @@
     <file alias="designs.css">../frontend/designs.css</file>
     <file alias="update.js">../frontend/update.js</file>
     <file alias="update.css">../frontend/update.css</file>
+    <file alias="panes.js">../frontend/panes.js</file>
+    <file alias="spectrum.js">../frontend/spectrum.js</file>
+    <file alias="spectrum.css">../frontend/spectrum.css</file>
+    <file alias="panes.css">../frontend/panes.css</file>
+    <file alias="scope-guides.js">../frontend/scope-guides.js</file>
+    <file alias="scope-guides.css">../frontend/scope-guides.css</file>
+    <file alias="angle-guides.js">../frontend/angle-guides.js</file>
+    <file alias="angle-guides.css">../frontend/angle-guides.css</file>
     <file alias="app.js">../frontend/app.js</file>
   </qresource>
 </RCC>

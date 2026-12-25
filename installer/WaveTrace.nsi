@@ -31,13 +31,13 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "sidebar.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH FitControl
 !define MUI_WELCOMEPAGE_TITLE "安装 WaveTrace ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "串口调试、实时波形、MQTT 消息和点阵工具都在同一个工作台。$\r$\n$\r$\n本程序仅为当前用户安装，无需管理员权限。运行 WaveTrace 需要 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n如已打开 WaveTrace，请先保存数据并退出，再继续安装。"
+!define MUI_WELCOMEPAGE_TEXT "在终端收发串口数据、测量波形和查看三轴姿态。其他调试工具可以从工具箱固定到侧栏。$\r$\n$\r$\n本程序仅为当前用户安装，无需管理员权限。运行 WaveTrace 需要 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n如已打开 WaveTrace，请先保存数据并退出，再继续安装。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateFolder
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "WaveTrace 已安装"
-!define MUI_FINISHPAGE_TEXT "你可以从开始菜单打开 WaveTrace。没有开发板时，进入「回放」查看电压跌落样例。"
+!define MUI_FINISHPAGE_TEXT "你可以从开始菜单打开 WaveTrace。没有开发板时，进入「工具箱 → 录制与回放」查看电压跌落样例。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\WaveTrace.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "启动 WaveTrace"
 !define MUI_FINISHPAGE_SHOWREADME

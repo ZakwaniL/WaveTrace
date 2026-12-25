@@ -1,0 +1,121 @@
+/* 虚线的命中区比线条宽，空白区域仍交给画布处理取样、平移和缩放。 */
+#scope {
+    --guide-t: var(--mint);
+    --guide-y: #ffbc75;
+}
+.light #scope { --guide-y: #ad5109; }
+#scopeGuidesLayer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+#scopeGuidesLayer > div {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    color: var(--guide-t);
+    cursor: ew-resize;
+}
+#scopeGuidesLayer :is([data-guide^=Y],[data-line^=Y]) {
+    color: var(--guide-y);
+    cursor: ns-resize;
+}
+#scopeGuidesLayer [data-line] { width: 13px; transform:translateX(-50%); }
+#scopeGuidesLayer [data-line^=Y] { height: 13px; transform:translateY(-50%); }
+#scopeGuidesLayer [data-line]::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    height: 100%;
+    border-left: 1px dashed;
+    opacity: .83;
+}
+#scopeGuidesLayer [data-line^=Y]::after {
+    left: 0;
+    top: 6px;
+    width: 100%;
+    height: 0;
+    border-left: 0;
+    border-top: 1px dashed;
+}
+#scopeGuidesLayer [data-line]:is(:hover,.moving)::after { opacity: 1; border-width: 2px; }
+#scopeGuidesLayer [data-guide] {
+    transform: translate(-50%,-50%);
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 22px;
+    height: 18px;
+    border: 1px solid currentColor;
+    border-radius: 5px;
+    background: var(--panel);
+    font: 600 12px/1 var(--mono);
+    transition: background 120ms, box-shadow 120ms;
+    outline: none;
+}
+#scopeGuidesLayer [data-guide]:is(:hover,.moving,:focus-visible) {
+    background: color-mix(in srgb,currentColor 12%,var(--panel));
+    box-shadow: 0 0 0 3px color-mix(in srgb,currentColor 20%,transparent);
+}
+#scopeGuidesLayer [data-guide].outside { border-style: dashed; opacity: .75; }
+#scope.measuring #realtime {
+    left: 5px;
+    right: auto;
+    top: 1px;
+    font-size: 0;
+    gap: 0;
+    width: 30px;
+    height: 22px;
+    padding: 0;
+}
+
+/* 用图例原有的空间显示测量结果，拖动时曲线不会因此跳动。 */
+#scopeMeasure {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    align-items: center;
+    gap: 2px 10px;
+    flex: none;
+    height: 76px;
+    padding: 6px 14px;
+    border-top: 1px solid var(--edge);
+    font: 13px/1.2 var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+#scopeMeasure > div { display:flex; gap: 6px; align-items: center; min-width: 0; white-space: nowrap; }
+#scopeMeasure span { color: var(--guide-t); }
+#scopeMeasure :is(:nth-child(3),:nth-child(7),:nth-child(8)) > span { color: var(--guide-y); }
+#scopeMeasure b { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+#scopeMeasure div:nth-child(n+5) b { font-weight: 400; }
+#scopeMeasure #guideActions { gap: 2px; }
+#guideChannel { flex: 1; min-width: 0; height: 26px; padding-inline: 4px; font: inherit; }
+#guideChannel option { color: var(--text); background: var(--panel); }
+#guideReset { width: 26px; height: 26px; }
+#guideReset i { width: 15px; height: 15px; }
+@media (max-height:780px) {
+    #scopeMeasure { height: 62px; padding-block: 3px; }
+}
+@container (max-width: 630px) {
+    #scopeMeasure { font-size: 12px; padding-inline: 9px; column-gap: 6px; }
+    #scopeMeasure > div { gap: 4px; }
+}
+@container (max-width:450px) {
+    #scope .bar { gap: 2px; padding-inline: 6px; }
+    #scope .bar .quiet { padding-inline: 4px; }
+    #scope .bar h2 i { display: none; }
+    #scopeMeasure { font-size: 11px; padding-inline: 6px; column-gap: 4px; }
+    #scopeMeasure > div { gap: 2px; }
+    #guideChannel { padding-inline: 1px; }
+}
+@container (max-width:404px) {
+    #scopeMeasure {
+        height:74px; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);
+        grid-template-rows:repeat(3,minmax(0,1fr)); column-gap:3px; padding:4px 6px;
+    }
+    #scopeMeasure #guideActions { grid-column:3; grid-row:2/4; }
+    #guideReset { width:22px; flex:none; }
+    #guideReset i { width:13px; }
+    #scopeMeasure :is(#guideChannel,#guideReset) { height:24px; }
+    #scopeMeasure div:nth-child(2) { letter-spacing:-.3px; }
+}

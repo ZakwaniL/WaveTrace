@@ -72,6 +72,11 @@
             this.display = "文本";
             this.encoding = byId("encoding").value || "UTF-8";
             this.raw = false;
+            this.timestamps = true;
+            byId("timestamps").onclick = () => {
+                this.showTimestamps(!this.timestamps);
+                post("options", {timestamps:this.timestamps});
+            };
             this.log.setAttribute("role", "listbox");
             this.log.addEventListener("click", e => this.choose(e.target.closest(".line")));
             this.log.addEventListener("dblclick", e => this.details(e.target.closest(".line")));
@@ -138,6 +143,8 @@
         }
 
         setState(state) {
+            if (typeof state.timestamps === "boolean" && state.timestamps !== this.timestamps)
+                this.showTimestamps(state.timestamps);
             this.canSend = !!state.ready && !state.replay;
             this.replay = !!state.replay;
             this.command.disabled = !!state.replay;
@@ -159,6 +166,16 @@
                 if (dir !== byId("direction").value) next.direction = dir;
             }
             if (Object.keys(next).length) this.changeOptions(next, false);
+        }
+
+        showTimestamps(enabled) {
+            // 保留帧时间及行节点，切换显示不改变选中帧、历史位置、检索或导出内容。
+            this.timestamps = enabled;
+            this.log.classList.toggle("hide-time", !enabled);
+            const button = byId("timestamps");
+            button.title = enabled ? "隐藏收发时间" : "显示收发时间";
+            button.classList.toggle("on", enabled);
+            button.setAttribute("aria-pressed",String(enabled));
         }
 
         updateSend() {

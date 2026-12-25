@@ -3,6 +3,7 @@
 #include "app/window.h"
 #include "web/session_bridge.h"
 #include "web/web_host.h"
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 
@@ -13,17 +14,28 @@ struct Scene {
     int group = -1;
     int tab = 0;
     const char *view = nullptr;
+    const char *layout = nullptr;
 };
 
 // 场景、文件名与操作顺序只由 C++ 决定。固定截图顺序，便于对比各主题的离线状态。
 constexpr Scene scenes[] = {{"web-workbench.png", "mist"},
                             {"web-night.png", "night"},
                             {"web-mqtt.png", "mist", -1, 0, "mqtt"},
+                            {"web-tcp.png", "mist", -1, 0, "tcp"},
+                            {"web-udp.png", "mist", -1, 0, "udp"},
+                            {"web-ble.png", "mist", -1, 0, "ble"},
                             {"web-catalog.png", "mist", -1, 0, "tools"},
                             {"web-axes.png", "mist", WorkbenchUi::Analysis, 1},
                             {"web-trace.png", "mist", WorkbenchUi::Analysis, 0},
-                            {"web-dashboard.png", "mist", WorkbenchUi::Analysis, 2},
-                            {"web-tools.png", "mist", WorkbenchUi::Toolbox, 2}};
+                            {"web-tools.png", "mist", WorkbenchUi::Toolbox, 2},
+                            {"web-terminal-example.png", "mist", -1, 0, "terminal", "split"},
+                            {"web-terminal-wave.png", "mist", -1, 0, "terminal", "scope"},
+                            {"web-terminal-axis.png", "mist", -1, 0, "terminal", "axis"},
+                            {"web-terminal-all.png", "mist", -1, 0, "terminal", "all"},
+                            {"web-terminal-spectrum.png", "mist", -1, 0, "terminal", "fftLog"},
+                            {"web-spectrum.png", "mist", WorkbenchUi::Analysis, 2},
+                            {"web-terminal-log.png", "night", -1, 0, "terminal", "log"},
+                            {"web-terminal-no-time.png", "mist", -1, 0, "terminal", "log"}};
 
 int error(const QString &reason) {
     std::fprintf(stderr, "WaveTrace --screens: %s\n", qUtf8Printable(reason));
@@ -95,7 +107,31 @@ int WebCapture::run(QApplication &app, const QString &directory) {
         if (++index == int(std::size(scenes)))
             return app.exit(0);
         const auto &next = scenes[index];
-        session->handle({{"type", "options"}, {"design", next.design}});
+        QJsonObject options{{"type", "options"}, {"design", next.design}};
+        if (next.view && QByteArrayView(next.view) == "tools")
+            options["pins"] = QJsonArray{"5-2", "2-1", "tcp"};
+        if (next.layout) {
+            options["layout"] = next.layout;
+            options["timestamps"] = QByteArrayView(next.name) != "web-terminal-no-time.png";
+            session->handle({{"type", "page"}, {"group", -1}});
+            if (QByteArrayView(next.layout) == "split") {
+                options["pins"] = QJsonArray{};
+                session->handle({{"type", "mode"}, {"mode", "text"}});
+                window.analysis->setSettings({{"fftField","roll"},{"fftRate",25.0},{"fftSize",1024}});
+                // 仅在 --screens 的临时会话中生成离线样例，走实际解帧和姿态计算路径。
+                for (int i = 0; i < 1024; ++i) {
+                    const double t = (i - 773) * .04;
+                    const auto row = QString("roll=%1,pitch=%2,yaw=%3\r\n")
+                                         .arg(21 * std::sin(t * 2.63) + 3 * std::sin(t * 4.7), 0, 'f', 2)
+                                         .arg(12 * std::cos(t * 1.84) - 5, 0, 'f', 2)
+                                         .arg(29 * std::sin(t * .74) + 4, 0, 'f', 2);
+                    window.ingest({1780000000000LL + i * 40, "RX", row.toUtf8(), {}});
+                    if (i % 80 == 79)
+                        session->handle({{"type", "options"}});
+                }
+            }
+        }
+        session->handle(options);
         if (next.view)
             host->send({{"type", "home"}, {"view", QString::fromLatin1(next.view)}});
         if (next.group >= 0)

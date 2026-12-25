@@ -217,13 +217,7 @@ QJsonObject describe(QWidget *widget) {
                   {"guides", view->guides},
                   {"camera", QJsonArray{view->azimuth, view->tilt, view->cameraRevision}}};
     } else if (auto *spectrum = dynamic_cast<SpectrumView *>(widget)) {
-        QJsonArray bins;
-        for (double value : spectrum->amplitudes)
-            bins.append(value);
-        result = {{"bins", bins},
-                  {"rate", spectrum->rate},
-                  {"title", spectrum->title.left(256)},
-                  {"hint", spectrum->hint}};
+        result = spectrum->snapshot();
     } else
         return {};
     result["instrument"] = widget->property("webCanvas").toString();

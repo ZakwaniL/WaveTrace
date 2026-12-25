@@ -157,7 +157,7 @@ void Workbench::prepare(const QByteArray &b) {
     navigate(Terminal);
     notify("已填入发送区，请检查后手动发送");
 }
-// 终端、仪表盘、Modbus 和自动化统一从这里发送。离线回放必须在此处被拦截。
+// 终端、Modbus 和自动化统一从这里发送。离线回放必须在此处被拦截。
 bool Workbench::dispatch(const QByteArray &data) {
     if (replay || !link->ready()) {
         notify("未连接或正在只读回放，已阻止发送", true);

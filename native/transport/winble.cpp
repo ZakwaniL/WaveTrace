@@ -11,9 +11,11 @@
 #include <devpkey.h>
 
 #include "winble.h"
+#include <QJsonObject>
 #include <QObject>
 #include <QRegularExpression>
 #include <QUuid>
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -153,6 +155,61 @@ template <class Item, class Query> HRESULT discover(std::vector<Item> &list, Que
     return S_OK;
 }
 
+// 查询和建立会话都只打开当前仍存在的设备，不能直接把外部输入当作设备路径。
+QString serviceList(const QString &path, Interface &selected, File &device,
+                    std::vector<BTH_LE_GATT_SERVICE> &services) {
+    QString error;
+    for (const auto &row : interfaces(GUID_BLUETOOTHLE_DEVICE_INTERFACE, &error)) {
+        if (row.device.path == path) {
+            selected = row;
+            break;
+        }
+    }
+    if (selected.device.path.isEmpty())
+        return error.isEmpty() ? QStringLiteral("未找到已配对的 BLE 设备，请刷新列表") : error;
+    if (!device.open(path) && !device.open(path, GENERIC_READ))
+        return describe("无法打开设备", HRESULT_FROM_WIN32(GetLastError()));
+    const HRESULT hr = discover(services, [&](USHORT n, PBTH_LE_GATT_SERVICE p, USHORT *actual) {
+        return BluetoothGATTGetServices(device.handle, n, p, actual, BLUETOOTH_GATT_FLAG_NONE);
+    });
+    return FAILED(hr) ? describe("读取服务失败", hr) : QString();
+}
+
+enum class Access { Preview, Read, Session };
+
+// 有的 Windows 驱动只通过服务句柄公开特征。没有匹配的服务接口时尝试父设备。
+HRESULT characteristicList(const Interface &selected, HANDLE device, BTH_LE_GATT_SERVICE &parent,
+                           File &service, std::vector<BTH_LE_GATT_CHARACTERISTIC> &entries,
+                           Access access = Access::Session) {
+    auto query = [&](HANDLE handle) {
+        return discover(entries, [&](USHORT n, PBTH_LE_GATT_CHARACTERISTIC p, USHORT *actual) {
+            return BluetoothGATTGetCharacteristics(handle, &parent, n, p, actual, BLUETOOTH_GATT_FLAG_NONE);
+        });
+    };
+    // 只读预览先使用已打开的设备，避免为每个服务重新枚举全部接口。
+    if (access == Access::Preview && SUCCEEDED(query(device)))
+        return S_OK;
+    if (!selected.container.isNull()) {
+        const auto serviceId = uuid(parent.ServiceUuid);
+        for (const GUID &type : {GUID(serviceId), GUID_BLUETOOTH_GATT_SERVICE_DEVICE_INTERFACE}) {
+            for (const auto &row : interfaces(type)) {
+                if (row.container != selected.container)
+                    continue;
+                if (QUuid(type) != serviceId &&
+                    !row.device.path.contains(serviceId.toString(QUuid::WithoutBraces), Qt::CaseInsensitive))
+                    continue;
+                if (!service.open(row.device.path) &&
+                    (access == Access::Session || !service.open(row.device.path, GENERIC_READ)))
+                    continue;
+                if (SUCCEEDED(query(service.handle)))
+                    return S_OK;
+                service.close();
+            }
+        }
+    }
+    return query(device);
+}
+
 // Use opaque subscription IDs. A native callback still in flight after closing
 // or reopening a client cannot dereference a deleted session or reach a new one.
 struct Receiver {
@@ -192,6 +249,98 @@ QList<Device> devices(QString *error) {
     for (const auto &row : interfaces(GUID_BLUETOOTHLE_DEVICE_INTERFACE, error))
         result.append(row.device);
     return result;
+}
+
+QJsonArray services(const QString &path, QString *error) {
+    Interface selected;
+    File device;
+    std::vector<BTH_LE_GATT_SERVICE> list;
+    *error = serviceList(path, selected, device, list);
+    if (!error->isEmpty())
+        return {};
+    QJsonArray result;
+    int remaining = 1024;
+    for (auto &service : list) {
+        if (result.size() >= 128 || remaining == 0) {
+            *error = "设备服务过多，已限制为 128 个服务和 1024 个特征";
+            break;
+        }
+        File handle;
+        std::vector<BTH_LE_GATT_CHARACTERISTIC> records;
+        QJsonArray attributes;
+        const HRESULT hr = characteristicList(selected, device.handle, service, handle, records, Access::Preview);
+        if (FAILED(hr)) {
+            if (error->isEmpty())
+                *error = describe("部分服务无法读取特征", hr);
+        } else {
+            for (const auto &entry : records) {
+                if (remaining == 0) {
+                    *error = "设备特征过多，已限制为 1024 个特征";
+                    break;
+                }
+                --remaining;
+                attributes.append(QJsonObject{
+                    {"uuid", uuid(entry.CharacteristicUuid).toString(QUuid::WithoutBraces)},
+                    {"notify", entry.IsNotifiable || entry.IsIndicatable},
+                    {"write", entry.IsWritable || entry.IsWritableWithoutResponse},
+                    {"read", bool(entry.IsReadable)}});
+            }
+        }
+        result.append(QJsonObject{{"uuid", uuid(service.ServiceUuid).toString(QUuid::WithoutBraces)},
+                                  {"characteristics", attributes}});
+    }
+    return result;
+}
+
+QByteArray readValue(const QString &path, const QString &service, const QString &characteristic,
+                     QString *error) {
+    Interface selected;
+    File device, handle;
+    std::vector<BTH_LE_GATT_SERVICE> list;
+    *error = serviceList(path, selected, device, list);
+    if (!error->isEmpty())
+        return {};
+    // 设备重连后句柄可能发生变化，在本次读取中重新确认 UUID、唯一性和读取权限。
+    const auto serviceId = uuid(service), attributeId = uuid(characteristic);
+    auto matches = [&](const auto &s) { return uuid(s.ServiceUuid) == serviceId; };
+    if (serviceId.isNull() || attributeId.isNull() || std::count_if(list.begin(), list.end(), matches) != 1) {
+        *error = "服务不存在或 UUID 重复，请重新发现服务";
+        return {};
+    }
+    auto &parent = *std::find_if(list.begin(), list.end(), matches);
+    std::vector<BTH_LE_GATT_CHARACTERISTIC> records;
+    HRESULT hr = characteristicList(selected, device.handle, parent, handle, records, Access::Read);
+    if (FAILED(hr)) {
+        *error = describe("读取特征列表失败", hr);
+        return {};
+    }
+    auto target = [&](const auto &c) { return uuid(c.CharacteristicUuid) == attributeId; };
+    if (std::count_if(records.begin(), records.end(), target) != 1) {
+        *error = "特征不存在或 UUID 重复，请重新发现服务";
+        return {};
+    }
+    auto &entry = *std::find_if(records.begin(), records.end(), target);
+    if (!entry.IsReadable) {
+        *error = "此特征不支持读取";
+        return {};
+    }
+    // 一次请求预留整个 ATT 属性的最大空间，避免为获取长度而重复读取动态值。
+    alignas(BTH_LE_GATT_CHARACTERISTIC_VALUE)
+        BYTE storage[sizeof(BTH_LE_GATT_CHARACTERISTIC_VALUE) + BTH_LE_ATT_MAX_VALUE_SIZE]{};
+    auto value = reinterpret_cast<PBTH_LE_GATT_CHARACTERISTIC_VALUE>(storage);
+    const auto io = handle.handle == INVALID_HANDLE_VALUE ? device.handle : handle.handle;
+    USHORT required = 0;
+    hr = BluetoothGATTGetCharacteristicValue(io, &entry, sizeof(storage), value, &required,
+                                             BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_DEVICE);
+    if (FAILED(hr)) {
+        *error = describe("读取特征值失败", hr);
+        return {};
+    }
+    if (required > sizeof(storage) || value->DataSize > BTH_LE_ATT_MAX_VALUE_SIZE) {
+        *error = "BLE 返回的特征值长度无效";
+        return {};
+    }
+    return QByteArray(reinterpret_cast<const char *>(value->Data), value->DataSize);
 }
 
 struct Client::Session {
@@ -242,64 +391,22 @@ bool Client::open(const QString &path, const QString &service, const QString &no
         return fail("请先在 Windows 蓝牙设置中配对设备，然后刷新列表");
     if (serviceId.isNull() || rxId.isNull() || txId.isNull())
         return fail("检查服务、通知和写入 UUID，支持 16、32 或 128 位 UUID");
-    Interface selected;
-    for (const auto &row : interfaces(GUID_BLUETOOTHLE_DEVICE_INTERFACE, error)) {
-        if (row.device.path == path) {
-            selected = row;
-            break;
-        }
-    }
-    if (selected.device.path.isEmpty()) {
-        if (error && !error->isEmpty())
-            return false;
-        return fail("未找到已配对的 BLE 设备，请刷新列表");
-    }
     auto state = std::make_unique<Session>();
-    if (!state->device.open(path) && !state->device.open(path, GENERIC_READ))
-        return fail(describe("无法打开设备", HRESULT_FROM_WIN32(GetLastError())));
-    const HANDLE device = state->device.handle;
+    Interface selected;
     std::vector<BTH_LE_GATT_SERVICE> services;
-    HRESULT hr = discover(services, [&](USHORT n, PBTH_LE_GATT_SERVICE p, USHORT *actual) {
-        return BluetoothGATTGetServices(device, n, p, actual, BLUETOOTH_GATT_FLAG_NONE);
-    });
-    if (FAILED(hr))
-        return fail(describe("读取服务失败", hr));
+    const auto why = serviceList(path, selected, state->device, services);
+    if (!why.isEmpty())
+        return fail(why);
     auto parent = std::find_if(services.begin(), services.end(),
                                [&](const auto &item) { return uuid(item.ServiceUuid) == serviceId; });
     if (parent == services.end())
         return fail("设备未提供指定的 BLE 服务，请核对服务 UUID");
 
-    // Prefer a service-specific device interface belonging to the selected
-    // container. Some stacks expose the attributes only via the parent handle.
-    state->io = device;
     std::vector<BTH_LE_GATT_CHARACTERISTIC> entries;
-    auto characteristics = [&](HANDLE handle) {
-        return discover(entries, [&](USHORT n, PBTH_LE_GATT_CHARACTERISTIC p, USHORT *actual) {
-            return BluetoothGATTGetCharacteristics(handle, &*parent, n, p, actual, BLUETOOTH_GATT_FLAG_NONE);
-        });
-    };
-    if (!selected.container.isNull()) {
-        for (const GUID &type : {GUID(serviceId), GUID_BLUETOOTH_GATT_SERVICE_DEVICE_INTERFACE}) {
-            for (const auto &row : interfaces(type)) {
-                if (row.container != selected.container)
-                    continue;
-                if (QUuid(type) != serviceId &&
-                    !row.device.path.contains(serviceId.toString(QUuid::WithoutBraces), Qt::CaseInsensitive))
-                    continue;
-                if (!state->service.open(row.device.path))
-                    continue;
-                if (SUCCEEDED(characteristics(state->service.handle))) {
-                    state->io = state->service.handle;
-                    break;
-                }
-                state->service.close();
-            }
-            if (state->io != device)
-                break;
-        }
-    }
-    if (state->io == device && FAILED(hr = characteristics(device)))
+    HRESULT hr = characteristicList(selected, state->device.handle, *parent, state->service, entries);
+    if (FAILED(hr))
         return fail(describe("读取特征失败", hr));
+    state->io = state->service.handle == INVALID_HANDLE_VALUE ? state->device.handle : state->service.handle;
     BTH_LE_GATT_CHARACTERISTIC rx{};
     for (auto &item : entries) {
         if (uuid(item.CharacteristicUuid) == rxId && (item.IsNotifiable || item.IsIndicatable))

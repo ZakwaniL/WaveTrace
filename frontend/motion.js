@@ -35,7 +35,8 @@
         group.setAttribute('data-slide','');
     }
 
-    const groups = document.querySelectorAll('nav, #terminal .switch, #studioTabs, #deviceTypes');
+    const selector = 'nav, #pinList, #terminal .switch, #tcpMode';
+    const groups = document.querySelectorAll(selector);
     const sizes = new ResizeObserver(entries => {
         for (const entry of entries) position(entry.target);
     });
@@ -46,8 +47,7 @@
             if (record.type === 'childList') dirty.add(target);
             else if (target.tagName === 'BUTTON') dirty.add(target.parentElement);
         }
-        for (const group of dirty) if (group && group.isConnected &&
-            group.matches('nav, #terminal .switch, #studioTabs, #deviceTypes')) position(group);
+        for (const group of dirty) if (group && group.isConnected && group.matches(selector)) position(group);
     });
     for (const group of groups) {
         sizes.observe(group);
@@ -65,13 +65,14 @@
                 else button.removeAttribute('aria-current');
             }
             const changed = currentView && (currentView !== view || previous !== selected);
+            if (selected?.dataset.tool) selected.scrollIntoView({block:'nearest'});
             currentView = view;
             if (!changed || !motion.checked) return;
             const direction = previous && selected && previous.offsetTop > selected.offsetTop ? -1 : 1;
             for (const animation of active) animation.cancel();
             // 顶栏、状态栏和回放时间轴保持原位。只在显式切换页面时过渡一次。
             for (const panel of panels.children) {
-                if (panel.id === 'transport' || !panel.offsetWidth) continue;
+                if (panel.id === 'transport' || panel.id === 'terminalBar' || panel.classList.contains('splitter') || !panel.offsetWidth) continue;
                 const animation = panel.animate([
                     {transform: 'translateY(' + direction * 8 + 'px)', opacity:.72},
                     {transform: 'none', opacity:1}

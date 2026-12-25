@@ -14,6 +14,7 @@
 #include <QUdpSocket>
 
 static const QString localAddress = QStringLiteral("127.0.0.1");
+QString bluetoothSettingsTest();
 
 // 三组自检都只在 IPv4 回环接口上分配临时端口。连接动作留给各自的被测入口。
 bool prepareTestUdp(LinkPanel &panel, QUdpSocket &peer) {
@@ -100,7 +101,7 @@ QString settingsTest() {
             !panel.settings()["port"].toString().isEmpty())
             return "空端口或未知连接类型保留了旧的串口";
     }
-    return {};
+    return bluetoothSettingsTest();
 }
 
 QString baudTest() {
@@ -156,22 +157,75 @@ QString tcpTest() {
     QTcpServer port;
     if (!port.listen(QHostAddress::LocalHost, 0))
         return port.errorString();
-    const QString number = QString::number(port.serverPort());
+    const int number = port.serverPort();
     port.close();
     Capture server, client;
-    server.panel.setSettings({{"type", "server"}, {"listen", localAddress}, {"server", number}});
-    client.panel.setSettings({{"type", "tcp"}, {"host", localAddress}, {"tcp", number}});
+    const QJsonObject listener{{"listen", localAddress}, {"serverPort", number}};
+    const QJsonObject connectTo{{"host", localAddress}, {"port", number},
+                                {"noDelay", false}, {"keepAlive", true}};
+    const auto before = client.panel.settings();
+    if (client.panel.configureNetwork("tcp", {{"host", localAddress}, {"port", 0}}).isEmpty() ||
+        client.panel.configureNetwork("tcp", {{"host", ""}, {"port", number}}).isEmpty() ||
+        client.panel.configureNetwork("server", {{"listen", "invalid"}, {"serverPort", number}}).isEmpty() ||
+        client.panel.settings() != before)
+        return "TCP 无效设置改变了配置";
+    if (!server.panel.configureNetwork("server", listener).isEmpty() ||
+        !client.panel.configureNetwork("tcp", connectTo).isEmpty())
+        return "TCP 参数设置失败";
+    const auto serverState = [&] { return server.panel.networkState()["tcp"].toObject(); };
+    const auto clientState = [&] { return client.panel.networkState()["tcp"].toObject(); };
+    const auto count = [&] { return serverState()["peers"].toArray().size(); };
+    const auto selected = [&] { return serverState()["selected"].toString(); };
+    const auto choose = [&](const QString &id) { return server.panel.targetPeer({{"id", id}}).isEmpty(); };
+    if (clientState()["noDelay"].toBool() || !clientState()["keepAlive"].toBool() ||
+        clientState()["port"] != number || serverState()["serverPort"] != number)
+        return "TCP 设置未正确回显";
     if (!server.panel.open() || server.panel.ready() || !client.panel.open() ||
         !await([&] { return server.panel.ready() && client.panel.ready(); }))
         return "TCP 回环连接失败 " + server.failure + " " + client.failure;
+    const auto first = selected();
+    const auto remote = localAddress + ":" + QString::number(number);
+    const auto firstAddress = clientState()["local"].toString();
+    if (first.isEmpty() || count() != 1 || firstAddress.isEmpty() || clientState()["remote"] != remote ||
+        serverState()["local"] != remote || serverState()["remote"] != firstAddress ||
+        !server.panel.isNetworkSource(firstAddress) || server.panel.configureNetwork("tcp", connectTo).isEmpty())
+        return "TCP 端点信息或在线保护错误";
     const QByteArray a = QByteArray::fromHex("005a80ff010200"), b("OK\r\n");
     if (!client.panel.send(a.left(2)) || !client.panel.send(a.mid(2)) ||
         !await([&] { return server.rx == a; }) || client.tx != a || !server.panel.send(b) ||
-        !await([&] { return client.rx == b; }) || server.tx != b)
+        !await([&] { return client.rx == b; }) || server.tx != b || server.source != firstAddress ||
+        server.destination != firstAddress || client.source != remote || client.destination != remote)
         return "TCP 双向字节序列不一致";
+
+    Capture second;
+    if (!second.panel.configureNetwork("tcp", connectTo).isEmpty() || !second.panel.open() ||
+        !await([&] { return second.panel.ready() && count() == 2; }) || selected() != first)
+        return "TCP 第二个客户端接入或默认目标改变";
+    const auto address = second.panel.networkState()["tcp"].toObject()["local"].toString();
+    const auto id = serverState()["peers"].toArray().last().toObject()["id"].toString();
+    if (id.isEmpty() || id == first || !second.panel.send("other") ||
+        !await([&] { return server.rx == a + "other"; }) || server.source != address ||
+        server.panel.isNetworkSource(address) || choose("missing") || selected() != first)
+        return "TCP 未选中客户端的接收端点隔离失败";
+    if (!choose(id) || !server.panel.isNetworkSource(address) || !server.panel.send(a) ||
+        !await([&] { return second.rx == a; }) || server.destination != address || client.rx != b)
+        return "TCP 定向发送失败";
+    if (!server.panel.disconnectPeer(id).isEmpty() ||
+        !await([&] { return count() == 1 && !second.panel.active(); }) || !server.panel.active() ||
+        server.panel.ready() || !selected().isEmpty() || server.panel.send(a) || choose(id) || !choose(first))
+        return "TCP 主动断开后发生误路由";
     client.panel.stop();
-    if (!await([&] { return !server.panel.active(); }))
-        return "TCP 服务端未处理对端断开";
+    if (!await([&] { return count() == 0; }) || !server.panel.active() || server.panel.ready() ||
+        !client.panel.open() || !await([&] { return count() == 1 && client.panel.ready(); }) ||
+        server.panel.ready() || !selected().isEmpty() || choose(first) || server.panel.send(b) ||
+        !choose(serverState()["peers"].toArray().first().toObject()["id"].toString()) ||
+        !server.panel.send(b) ||
+        !await([&] { return client.rx == b + b; }))
+        return "TCP 客户端重连或过期目标保护失败";
+    server.panel.stop();
+    if (server.panel.active() || server.panel.ready() || count() || !selected().isEmpty() ||
+        !await([&] { return !client.panel.active(); }))
+        return "TCP 停止监听后端点未清理";
     return {};
 }
 
@@ -181,6 +235,13 @@ QString udpTest() {
     if (!prepareTestUdp(c.panel, endpoint))
         return "UDP 回环地址或临时端口分配失败";
     const auto local = c.panel.settings()["local"].toString().toUShort();
+    const auto previous = c.panel.networkState()["udp"].toObject();
+    auto invalid = previous;
+    invalid["local"] = 1.5;
+    if (c.panel.configureNetwork("udp", invalid).isEmpty() ||
+        !c.panel.configureNetwork("udp", previous).isEmpty() ||
+        c.panel.networkState()["udp"].toObject() != previous)
+        return "UDP 端口校验或配置失败";
     if (!c.panel.open() || !c.panel.ready())
         return "UDP 绑定失败 " + c.failure;
     if (c.panel.setBaudRate(74880))
@@ -198,10 +259,29 @@ QString udpTest() {
         if (endpoint.writeDatagram(data, QHostAddress::LocalHost, local) != data.size())
             return "UDP 应答写入失败";
     if (!await([&] { return c.receivedCount == 2; }) || c.rx != one + two ||
-        c.source != localAddress + ":" + QString::number(endpoint.localPort()))
+        c.source != localAddress + ":" + QString::number(endpoint.localPort()) || c.destination != c.source)
         return "UDP 接收报文或来源错误";
+    QUdpSocket other;
+    if (!other.bind(QHostAddress::LocalHost, 0) ||
+        other.writeDatagram(two, QHostAddress::LocalHost, local) != two.size() ||
+        !await([&] { return c.receivedCount == 3; }) ||
+        c.source != localAddress + ":" + QString::number(other.localPort()) ||
+        c.panel.isNetworkSource(c.source) || !c.panel.isNetworkSource(c.destination))
+        return "UDP 未正确记录或隔离其他来源的报文";
+    const QJsonObject target{{"peer", localAddress}, {"port", int(other.localPort())}};
+    if (c.panel.targetPeer({{"peer", "::1"}, {"port", 42}}).isEmpty() ||
+        c.panel.targetPeer({{"peer", localAddress}, {"port", 65536}}).isEmpty() ||
+        c.panel.networkState()["udp"].toObject() != previous || !c.panel.targetPeer(target).isEmpty() ||
+        !c.panel.isNetworkSource(c.source) || c.panel.isNetworkSource(c.destination) ||
+        !c.panel.send(two) || !await([&] { return other.hasPendingDatagrams(); }))
+        return "UDP 在线切换目标失败";
+    const auto reply = other.receiveDatagram();
+    if (reply.senderPort() != local || reply.data() != two || endpoint.hasPendingDatagrams() ||
+        c.destination != c.source)
+        return "UDP 回发改变了绑定或发往错误目标";
     c.panel.stop();
-    if (c.panel.active() || c.panel.ready() || c.panel.send(one) || c.sentCount != 1)
+    if (c.panel.active() || c.panel.ready() || c.panel.send(one) || c.sentCount != 2 ||
+        c.panel.targetPeer(target).isEmpty())
         return "停止后 UDP 仍可写";
     return {};
 }

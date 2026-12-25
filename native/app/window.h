@@ -93,6 +93,7 @@ private:
     // 采集和录制与控件刷新解耦，回放时禁止访问真实设备。
     QTimer tick, cycle, playerTimer;
     QElapsedTimer elapsed, rateClock;
+    QString replaySource;
     Recorder recorder;
     QVector<Event> visible, queue, rawCache, rawQueue, trace;
     QHash<quint64, Event> references;

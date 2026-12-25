@@ -58,10 +58,6 @@ QByteArray csvName(QString text) {
     return '"' + text.replace("\"", "\"\"").toUtf8() + '"';
 }
 
-History::History() {
-    latest.fill(missing);
-}
-
 bool History::append(qint64 ms, quint64 id, const QMap<QString, double> &input) {
     Sample s{ms, id, {}};
     s.v.fill(missing);
@@ -83,9 +79,6 @@ bool History::append(qint64 ms, quint64 id, const QMap<QString, double> &input) 
         return false;
     if (samples.empty() || samples.back().ms <= ms) {
         samples.push_back(s);
-        for (int i = 0; i < names.size(); ++i)
-            if (std::isfinite(s.v[i]))
-                latest[i] = s.v[i];
     } else {
         // 迟到的帧插在已有同毫秒样本之后，保留接收顺序。
         auto pos = std::upper_bound(samples.begin(), samples.end(), ms,
