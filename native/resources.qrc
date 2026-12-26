@@ -18,6 +18,8 @@
     <file alias="studio.css">../frontend/studio.css</file>
     <file alias="canvas.js">../frontend/canvas.js</file>
     <file alias="baud.js">../frontend/baud.js</file>
+    <file alias="serial-rate.js">../frontend/serial-rate.js</file>
+    <file alias="serial-rate.css">../frontend/serial-rate.css</file>
     <file alias="glyph.js">../frontend/glyph.js</file>
     <file alias="controls.css">../frontend/controls.css</file>
     <file alias="forms.js">../frontend/forms.js</file>

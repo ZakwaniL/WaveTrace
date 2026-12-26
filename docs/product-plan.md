@@ -1,6 +1,6 @@
-# WaveTrace 波迹 1.1.0 · Qt 嵌入式开发工具箱规划
+# WaveTrace 波迹 1.1.1 · Qt 嵌入式开发工具箱规划
 
-WaveTrace 1.1.0 的功能和支持范围见[使用说明](../README.md)。
+WaveTrace 1.1.1 的功能和支持范围见[使用说明](../README.md)。
 
 ## 1. 产品定位
 

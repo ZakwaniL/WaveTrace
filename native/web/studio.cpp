@@ -15,7 +15,7 @@ int splitPercent(int value, int fallback) {
 }
 
 QStringList validatedPins(const QJsonArray &items) {
-    static const QStringList allowed{"mqtt", "tcp", "udp", "ble", "2-1", "2-2", "4-0", "5-0",
+    static const QStringList allowed{"mqtt", "tcp", "udp", "ble", "serialRate", "2-1", "2-2", "4-0", "5-0",
                                      "5-1", "5-2", "5-3", "5-4", "5-5", "6-0", "7-can", "7-hid"};
     QStringList pins;
     for (const auto item : items) {

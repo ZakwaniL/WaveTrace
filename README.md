@@ -2,17 +2,24 @@
 
 面向 Windows x64 的嵌入式开发工具箱。把开发板发来的数据画成波形，单击异常点就能找到对应报文。录下原始数据和解析规则后，断开设备也能回放排查。
 
-**[下载 WaveTrace 1.1.0 · Windows x64 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.1.0/WaveTrace-v1.1.0-windows-x64-Setup.exe)**　·　[发布记录](https://github.com/ZakwaniL/WaveTrace/releases)　·　[快速开始](#快速开始)　·　[功能索引](#功能索引)　·　[开发与构建](#开发与构建)
+**[下载 WaveTrace 1.1.1 · Windows x64 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.1.1/WaveTrace-v1.1.1-windows-x64-Setup.exe)**　·　[发布记录](https://github.com/ZakwaniL/WaveTrace/releases)　·　[快速开始](#快速开始)　·　[功能索引](#功能索引)　·　[开发与构建](#开发与构建)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/web-night.png">
-  <img alt="WaveTrace 1.1.0 终端，收发记录上方可展开波形、姿态和频谱" src="docs/web-workbench.png">
+  <img alt="WaveTrace 1.1.1 终端，收发记录上方可展开波形、姿态和频谱" src="docs/web-workbench.png">
 </picture>
 
-## 1.1.0 功能亮点
+## 1.1.1 新增串口速率计算
+
+在 **工具箱** 搜索 `485`，就能对比 9600 和 115200 bps 下每包要发多久、每秒能轮询多少次。填入目标频率，还可以反推所需的最低波特率。工具箱按四列排列，17 项工具都可以固定到侧栏。
+
+![串口速率计算器，对比请求应答的耗时、平均收发量与轮询频率](docs/web-serial-rate.png)
+
+## 功能亮点
 
 | 功能 | 从哪里开始 |
 | --- | --- |
+| [串口速率](#串口速率与-rs-485-轮询) | 打开 **工具箱 → 协议与接口 → 串口速率**，选择单向传输或请求应答，查看时序图、走线延迟和实测位宽换算 |
 | [终端即首页](#终端布局与工具快捷方式) | 新窗口默认只展开收发记录；串口配置、解析规则、波形、姿态和频谱都在终端内完成，图表按需展开 |
 | [通信调试](#tcpudp-与蓝牙调试) | 从 **工具箱** 打开 MQTT、TCP、UDP 或蓝牙 BLE 独立页面，管理连接、收发、筛选和统计，也可把页面固定到侧栏 |
 | [实时波形与示波器测量](docs/web-guides.png) | 打开 **分轨** 对比不同量程的通道；拖动两条时间线与两条幅值线，直接读取 Δt、频率和 ΔY |
@@ -22,7 +29,7 @@
 
 ## 快速开始
 
-下载并双击 `WaveTrace-v1.1.0-windows-x64-Setup.exe`，跟随中文向导选择安装位置。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\WaveTrace`，无需管理员权限。完成时可勾选创建桌面快捷方式，之后也可从开始菜单启动。卸载请打开 Windows 设置中的 **应用 → 已安装的应用**。
+下载并双击 `WaveTrace-v1.1.1-windows-x64-Setup.exe`，跟随中文向导选择安装位置。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\WaveTrace`，无需管理员权限。完成时可勾选创建桌面快捷方式，之后也可从开始菜单启动。卸载请打开 Windows 设置中的 **应用 → 已安装的应用**。
 
 运行需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，无需另装 Qt 或 Node.js。
 
@@ -59,12 +66,23 @@
 
 ![波形游标与三轴目标角的离线示例](docs/web-guides.png)
 
-侧栏默认只常驻 **终端**。在底部分界线下打开 [工具箱](docs/web-catalog.png)，点击卡片打开工具，点击图钉固定到侧栏，再点一次取消。全部 16 项都可固定，快捷方式单独滚动。同一进程中的窗口共享固定列表，重新启动后保留。
+侧栏默认只常驻 **终端**。在底部分界线下打开 [工具箱](docs/web-catalog.png)，点击卡片打开工具，点击图钉固定到侧栏，再点一次取消。全部 17 项都可固定，快捷方式单独滚动。同一进程中的窗口共享固定列表，重新启动后保留。
+
+![四列工具箱，串口速率位于协议与接口分组](docs/web-catalog.png)
 
 - **通信调试** 提供 MQTT、TCP、UDP 和蓝牙 BLE。连接设置和消息区可分别放大，也可以拖动分隔线调整宽度。
-- **协议与接口** 提供校验计算、Modbus 调试、CAN 调试和 USB HID。快速校验汇总在校验计算页面下方。
+- **协议与接口** 提供串口速率、校验计算、Modbus 调试、CAN 调试和 USB HID。快速校验汇总在校验计算页面下方。
 - **硬件与固件** 提供字节与位、硬件计算、点阵字库和固件文件。
 - **调试与测试** 提供录制与回放、自动化测试、烧录与调试和总线分析。
+
+### 串口速率与 RS-485 轮询
+
+打开 **工具箱 → 协议与接口 → [串口速率](docs/web-serial-rate.png)**。首次打开时沿用终端的串口参数，之后可点 **读取终端参数** 重新载入。修改试算值不会配置串口或发送报文。
+
+- **单向传输** 适合估算一包数据发完要多久。以 [UART 8N1](https://onlinedocs.microchip.com/oxy/GUID-D5344754-46CE-40D6-918B-245670AF7E39-en-US-6/GUID-0DB53D39-B94A-4512-95BD-D6BA10D41F83.html) 为例，每字节占 10 个位时间。连续发送 100 字节，9600 bps 约需 104.17 ms，115200 bps 约需 8.68 ms。
+- **请求应答** 适合估算半双工轮询。每轮耗时等于请求和应答的传输时间加总等待时间。长度要包含协议开销，重叠的等待只计一次。8N1 下请求 8 字节、应答 25 字节、总等待 5 ms，目标 100 Hz 时最低需 66,000 bps，满足条件的最低预设为 115200 bps。
+
+展开 **走线延迟与实测速率** 可按线长和单位延迟估算单程传播时间，也可按实测位宽反推波特率。时序计算无法保证实际链路稳定，收发器、终端匹配、分支与线缆选型可参考 [TI 的 RS-485 设计指南](https://www.ti.com/lit/an/slla272d/slla272d.pdf)。
 
 ### 更多界面
 
@@ -136,7 +154,7 @@ TCP 服务端和 UDP 展示全部来源，仅当前选中的对端参与实时�
 | 终端解析与协议工具 | 文本键值、逗号数字、JSON、JustFloat、文本模板、二进制字段表、CRC/LRC、Modbus RTU / ASCII / TCP 组帧与解析、寄存器读取与轮询 |
 | 信号分析 | 最多 16 通道、双游标、统计、触发、运算、录制曲线对比、CSV 与 PNG 导出、三维姿态、FFT |
 | 录制与回放 | 模式快照、播放速度、前后单步、拖动定位、标记、事件区间导出。回放断开设备并禁止设备发送 |
-| 工具箱 | 大小端、进制、位域、浮点、PWM、UART、ADC、电阻、RGB565、文字和图片取模、手绘、批量字库、固件转换、合并、差异、ELF/MAP、烧录与总线分析 |
+| 工具箱 | [串口速率与 RS-485 轮询](#串口速率与-rs-485-轮询)、大小端、进制、位域、浮点、PWM、UART、ADC、电阻、RGB565、文字和图片取模、手绘、批量字库、固件转换、合并、差异、ELF/MAP、烧录与总线分析 |
 | 自动化测试 | 收发步骤、回包匹配、字段断言、延时、有限重试、自动应答、批量运行、工位和序列号、CSV 报告 |
 
 **终端和波形联动**　在[终端](docs/web-workbench.png)单击采样点可定位来源报文，选择已解析的报文可反查波形。终端中的波形分析等页面提供“联动终端”。分轨显示时，各通道独立缩放纵轴。暂停后滚轮围绕指针位置缩放，时间窗口可选 1 到 120 秒。波形视图最多保留最近 120 秒内的 12000 个采样点。切换协议会重置波形与姿态，保留终端记录。暂停显示不停止录制。点击垃圾桶只清空终端预览，按 Ctrl+Shift+L 可确认清空会话数据和实时标记。
@@ -167,13 +185,13 @@ pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,gdb,cmake,ninja,qt6-base,qt6-seria
 
 将所用 UCRT64 的 `bin` 目录加入 PATH，确保 `cmake`、`gcc`、`g++` 和 `gdb` 指向同一套工具。用 VS Code 打开包含 `CMakeLists.txt` 和 `.vscode` 的源码根目录，安装 C/C++ 和 CMake Tools 扩展。
 
-在源码根目录运行 `.\Build-UCRT64.cmd`。脚本默认从 `D:\Envi\msys64\ucrt64` 选择工具链，在当前进程设置路径，编译和测试成功后生成 `dist/WaveTrace-1.1.0/`。其他安装位置可作为第一个参数传入，例如 `.\Build-UCRT64.cmd C:\msys64\ucrt64`。
+在源码根目录运行 `.\Build-UCRT64.cmd`。脚本默认从 `D:\Envi\msys64\ucrt64` 选择工具链，在当前进程设置路径，编译和测试成功后生成 `dist/WaveTrace-1.1.1/`。其他安装位置可作为第一个参数传入，例如 `.\Build-UCRT64.cmd C:\msys64\ucrt64`。
 
 **界面回归测试**　装有 Playwright 和 Chromium 时，执行 `node tests/web-ui.cjs`。也可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chrome。日常运行无需 Node.js。
 
 - 按 `Ctrl+Shift+B` 构建 Release，程序生成在 `build/native/WaveTrace.exe`。
-- 选择 `WaveTrace 1.1.0 (Release)`，按 `Ctrl+F5` 编译并运行。
-- 选择 `WaveTrace 1.1.0 (Debug)`，在源码中设置断点，按 `F5` 启动 GDB。调试版单独生成在 `build/debug/`。
+- 选择 `WaveTrace 1.1.1 (Release)`，按 `Ctrl+F5` 编译并运行。
+- 选择 `WaveTrace 1.1.1 (Debug)`，在源码中设置断点，按 `F5` 启动 GDB。调试版单独生成在 `build/debug/`。
 
 使用 Qt Creator 时，打开 [CMakeLists.txt](CMakeLists.txt)，选择 [native-windows 或 native-windows-debug 预设](CMakePresets.json)。修改 `frontend/` 后需重新构建。重新链接前请退出正在使用该构建目录的程序。
 
@@ -186,17 +204,17 @@ ctest --preset native-windows
 cmake --install build/native --prefix dist
 ```
 
-最后一步会把程序、Qt 运行库、插件、WebView2 加载器和第三方声明收集到 `dist/WaveTrace-1.1.0/`。
+最后一步会把程序、Qt 运行库、插件、WebView2 加载器和第三方声明收集到 `dist/WaveTrace-1.1.1/`。
 
 ### 构建 Windows 安装程序
 
-在源码根目录运行 `.\Build-Setup.cmd`，或传入 UCRT64 根目录，例如 `.\Build-Setup.cmd C:\msys64\ucrt64`。脚本先编译、运行原生自检并收集运行库，再用 NSIS 生成 `dist/WaveTrace-v1.1.0-windows-x64-Setup.exe` 并输出 SHA-256。
+在源码根目录运行 `.\Build-Setup.cmd`，或传入 UCRT64 根目录，例如 `.\Build-Setup.cmd C:\msys64\ucrt64`。脚本先编译、运行原生自检并收集运行库，再用 NSIS 生成 `dist/WaveTrace-v1.1.1-windows-x64-Setup.exe` 并输出 SHA-256。
 
 更新检查使用 GitHub 最新正式版的版本标签、安装程序文件名、文件大小及 SHA-256 摘要。发布时请保持标签与安装程序内的版本一致，安装程序大小不超过 256 MiB。
 
 自检覆盖解析与校验、字模和固件、分析和自动化、工程版本校验、录制回放、设备隔离及本机 TCP/UDP/MQTT 回环。另有加速生成的 90,000 帧测试序列，时间戳覆盖一小时，用来核对顺序、数据量与校验。实际硬件长时间运行需另测。第三方运行库声明在随包的 `licenses` 和 `THIRD-PARTY-NOTICES.txt` 中。
 
-在 Windows 中运行 `WaveTrace.exe --screens <目录>` 可在隔离的离线环境中导出 18 张界面截图，其中包含离线示例报文的解析结果。该命令按固定文件名写入，建议使用单独的目录。运行时需要 WebView2，无需连接开发板。
+在 Windows 中运行 `WaveTrace.exe --screens <目录>` 可在隔离的离线环境中导出 19 张界面截图，其中包含离线示例报文的解析结果。该命令按固定文件名写入，建议使用单独的目录。运行时需要 WebView2，无需连接开发板。
 
 ## 源码布局
 

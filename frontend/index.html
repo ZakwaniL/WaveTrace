@@ -11,7 +11,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.1.0</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.1.1</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <section id="updatePanel" role="dialog" aria-labelledby="updateTitle" hidden>
@@ -330,6 +330,83 @@
       <button id="send" class="primary" disabled><i data-icon="send"></i>发送</button>
     </div>
   </section>
+  <section id="serialRate" class="panel" aria-label="串口速率">
+    <div class="bar">
+      <h2><i data-icon="speed"></i>串口速率</h2>
+      <span class="tag">RS-485 · RS-422 · RS-232 · UART</span>
+      <div class="spacer"></div>
+      <button class="quiet" id="rateReset"><i data-icon="reset"></i>恢复示例</button>
+      <button id="rateRead" title="只读取终端中的波特率和帧格式"><i data-icon="plug"></i>读取终端参数</button>
+      <button class="icon" data-screen="tools" title="返回工具箱 · Esc" aria-label="返回工具箱"><i data-icon="close"></i></button>
+    </div>
+    <div class="rate-scroll">
+      <div class="rate-layout">
+        <div class="rate-inputs">
+          <h3>串口参数</h3>
+          <label for="rateBaud">波特率</label>
+          <div id="rateBaudField" class="baud-control"></div>
+          <div class="rate-fields">
+            <label>数据位<select id="rateBits"></select></label>
+            <label>校验<select id="rateParity"></select></label>
+            <label>停止位<select id="rateStop"></select></label>
+          </div>
+          <h3>传输方式</h3>
+          <div class="switch" id="rateMode" role="group" aria-label="传输方式">
+            <button id="rateSingle">单向传输</button><button id="rateRound">请求应答</button>
+          </div>
+          <div class="rate-fields">
+            <label><span id="rateTxLabel">请求长度</span><input id="rateTx" type="number" min="1" max="1000000" required></label>
+            <label id="rateReply"><span id="rateRxLabel">应答长度</span><input id="rateRx" type="number" min="1" max="1000000" required></label>
+          </div>
+          <div class="rate-fields">
+            <label>总等待 (ms)<input id="rateWait" type="number" min="0" max="3600000" step="0.001" required></label>
+            <label>目标频率 (Hz)<input id="rateTarget" type="number" min="0.001" max="1000000" step="0.001" placeholder="选填"></label>
+          </div>
+          <p id="rateHelp"></p>
+          <p id="rateError" role="alert" hidden></p>
+          <p class="rate-local"><i data-icon="shield"></i>试算不会修改终端或发送数据</p>
+        </div>
+        <div class="rate-output">
+          <div id="rateResults" aria-live="polite" aria-atomic="true">
+            <div class="rate-stats">
+              <div>连续传输上限<strong><span id="rateSpeed"></span> <small id="rateUnit"></small></strong></div>
+              <div><span id="rateTimeLabel"></span><strong><span id="rateTime"></span> <small>ms</small></strong></div>
+              <div><span id="rateHzLabel"></span><strong><span id="rateHz"></span> <small>Hz</small></strong></div>
+            </div>
+            <div id="rateVerdict"></div>
+            <div class="rate-section">
+              <h3>字符时序 <span id="rateFrame"></span><small id="rateTiming"></small></h3>
+              <div id="rateWave" role="img"></div>
+              <p id="rateFormula"></p>
+            </div>
+            <div class="rate-section">
+              <h3>波特率对比<small id="rateBreakdown"></small></h3>
+              <table aria-label="相同条件下的速率对比">
+                <thead><tr>
+                  <th>波特率 (bps)</th><th id="rateThroughput"></th>
+                  <th id="rateAverage" title="按完整报文长度计算，含协议开销和等待时间"></th>
+                  <th>周期 (ms)</th><th>上限 (Hz)</th>
+                </tr></thead>
+                <tbody id="rateRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <p id="rateEmpty" hidden>请检查左侧参数，修正后会自动计算。</p>
+          <details id="rateWire">
+            <summary>走线延迟与实测速率</summary>
+            <div class="rate-fields">
+              <label>单程线长 (m)<input type="number" id="rateLength" min="0" max="100000" step="any" value="100" required></label>
+              <label>单位延迟 (ns/m)<input type="number" id="rateDelay" min="0.001" max="10000" step="any" value="5" required></label>
+              <label>实测位宽 (µs)<input type="number" id="rateWidth" min="0.001" max="1000000" step="any" placeholder="例如 104.17"></label>
+            </div>
+            <p id="rateMeasured" role="status"></p>
+            <p>单位延迟请查线缆或 PCB 资料，默认值仅作示例。单程延迟单独列出，未加到每轮耗时中。RS-485 能否稳定通信还取决于收发器、终端匹配、分支和干扰。</p>
+            <p>可让设备发送 0x55，用示波器量数据位内相邻翻转沿的间隔。1,000,000 ÷ 位宽 (µs) 就是估算的 bps。</p>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
   <section id="tools" class="panel">
     <div class="bar studio-bar">
       <h2><i data-icon="toolbox"></i>开发工具箱</h2><span class="tag" id="toolCount"></span>
@@ -419,7 +496,7 @@
     <p>点击图表标题栏的直尺，拖动参考线测量时间、幅值、角度偏差或频率差。频谱默认自动估算采样率。若串口分批到达，请在频谱设置中填写设备实际采样率。</p>
     <p>每个新终端默认只显示收发记录。点「波形」「姿态」或「频谱」展开图表，点对应标题栏的调节按钮进入波形分析、姿态映射或频谱分析设置。</p>
     <p>点收发记录的时钟按钮显示或隐藏时间，原始时间仍保留在报文详情中。单击采样点可定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。</p>
-    <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。可用搜索快速定位 Modbus、蓝牙和硬件计算。</p>
+    <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。搜索「485」打开串口速率，按报文长度和等待时间估算传输周期。</p>
     <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。顶栏的＋可另开窗口并行调试。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>

@@ -451,7 +451,7 @@ bool SessionBridge::selfTest(QString *error) {
         return fail("disconnect and clear channel preview");
 
     // 侧栏按首次出现的顺序去重，所有可固定的工具都能同时保留。
-    const QJsonArray allPins{"7-hid", "mqtt", "tcp", "udp", "ble", "2-1", "2-2", "4-0",
+    const QJsonArray allPins{"7-hid", "mqtt", "tcp", "udp", "ble", "serialRate", "2-1", "2-2", "4-0",
                              "5-0", "5-1", "5-2", "5-3", "5-4", "5-5", "6-0", "7-can"};
     QJsonArray mixedPins{"7-hid", "terminal", "2-0", "4-1", "7-0", "3-0", "3-1", "3-2", "3-3",
                          "5-6", "7-ble", 21, true};

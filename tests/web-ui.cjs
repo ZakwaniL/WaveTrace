@@ -63,8 +63,9 @@ const data = {
 const tests = [];
 const test = (name, run) => tests.push({name, run});
 const communicationTools = ['mqtt','tcp','udp','ble'];
+const webTools = [...communicationTools, 'serialRate'];
 const nativeTools = ['2-1','2-2','4-0','5-0','5-1','5-2','5-3','5-4','5-5','6-0','7-can','7-hid'];
-const toolIds = [...communicationTools, ...nativeTools];
+const toolIds = [...webTools, ...nativeTools];
 const toolCard = id => '#catalog .tool-open[data-tool="' + id + '"]';
 const pinButton = id => '#catalog .pin-tool[data-pin="' + id + '"]';
 const shortcut = id => '#pinList button[data-tool="' + id + '"]';
@@ -846,12 +847,12 @@ test('顶部配置、工具箱回放、终端协议选择与协议编辑器只�
     assert.deepEqual(await messages('connect'), []);
 });
 
-test('工具目录共 16 项，通信页独立打开，CAN 与 HID 请求正确的数据源', async ({nav, loc, view, messages}) => {
+test('工具目录共 17 项，通信和速率页独立打开，CAN 与 HID 请求正确的数据源', async ({nav, loc, view, messages}) => {
     await nav('tools');
     assert.equal(await loc('#catalog [data-page="3"],#catalog [data-pin^="3-"]').count(), 0);
     assert.equal(await loc('#catalog .tool-open').count(), toolIds.length);
     assert.equal(await loc('#catalog .pin-tool').count(), toolIds.length);
-    for (const id of communicationTools) {
+    for (const id of webTools) {
         assert(await loc(pinButton(id)).isVisible());
         await loc(toolCard(id)).click();
         await view(id);
@@ -870,6 +871,89 @@ test('工具目录共 16 项，通信页独立打开，CAN 与 HID 请求正确�
     }
     assert.deepEqual(await messages('page'), nativeTools.map(toolRequest));
     assert.deepEqual(await messages('options'), []);
+});
+
+test('串口速率可按 RS-485 搜索和固定，试算与终端参数互不干扰', async ({nav, loc, state, view, messages}) => {
+    await nav('tools');
+    for (const keyword of ['RS485', 'RS-485']) {
+        await loc('#toolSearch').fill(keyword);
+        assert(await loc(toolCard('serialRate')).isVisible());
+    }
+    await loc(pinButton('serialRate')).click();
+    assert.deepEqual(await messages('options'), [{type:'options', pins:['serialRate']}]);
+    await state({pins:['serialRate']});
+    await loc(shortcut('serialRate')).click();
+    await view('serialRate');
+    assert.equal(await loc('nav button.chosen').getAttribute('data-tool'), 'serialRate');
+    const settings = () => Promise.all(['Baud','Bits','Parity','Stop'].map(key => loc('#rate' + key).inputValue()));
+    assert.deepEqual(await settings(), ['115200','8','N','1']);
+    await loc('#rateBaud').fill('9600');
+    await state({...online, baud:19200, bits:7, parity:'E', stop:2});
+    assert.deepEqual(await settings(), ['9600','8','N','1']);
+    await loc('#rateRead').click();
+    assert.deepEqual(await settings(), ['19200','7','E','2']);
+    for (const type of ['baud','connect','disconnect','send','page']) assert.deepEqual(await messages(type), []);
+});
+
+test('串口速率核对一问一答、单向传输、校验位与不可达的目标频率', async ({nav, loc}) => {
+    await nav('serialRate');
+    const value = async id => Number((await loc('#rate' + id).textContent()).replaceAll(',', ''));
+    assert.equal(await value('Speed'), 11520);
+    assert.equal(await value('Time'), 7.865);
+    assert.equal(await value('Hz'), 127.15);
+    const verdict = (await loc('#rateVerdict').textContent()).replaceAll(',', '');
+    assert.match(verdict, /66000/);
+    assert.match(verdict, /115200/);
+    await loc('#rateParity').selectOption('E');
+    assert.equal(await value('Time'), 8.151);
+    await loc('#rateParity').selectOption('N');
+    await loc('#rateWait').fill('10');
+    assert.match(await loc('#rateVerdict').textContent(), /等待/);
+    await loc('#rateSingle').click();
+    await loc('#rateBaud').fill('9600');
+    assert.equal(await value('Speed'), 960);
+    assert.equal(await value('Time'), 104.167);
+    await loc('#rateTx').fill('1.5');
+    assert(await loc('#rateError').isVisible());
+    assert(await loc('#rateResults').isHidden());
+    await loc('#rateTx').fill('24');
+    assert(await loc('#rateResults').isVisible());
+    assert.equal(await value('Time'), 25);
+    await loc('#rateBaud').fill('0');
+    assert(await loc('#rateBaudError').isVisible());
+    assert(await loc('#rateResults').isHidden());
+});
+
+test('串口速率自定义档位、字符格式、走线延迟和位宽换算', async ({nav, loc, view, page}) => {
+    await nav('serialRate');
+    const current = loc('#rateRows tr.current td');
+    assert.equal(await current.nth(2).textContent(), '4,196.03');
+    await loc('#rateBaud').fill('66000');
+    assert.equal(await loc('#rateRows tr').count(), 3);
+    assert.equal(await current.nth(4).textContent(), '100');
+    assert.match(await loc('#rateVerdict').textContent(), /满足目标/);
+    await loc('#rateBaud').fill('65999');
+    assert.match(await loc('#rateVerdict').textContent(), /低于目标/);
+    await loc('#rateTarget').fill('');
+    assert(await loc('#rateVerdict').isHidden());
+    await loc('#rateBits').selectOption('5');
+    await loc('#rateStop').selectOption('1.5');
+    await loc('#rateParity').selectOption('O');
+    assert.equal(await loc('#rateUnit').textContent(), '字符/s');
+    assert.match(await loc('#rateFormula').textContent(), /8\.5 位/);
+    assert.equal(await loc('#rateWave span').count(), 8);
+    assert.equal(await loc('#rateWave span').nth(6).textContent(), '0');
+    await loc('#rateWire summary').click();
+    await loc('#rateLength').fill('200');
+    await loc('#rateWidth').fill('10');
+    assert.match(await loc('#rateMeasured').textContent(), /单程延迟 1 µs.*100,000 bps/);
+    await loc('#rateWidth').fill('0');
+    assert.doesNotMatch(await loc('#rateMeasured').textContent(), /Infinity|NaN|100,000 bps/);
+    await loc('#rateReset').click();
+    assert.equal(await loc('#rateBaud').inputValue(), '115200');
+    assert.equal(await loc('#rateWidth').inputValue(), '');
+    await page.keyboard.press('Escape');
+    await view('tools');
 });
 
 test('工具检索支持全角字母，回车打开唯一结果并可返回目录', async ({nav, emit, loc, view, page, messages}) => {
@@ -1112,6 +1196,12 @@ for (const [width, height] of [[1000,660],[1280,720],[1440,900],[1920,1080]]) {
         await nav('tools');
         assert(await loc('#terminalBar').isHidden());
         await reachable(['nav button.chosen','#theme','#toolSearch','#catalog .tool-open','#catalog .pin-tool']);
+        const columns = await loc('#catalog .tool-list').evaluateAll(groups =>
+            groups.map(group => getComputedStyle(group).gridTemplateColumns.split(' ').length));
+        assert.deepEqual(columns, [4,4,4,4]);
+        const first = await loc('#protocolTools .tool-card').first().boundingBox();
+        const fifth = await loc('#protocolTools .tool-card').nth(4).boundingBox();
+        assert(fifth.y > first.y && fifth.x === first.x && fifth.width === first.width);
     });
 }
 
@@ -1927,7 +2017,7 @@ async function run(browser, html, fn) {
         await emit({type:'ports', ports:[]});
         const view = name => loc('#panels[data-screen="' + name + '"]').waitFor({state:'visible'});
         const nav = async name => {
-            const fromCatalog = communicationTools.includes(name);
+            const fromCatalog = webTools.includes(name);
             const target = fromCatalog ? 'tools' : name;
             await loc('nav > button[data-screen="' + target + '"]').click();
             if (fromCatalog) {

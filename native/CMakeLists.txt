@@ -80,6 +80,9 @@ target_sources(WaveTrace PRIVATE
 if(WIN32)
     target_sources(WaveTrace PRIVATE windows.rc transport/winble.h transport/winble.cpp
                    web/web_host.h web/web_host.cpp tests/web_capture.h tests/web_capture.cpp)
+    # Ninja 增量构建时显式跟踪 windres 引用的文件，确保 EXE 属性与发布版本一致。
+    set_property(SOURCE windows.rc TARGET_DIRECTORY WaveTrace APPEND PROPERTY OBJECT_DEPENDS
+                 "${CMAKE_CURRENT_SOURCE_DIR}/release.h" "${PROJECT_SOURCE_DIR}/assets/wavetrace.ico")
     set(webview_sdk "${PROJECT_SOURCE_DIR}/third_party/webview2")
     target_include_directories(WaveTrace SYSTEM PRIVATE "${webview_sdk}")
     target_link_libraries(WaveTrace PRIVATE ole32 uuid)

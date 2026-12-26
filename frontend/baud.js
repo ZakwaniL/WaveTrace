@@ -1,10 +1,12 @@
-// 两个串口入口共用同一控件。范围和预设来自 C++ 握手，输入框始终可直接编辑。
+// 串口设置和速率试算共用同一控件。范围和预设来自 C++ 握手，输入框始终可直接编辑。
 (() => {
     'use strict';
     let rates = [], min, max;
     const shortcuts = [9600, 115200, 460800, 921600];
 
     window.BaudControl = class BaudControl {
+        static get maximum() { return max; }
+
         static configure(state) {
             rates = state.baudRates;
             min = state.baudMin;

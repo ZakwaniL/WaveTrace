@@ -17,7 +17,8 @@
             ['2-1','校验计算','shield','CRC 参数 · LRC · 帧尾校验'],
             ['2-2','Modbus 调试','net','RTU · ASCII · TCP · 轮询'],
             ['7-can','CAN 调试','can','CAN FD · 位速率 · 帧 ID'],
-            ['7-hid','USB HID','usb','设备枚举 · 报告 ID · 载荷']
+            ['7-hid','USB HID','usb','设备枚举 · 报告 ID · 载荷'],
+            ['serialRate','串口速率','speed','RS-485 · 波特率 · 轮询周期','UART RS-232 RS-422 baud bps 吞吐量 位宽 线长 速率计算 传输耗时']
         ],
         hardwareTools: [
             ['5-0','字节与位','binary','进制 · 大小端 · 浮点 · 位域'],
@@ -33,12 +34,12 @@
         ]
     };
     const analysis = [['波形分析','pulse'],['姿态映射','axis'],['频谱分析','spectrum']];
-    const catalog = new Map(Object.values(tools).flat().map(([key,label,icon,description]) => {
+    const catalog = new Map(Object.values(tools).flat().map(([key,label,icon,description,keywords = '']) => {
         const [group,section] = key.split('-');
-        // 通信视图在网页内切换，其余工具由原生工作台返回表单。
+        // 无分组编号的工具在网页内切换，其余工具由原生工作台返回表单。
         const route = section === undefined ? null : {group:Number(group),tab:Number(section) || 0};
         if (group === '7') route.source = section;
-        return [key,{key,label,icon,description,route}];
+        return [key,{key,label,icon,description,keywords,route}];
     }));
     const glyph = name => {
         const node = document.createElement('i');
@@ -95,10 +96,10 @@
             const search = $('toolSearch');
             this.pins = [];
             this.pinButtons = new Map();
-            const normalized = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+            const normalized = text => text.normalize('NFKC').toLowerCase().replace(/[\s-]+/g,'');
             for (const [id, entries] of Object.entries(tools)) {
                 for (const [key] of entries) {
-                    const {label, icon, description, route} = catalog.get(key);
+                    const {label, icon, description, keywords, route} = catalog.get(key);
                     const card = document.createElement('div');
                     card.className = 'tool-card';
                     const open = document.createElement('button');
@@ -109,6 +110,7 @@
                         open.dataset.tab = route.tab;
                     }
                     open.title = label + ' · ' + description;
+                    card.dataset.search = normalized(open.title + ' ' + keywords);
                     const body = document.createElement('span'), info = document.createElement('small');
                     info.textContent = description;
                     body.append(label,info);
@@ -136,7 +138,7 @@
                 for (const id of Object.keys(tools)) {
                     const cards = Array.from($(id).children);
                     for (const card of cards) {
-                        card.hidden = !normalized(card.firstElementChild.title).includes(query);
+                        card.hidden = !card.dataset.search.includes(query);
                         if (!card.hidden) ++count;
                     }
                     $(id).parentElement.hidden = cards.every(card => card.hidden);

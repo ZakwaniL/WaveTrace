@@ -58,6 +58,7 @@
     const mqtt = new MqttView(post, toast);
     const channels = new ChannelViews(post, toast);
     const spectrum = new SpectrumView(post, toast);
+    const serialRate = new SerialRateView(() => state);
 
     function updateAngles() {
         const angles = attitude.angles;
@@ -95,6 +96,7 @@
         panes.refresh();
         workbenchMotion.select(view, studio.selection(view));
         if (view === 'mqtt') mqtt.render();
+        if (view === 'serialRate') serialRate.open();
         channels.show(view);
         requestAnimationFrame(() => { scope.draw(); attitude.draw(); });
     }
@@ -255,6 +257,7 @@
             if (!$('channelList').hidden) $('channelList').hidden = true;
             else if (!panes.escape()) {
                 if (panes.view === 'studio') $('back').click();
+                else if (panes.view === 'serialRate') screen('tools');
                 else screen('terminal');
             }
         } else if (e.ctrlKey && e.shiftKey && e.code === 'KeyL' && !state.replay) {
@@ -296,7 +299,7 @@
         const msg = event.data;
         switch (msg.type) {
         case 'panel': studio.render(msg); break;
-        case 'home': screen(['mqtt','tools','tcp','udp','ble'].includes(msg.view) ? msg.view : 'terminal', false); break;
+        case 'home': screen(['mqtt','tools','tcp','udp','ble','serialRate'].includes(msg.view) ? msg.view : 'terminal', false); break;
         case 'logReset': terminal.reset(); break;
         case 'focus': panes.revealLog(); terminal.reveal(msg.id); break;
         case 'state': paintState(msg); break;

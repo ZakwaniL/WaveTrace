@@ -108,8 +108,6 @@ kbd {
 .pin-tip { display:flex; align-items:center; gap:7px; margin:0 0 21px; color:var(--hint); font-size:13px; }
 .pin-tip i { width:16px; color:var(--mint); }
 .tool-list { display:grid; gap:10px; grid-template-columns:repeat(4,minmax(0,1fr)); }
-@media (max-width:1330px) { .tool-list { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-@media (max-width:1030px) { .tool-list { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .tool-card {
     min-width:0; display:flex; align-items:center; gap:2px; border-radius:10px;
     border:1px solid var(--edge); background:var(--field); padding-right:9px;
@@ -129,6 +127,13 @@ kbd {
 .tool-card button.pin-tool { background:transparent; border:0; color:var(--hint); }
 .tool-card button.pin-tool[aria-pressed="true"] { background:var(--chip); color:var(--mint); }
 .pin-tool[aria-pressed="true"] svg { fill:var(--mint); }
+@media (max-width:1330px) {
+    .tool-list { gap:8px; }
+    .tool-card { padding-right:5px; }
+    .tool-card button.tool-open, .tool-card button.tool-open:hover:not(:disabled) { padding-left:9px; gap:8px; }
+    .tool-card .tool-open i { width:30px; height:30px; padding:6px; }
+    .tool-list small { white-space:normal; line-height:1.3; margin-top:4px; text-wrap:balance; word-break:keep-all; }
+}
 #quickCheck { margin:22px auto 0; background:var(--bar); border:1px solid var(--edge); padding:16px; border-radius:10px; }
 #quickCheck summary { cursor:pointer; font-size:14px; }
 #quickCheck[open] summary { margin-bottom:14px; }

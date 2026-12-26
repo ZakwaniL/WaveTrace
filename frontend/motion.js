@@ -35,7 +35,7 @@
         group.setAttribute('data-slide','');
     }
 
-    const selector = 'nav, #pinList, #terminal .switch, #tcpMode';
+    const selector = 'nav, #pinList, #terminal .switch, #tcpMode, #rateMode';
     const groups = document.querySelectorAll(selector);
     const sizes = new ResizeObserver(entries => {
         for (const entry of entries) position(entry.target);

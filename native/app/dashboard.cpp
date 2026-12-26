@@ -19,13 +19,14 @@ QString dashboardHtml() {
                                         resource("update.css") + resource("mqtt.css") +
                                         resource("motion.css") + resource("channels.css") +
                                         resource("panes.css") + resource("scope-guides.css") +
-                                        resource("angle-guides.css") + resource("spectrum.css") + "</style>");
+                                        resource("angle-guides.css") + resource("spectrum.css") +
+                                        resource("serial-rate.css") + "</style>");
     QString scripts;
     for (const auto *name : {"icons.js", "scope-guides.js", "angle-guides.js", "scope.js",
                              "attitude.js", "terminal.js", "canvas.js", "baud.js",
                              "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js",
                              "update.js", "motion.js", "mqtt.js", "channels.js", "spectrum.js",
-                             "panes.js", "app.js"}) {
+                             "panes.js", "serial-rate.js", "app.js"}) {
         scripts += "<script>" + resource(name) + "</script>\n";
     }
     html.replace("<!-- scripts -->", scripts);
