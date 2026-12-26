@@ -13,8 +13,8 @@
 
 namespace {
 QSettings updateSettings() {
-    // 检查偏好独立于具体版本的工作台配置，升级后仍尊重用户的选择。
-    return QSettings(QStringLiteral("WaveTrace"), QStringLiteral("Updates"));
+    // 正式版独立保存检查偏好和最近一次检查时间。
+    return QSettings(QStringLiteral("WaveTrace"), QStringLiteral("DesktopUpdates"));
 }
 
 bool autoEnabled() {

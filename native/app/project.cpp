@@ -43,7 +43,8 @@ QWidget *Workbench::projects() {
 }
 // 本机工作区恢复和手动打开使用同一规则，在切换设备或修改当前会话前完成检查。
 bool Workbench::isCurrentProject(const QJsonObject &obj) {
-    return obj["version"] == WaveTraceRelease::version && obj["link"].isObject() &&
+    return obj["schema"] == WaveTraceRelease::projectFormat &&
+           obj["appVersion"] == WaveTraceRelease::version && obj["link"].isObject() &&
            obj["protocol"].isObject() && obj["analysis"].isObject() && obj["automation"].isObject() &&
            obj["commands"].isArray();
 }
@@ -53,7 +54,8 @@ QJsonObject Workbench::project() const {
     for (int i = 0; i < commands->count(); i++)
         list.append(QJsonObject{{"title", commands->itemText(i)},
                                 {"hex", hexBytes(commands->itemData(i).toByteArray())}});
-    return {{"version", WaveTraceRelease::version},
+    return {{"schema", WaveTraceRelease::projectFormat},
+            {"appVersion", WaveTraceRelease::version},
             {"name", projectName->text()},
             {"link", link->settings()},
             {"protocol", protocol->settings()},

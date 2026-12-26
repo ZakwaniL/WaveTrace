@@ -12,8 +12,21 @@
     };
     const names = {scope:'实时波形', axis:'三轴姿态', spectrum:'频谱', terminal:'收发记录', studio:'工具面板'};
     const solo = {scope:'plot',axis:'triad',spectrum:'fft',terminal:'log'};
-    const defaults = {splitX:58,splitY:60};
     const clamp = (n, min, max) => Math.max(min,Math.min(n,max));
+
+    // 宽度只属于当前图表组合。清除手动权重后，网格扣除分隔条再均分剩余空间。
+    function chartWidths(root, widths = []) {
+        for (let i = 0; i < 3; ++i) {
+            const key = '--chart' + i;
+            if (widths[i]) root.style.setProperty(key, widths[i] + 'fr');
+            else root.style.removeProperty(key);
+        }
+        for (const [i,id] of ['splitX','splitX2'].entries()) {
+            const percent = widths[i+1] ? Math.round(100 * widths[i] / (widths[i] + widths[i+1])) : 50;
+            $(id).setAttribute('aria-valuenow', String(percent));
+            $(id).setAttribute('aria-valuetext', percent + '%');
+        }
+    }
 
     function control(bar, action, handler) {
         const button = document.createElement('button');
@@ -50,18 +63,17 @@
         bar.title = title + ' · 拖动调整，双击复位';
         parent.append(bar);
         const point = e => horizontal ? e.clientY : e.clientX;
+        const chart = id === 'splitX' || id === 'splitX2';
         let drag, value;
         function set(v, persist = false, range = null) {
             if (!Number.isInteger(v) || v < 10 || v > 90) return;
             if (range?.widths) {
-                // 三图并排时只改变相邻的两个面板，保持远侧面板的宽度。
+                // 拖动时只改变相邻两图的宽度。
                 const widths = range.widths.slice();
                 const left = id === 'splitX' ? 0 : 1;
                 widths[left] = range.pixels * v / 100;
                 widths[left+1] = range.pixels - widths[left];
-                widths.forEach((n,i) => parent.style.setProperty('--chart' + i,n + 'fr'));
-                bar.setAttribute('aria-valuenow',String(v));
-                bar.setAttribute('aria-valuetext',v + '%');
+                chartWidths(parent,widths);
                 return;
             }
             value = v;
@@ -80,9 +92,9 @@
             const max = Math.min(90,Math.floor((pixels-b) * 100 / pixels));
             bar.setAttribute('aria-valuemin',String(min));
             bar.setAttribute('aria-valuemax',String(max));
-            const triple = (id === 'splitX' || id === 'splitX2') && parent.dataset.charts === '3';
-            return {pixels, min, max, start:first[key],
-                widths:triple ? layouts.allCharts.map(name => $(name).offsetWidth) : null};
+            const widths = chart ? layouts[parent.dataset.layout].filter(name => name !== 'terminal')
+                .map(name => $(name).offsetWidth) : null;
+            return {pixels, min, max, start:first[key], widths};
         }
         bar.onpointerdown = e => {
             if (e.button !== 0 || !e.isPrimary) return;
@@ -102,17 +114,10 @@
             drag = null;
         };
         bar.onpointercancel = () => {
-            if (drag?.widths) drag.widths.forEach((n,i) => parent.style.setProperty('--chart' + i,n + 'fr'));
+            if (drag?.widths) chartWidths(parent,drag.widths);
             else if (drag) set(drag.previous);
         };
-        const reset = () => {
-            if (!bounds().widths) return set(initial,true);
-            for (let i=0; i<3; ++i) parent.style.removeProperty('--chart' + i);
-            for (const [name,pct] of [['splitX',55],['splitX2',50]]) {
-                $(name).setAttribute('aria-valuenow',String(pct));
-                $(name).setAttribute('aria-valuetext',pct + '%');
-            }
-        };
+        const reset = () => chart ? chartWidths(parent) : set(initial,true);
         bar.ondblclick = reset;
         bar.onkeydown = e => {
             const step = e.shiftKey ? 10 : 2;
@@ -124,7 +129,7 @@
             else return;
             e.preventDefault();
         };
-        set(initial);
+        if (!chart) set(initial);
         return v => { if (!drag) set(v); };
     }
 
@@ -134,7 +139,6 @@
             this.changed = changed;
             this.save = props => post('options',props);
             this.buttons = {};
-            this.dividers = {};
             this.previous = null;
             for (const id of [...layouts.all,'studio']) {
                 const bar = $(id).querySelector('.bar');
@@ -146,15 +150,15 @@
             for (const b of $('paneShelf').children) b.onclick = () => this.toggle(b.dataset.restore);
             const horizontalPair = i => {
                 const charts = this.charts;
-                const min = charts.length === 3 ? {scope:286,axis:256,spectrum:268} :
+                const min = charts.length === 3 ? {scope:268,axis:256,spectrum:268} :
                     {scope:395,axis:303,spectrum:charts[0] === 'axis' ? 300 : 303};
                 const a = charts[i], b = charts[i+1];
                 return [$(a),$(b),min[a],min[b]];
             };
-            this.dividers.splitX = divider(this.root,'splitX',false,'调整图表宽度',defaults.splitX,
-                () => horizontalPair(0),splitX => this.save({splitX}));
+            divider(this.root,'splitX',false,'调整图表宽度',50,() => horizontalPair(0));
             divider(this.root,'splitX2',false,'调整姿态和频谱宽度',50,() => horizontalPair(1));
-            this.dividers.splitY = divider(this.root,'splitY',true,'调整图表和收发记录高度',defaults.splitY,
+            chartWidths(this.root);
+            this.setHeight = divider(this.root,'splitY',true,'调整图表和收发记录高度',60,
                 () => [$(this.charts[0]),$('terminal'),225,148],splitY => this.save({splitY}));
             divider(this.root,'splitStudio',true,'调整工具和收发记录高度',58,() =>
                 this.root.dataset.group === '1' ? [$('terminal'),$('studio'),140,155] :
@@ -171,14 +175,17 @@
 
         sync(s, old) {
             if (s.layout !== old.layout) this.set(s.layout,false);
-            for (const key in this.dividers)
-                if (s[key] !== old[key]) this.dividers[key](s[key]);
+            if (s.splitY !== old.splitY) this.setHeight(s.splitY);
         }
-        set(value, persist = true) {
+        set(value, persist = true, restoring = false) {
             if (!Object.hasOwn(layouts,value) || this.root.dataset.layout === value) return;
+            const before = this.charts;
             this.previous = persist && this.shown.length > 1 && layouts[value].length === 1 ?
                 this.root.dataset.layout : null;
             this.root.dataset.layout = value;
+            const after = this.charts;
+            if (!restoring && after.length > 1 && before.join() !== after.join())
+                chartWidths(this.root);
             this.refresh();
             this.changed();
             if (persist) this.save({layout:value});
@@ -193,7 +200,9 @@
             if (this.view === 'studio') {
                 this.linkedFocus = this.linkedFocus ? '' : id;
                 this.refresh();
-            } else this.set(this.shown.length === 1 ? (this.previous || (id === 'terminal' ? 'all' : 'log')) : solo[id]);
+            } else if (this.shown.length > 1) this.set(solo[id]);
+            else if (this.previous) this.set(this.previous, true, true);
+            else this.set(id === 'terminal' ? 'all' : 'log');
         }
         refresh() {
             const linked = this.view === 'studio' && this.root.classList.contains('linked');
@@ -251,7 +260,7 @@
         }
         escape() {
             if (this.view === 'terminal') {
-                this.set(this.previous || 'log');
+                this.set(this.previous || 'log', true, true);
                 return true;
             }
             if (this.view === 'studio' && this.linkedFocus) {

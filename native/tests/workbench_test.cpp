@@ -36,8 +36,19 @@ bool Workbench::selfTest(QString &error) {
     projectName->setText("测试工程");
     commands->addItem("read", QByteArray("abc"));
     const auto saved = project();
-    if (!isCurrentProject(saved) || saved["version"] != WaveTraceRelease::version)
+    if (!isCurrentProject(saved) || saved["schema"] != WaveTraceRelease::projectFormat ||
+        saved["appVersion"] != WaveTraceRelease::version || saved.contains("version"))
         return fail("project version");
+    auto legacy = saved;
+    legacy.remove("schema");
+    if (isCurrentProject(legacy))
+        return fail("project without schema");
+    legacy.remove("appVersion");
+    for (const auto version : {"1.0.0", "1.1.0", "1.1.1"}) {
+        legacy["version"] = version;
+        if (isCurrentProject(legacy) || QStringLiteral("WaveTrace-") + version == WaveTraceRelease::applicationId)
+            return fail("legacy project or application identifier");
+    }
     if (!atomicWrite(p, QJsonDocument(saved).toJson(), error))
         return false;
     projectName->setText("尚未打开");
@@ -54,7 +65,7 @@ bool Workbench::selfTest(QString &error) {
     for (const QJsonValue &version : QJsonArray{5, 1, "0.9.0", "99.0.0", QJsonValue::Null}) {
         auto other = saved;
         other["name"] = "不应载入";
-        other["version"] = version;
+        other["appVersion"] = version;
         if (!atomicWrite(rejected, QJsonDocument(other).toJson(), error))
             return false;
         openFile(rejected);

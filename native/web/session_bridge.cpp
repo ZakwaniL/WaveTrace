@@ -148,7 +148,6 @@ void SessionBridge::publishState() {
         {"design", owner->design},
         {"layout", terminalLayout},
         {"timestamps", timestamps},
-        {"splitX", splitX},
         {"splitY", splitY},
         {"pins", QJsonArray::fromStringList(pinnedTools())},
         {"split", owner->split},

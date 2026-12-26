@@ -67,7 +67,7 @@ private:
     Workbench *const owner;
     QString terminalLayout = "log";
     bool timestamps = true, spectrumVisible = true;
-    int splitX = 58, splitY = 60;
+    int splitY = 60;
     QStringList temporaryPins;
     QTimer timer;
     bool active = false, ready = false, handling = false, needsReset = true;

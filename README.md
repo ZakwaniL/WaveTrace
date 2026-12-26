@@ -2,16 +2,18 @@
 
 面向 Windows x64 的嵌入式开发工具箱。把开发板发来的数据画成波形，单击异常点就能找到对应报文。录下原始数据和解析规则后，断开设备也能回放排查。
 
-**[下载 WaveTrace 1.1.1 · Windows x64 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.1.1/WaveTrace-v1.1.1-windows-x64-Setup.exe)**　·　[发布记录](https://github.com/ZakwaniL/WaveTrace/releases)　·　[快速开始](#快速开始)　·　[功能索引](#功能索引)　·　[开发与构建](#开发与构建)
+**[下载 WaveTrace 1.0.0 · Windows x64 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.0.0/WaveTrace-v1.0.0-windows-x64-Setup.exe)**　·　[发布记录](https://github.com/ZakwaniL/WaveTrace/releases)　·　[快速开始](#快速开始)　·　[功能索引](#功能索引)　·　[开发与构建](#开发与构建)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/web-night.png">
-  <img alt="WaveTrace 1.1.1 终端，收发记录上方可展开波形、姿态和频谱" src="docs/web-workbench.png">
+  <img alt="WaveTrace 1.0.0 终端，波形、三轴姿态和频谱等宽排列，下方显示收发记录" src="docs/web-terminal-all.png">
 </picture>
 
-## 1.1.1 新增串口速率计算
+## WaveTrace 1.0.0 首个正式版
 
-在 **工具箱** 搜索 `485`，就能对比 9600 和 115200 bps 下每包要发多久、每秒能轮询多少次。填入目标频率，还可以反推所需的最低波特率。工具箱按四列排列，17 项工具都可以固定到侧栏。
+**边收数据，边看图。** 在终端展开波形、三轴姿态和频谱，任意两张图平分宽度，三张图各占三分之一。拖动分隔线可以给某张图留出更多空间，双击分隔线就能恢复等宽。
+
+**估算 RS-485 轮询速度。** 在工具箱搜索 `485`，就能对比 9600 和 115200 bps 下每包要发多久、每秒能轮询多少次。填入目标频率，还可以反推所需的最低波特率。工具箱按四列排列，17 项工具都可以固定到侧栏。
 
 ![串口速率计算器，对比请求应答的耗时、平均收发量与轮询频率](docs/web-serial-rate.png)
 
@@ -29,7 +31,7 @@
 
 ## 快速开始
 
-下载并双击 `WaveTrace-v1.1.1-windows-x64-Setup.exe`，跟随中文向导选择安装位置。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\WaveTrace`，无需管理员权限。完成时可勾选创建桌面快捷方式，之后也可从开始菜单启动。卸载请打开 Windows 设置中的 **应用 → 已安装的应用**。
+下载并双击 `WaveTrace-v1.0.0-windows-x64-Setup.exe`，跟随中文向导选择安装位置。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\WaveTrace`，无需管理员权限。完成时可勾选创建桌面快捷方式，之后也可从开始菜单启动。卸载请打开 Windows 设置中的 **应用 → 已安装的应用**。
 
 运行需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，无需另装 Qt 或 Node.js。
 
@@ -50,13 +52,15 @@
 
 新窗口默认只显示[收发记录](docs/web-terminal-log.png)。点解析设置旁的 [波形](docs/web-terminal-wave.png)、[姿态](docs/web-terminal-axis.png) 或[频谱](docs/web-terminal-spectrum.png)即可展开图表。三张图可以同时打开，下方保留收发区。点图表标题栏的调节按钮进入对应的波形分析、姿态映射或频谱分析设置。
 
-点减号收起面板，拖动分隔线调整大小，双击分隔线恢复默认比例。双击面板标题或点放大图标可单独查看，再点一次或按 `Esc` 回到原组合。切换布局保留收发记录和发送草稿。点收发记录标题栏的时钟按钮可以[隐藏收发时间](docs/web-terminal-no-time.png)，再次点击恢复。程序记住这个选择，报文详情、录制、导出和分析所用的时间不变。
+点减号收起面板。每次增减图表时，两张图各占一半宽度，三张图各占三分之一。拖动分隔线可调整大小，双击竖向分隔线恢复等宽。双击面板标题或点放大图标可单独查看，再点一次或按 `Esc` 还原先前的组合和宽度。收发区高度单独保存。
+
+切换布局保留收发记录和发送草稿。点收发记录标题栏的时钟按钮可以[隐藏收发时间](docs/web-terminal-no-time.png)，再次点击恢复。程序记住这个选择，报文详情、录制、导出和分析所用的时间不变。
 
 也可以用键盘快速展开图表：`Alt+1` 同时展开波形和姿态，`Alt+2` 只展开波形，`Alt+3` 只展开姿态，这几种布局都保留下方收发记录；`Alt+4` 直接打开点阵字库。
 
 选择 **文本遥测**，逐行发送 `roll=15,pitch=10,yaw=30` 并以 LF 或 CRLF 结尾，即可同时查看三条角度曲线和空间姿态。下图是用离线示例数据生成的预览。
 
-![波形、三轴姿态、频谱与原始串口报文](docs/web-terminal-all.png)
+![文本遥测示例，查看波形、三轴姿态和原始报文](docs/web-terminal-example.png)
 
 **查看频谱**　选择频谱通道，观察峰值频率、线性幅值和频率分辨率。点直尺并拖动 A、B 线测量频差，方向键可以逐个频点调整。打开[频谱分析设置](docs/web-spectrum.png)可选 32 至 8192 点、Hann 窗或矩形窗，也可去直流、暂停、导出 CSV。默认根据接收时间估算采样率。设备按固定间隔采样、串口分批发送时，请填写设备实际采样率。图中的示例使用 25 Hz 采样率和 1024 点 FFT。
 
@@ -185,13 +189,13 @@ pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,gdb,cmake,ninja,qt6-base,qt6-seria
 
 将所用 UCRT64 的 `bin` 目录加入 PATH，确保 `cmake`、`gcc`、`g++` 和 `gdb` 指向同一套工具。用 VS Code 打开包含 `CMakeLists.txt` 和 `.vscode` 的源码根目录，安装 C/C++ 和 CMake Tools 扩展。
 
-在源码根目录运行 `.\Build-UCRT64.cmd`。脚本默认从 `D:\Envi\msys64\ucrt64` 选择工具链，在当前进程设置路径，编译和测试成功后生成 `dist/WaveTrace-1.1.1/`。其他安装位置可作为第一个参数传入，例如 `.\Build-UCRT64.cmd C:\msys64\ucrt64`。
+在源码根目录运行 `.\Build-UCRT64.cmd`。脚本默认从 `D:\Envi\msys64\ucrt64` 选择工具链，在当前进程设置路径，编译和测试成功后生成 `dist/WaveTrace-1.0.0/`。其他安装位置可作为第一个参数传入，例如 `.\Build-UCRT64.cmd C:\msys64\ucrt64`。
 
 **界面回归测试**　装有 Playwright 和 Chromium 时，执行 `node tests/web-ui.cjs`。也可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chrome。日常运行无需 Node.js。
 
 - 按 `Ctrl+Shift+B` 构建 Release，程序生成在 `build/native/WaveTrace.exe`。
-- 选择 `WaveTrace 1.1.1 (Release)`，按 `Ctrl+F5` 编译并运行。
-- 选择 `WaveTrace 1.1.1 (Debug)`，在源码中设置断点，按 `F5` 启动 GDB。调试版单独生成在 `build/debug/`。
+- 选择 `WaveTrace 1.0.0 (Release)`，按 `Ctrl+F5` 编译并运行。
+- 选择 `WaveTrace 1.0.0 (Debug)`，在源码中设置断点，按 `F5` 启动 GDB。调试版单独生成在 `build/debug/`。
 
 使用 Qt Creator 时，打开 [CMakeLists.txt](CMakeLists.txt)，选择 [native-windows 或 native-windows-debug 预设](CMakePresets.json)。修改 `frontend/` 后需重新构建。重新链接前请退出正在使用该构建目录的程序。
 
@@ -204,11 +208,11 @@ ctest --preset native-windows
 cmake --install build/native --prefix dist
 ```
 
-最后一步会把程序、Qt 运行库、插件、WebView2 加载器和第三方声明收集到 `dist/WaveTrace-1.1.1/`。
+最后一步会把程序、Qt 运行库、插件、WebView2 加载器和第三方声明收集到 `dist/WaveTrace-1.0.0/`。
 
 ### 构建 Windows 安装程序
 
-在源码根目录运行 `.\Build-Setup.cmd`，或传入 UCRT64 根目录，例如 `.\Build-Setup.cmd C:\msys64\ucrt64`。脚本先编译、运行原生自检并收集运行库，再用 NSIS 生成 `dist/WaveTrace-v1.1.1-windows-x64-Setup.exe` 并输出 SHA-256。
+在源码根目录运行 `.\Build-Setup.cmd`，或传入 UCRT64 根目录，例如 `.\Build-Setup.cmd C:\msys64\ucrt64`。脚本先编译、运行原生自检并收集运行库，再用 NSIS 生成 `dist/WaveTrace-v1.0.0-windows-x64-Setup.exe` 并输出 SHA-256。
 
 更新检查使用 GitHub 最新正式版的版本标签、安装程序文件名、文件大小及 SHA-256 摘要。发布时请保持标签与安装程序内的版本一致，安装程序大小不超过 256 MiB。
 

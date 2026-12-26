@@ -39,9 +39,8 @@ void SessionBridge::restoreLayout() {
     if (owner->temporary)
         return;
     QSettings settings;
-    // 新会话始终从纯终端开始，只恢复分隔比例和时间戳偏好。
+    // 图表每次展开时均分宽度，只恢复上下高度比例和时间戳偏好。
     timestamps = settings.value("timestamps", true).toBool();
-    splitX = splitPercent(settings.value("splitX").toString().toInt(), splitX);
     splitY = splitPercent(settings.value("splitY").toString().toInt(), splitY);
 }
 
@@ -181,15 +180,11 @@ void SessionBridge::options(const QJsonObject &obj) {
         owner->analysis->setSpectrumChannel(obj["spectrumChannel"].toString());
     if (paused.isBool() && paused.toBool())
         owner->analysis->setSpectrumPaused(true);
-    const auto updateSplit = [&](const QString &name, int &current) {
-        const int next = splitPercent(obj[name].toInt(), current);
-        if (next != current) {
-            current = next;
-            savePreference(owner->temporary, name, current);
-        }
-    };
-    updateSplit("splitX", splitX);
-    updateSplit("splitY", splitY);
+    const int nextHeight = splitPercent(obj["splitY"].toInt(), splitY);
+    if (nextHeight != splitY) {
+        splitY = nextHeight;
+        savePreference(owner->temporary, "splitY", splitY);
+    }
     if (obj["pins"].isArray()) {
         const auto pins = validatedPins(obj["pins"].toArray());
         auto &current = pinnedTools();

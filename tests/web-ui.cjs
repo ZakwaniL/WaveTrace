@@ -46,7 +46,7 @@ const initial = {
     design:'mist', split:false, sidebar:true, raw:false, direction:'', search:'', display:'文本',
     encoding:'UTF-8', caption:'串口 UART', rx:0, tx:0, rate:0, mode:'auto', project:'离线测试',
     port:'', baud:115200, bits:8, parity:'N', stop:1, flow:'无', layout:'log', timestamps:true,
-    splitX:58, splitY:60, pins:[]
+    splitY:60, pins:[]
 };
 const online = {active:true, ready:true, port:'COM42', caption:'COM42', rx:1024, tx:56, rate:2048};
 const replay = {replay:true, active:false, ready:false, caption:'离线回放'};
@@ -675,7 +675,14 @@ const sliderValue = async slider => {
     return Number(value);
 };
 
-test('拖动分隔条分别调整宽高，保存比例，双击重置并保留收发记录', async ({page, loc, state, emit, messages}) => {
+async function checkEqualCharts(loc, name) {
+    const ids = visiblePanes[name].filter(id => id !== 'terminal');
+    if (ids.length < 2) return;
+    const widths = await Promise.all(ids.map(async id => (await loc('#' + id).boundingBox()).width));
+    assert(Math.max(...widths) - Math.min(...widths) <= 1, name + ' 图表宽度不等 ' + widths.join(', '));
+}
+
+test('拖动分隔条仅保存高度，双击恢复等宽并保留收发记录', async ({page, loc, state, emit, messages}) => {
     await page.emulateMedia({reducedMotion:'reduce'});
     await loc('html.still').waitFor();
     await state({...online, layout:'split'});
@@ -684,29 +691,35 @@ test('拖动分隔条分别调整宽高，保存比例，双击重置并保留�
     const saved = async key => (await messages('options')).filter(m => key in m).at(-1)?.[key];
     const start = await size();
     await dragDivider(page, 'X', 80);
-    const wide = await size(), splitX = await saved('splitX');
+    const wide = await size(), splitX = await sliderValue(loc('#splitX'));
     assert(wide.width > start.width + 40 && Math.abs(wide.height - start.height) < 2);
-    assert(Number.isFinite(splitX) && splitX > 58 && splitX <= 90);
+    assert(splitX > 50 && splitX <= 90);
     await dragDivider(page, 'Y', -60);
     const short = await size(), splitY = await saved('splitY');
     assert(short.height < start.height - 30 && Math.abs(short.width - wide.width) < 2);
     assert(Number.isFinite(splitY) && splitY >= 10 && splitY < 60);
-    await state({splitX,splitY});
+    await state({splitY,rx:1250});
+    assert.equal((await size()).width, wide.width);
+    await loc(paneButton('scope','zoom')).click();
+    await page.keyboard.press('Escape');
+    assert.equal((await size()).width, wide.width);
     await loc('#splitX').dblclick();
-    assert.equal(await saved('splitX'), 58);
+    await checkEqualCharts(loc, 'split');
+    assert.equal(await sliderValue(loc('#splitX')), 50);
     await loc('#splitY').dblclick();
     assert.equal(await saved('splitY'), 60);
     const reset = await size();
     assert(Math.abs(start.width - reset.width) < 2 && Math.abs(start.height - reset.height) < 2);
-    for (const [id,key,initial] of [['splitX','ArrowLeft',58],['splitY','ArrowUp',60]]) {
+    for (const [id,key,initial] of [['splitX','ArrowLeft',50],['splitY','ArrowUp',60]]) {
         const bar = loc('#' + id);
         assert.equal(await bar.getAttribute('role'), 'separator');
         await bar.press(key);
         assert.equal(await sliderValue(bar), initial - 2);
-        assert.equal(await saved(id), initial - 2);
+        if (id === 'splitY') assert.equal(await saved(id), initial - 2);
         await bar.press('Home');
         assert.equal(await sliderValue(bar), initial);
     }
+    assert.equal(await saved('splitX'), undefined);
     assert.equal(await loc('#log .line').count(), 3);
     assert.deepEqual(await messages('send'), []);
     assert.deepEqual(await messages('page'), []);
@@ -727,19 +740,41 @@ test('三图布局拖动分隔条只改变相邻两图，双击恢复原宽度',
     const second = await widths();
     assert(second[1] > first[1] + 25 && second[2] < first[2] - 25);
     assert(Math.abs(second[0] - first[0]) < 2, '右侧拖动不应改变波形宽度');
+    await state({rx:2000});
+    const zoom = loc(paneButton('axis','zoom'));
+    await zoom.click();
+    await zoom.click();
+    assert.deepEqual(await widths(), second);
     await loc('#splitX2').dblclick();
     const reset = await widths();
     assert(reset.every((w,i) => Math.abs(w - before[i]) < 2));
+    await checkEqualCharts(loc,'all');
+    for (const id of ['splitX','splitX2']) assert.equal(await sliderValue(loc('#' + id)), 50);
 });
 
-test('加载已保存的终端布局，切页后仍保留，恢复时不重发设置', async ({page, nav, loc, state, messages}) => {
+test('手动调宽后增减图表，双图和三图重新平分宽度并维持收发区高度', async ({page, loc, layout}) => {
+    const logHeight = async () => (await loc('#terminal').boundingBox()).height;
+    await layout('axisFftLog');
+    await dragDivider(page,'Y',-45);
+    const height = await logHeight();
+    for (const [axis, next] of [['X','all'],['X2','scopeFftLog'],['X','all'],['X','split']]) {
+        await dragDivider(page,axis,60);
+        assert(await sliderValue(loc('#split' + axis)) > 50);
+        await layout(next);
+        await checkEqualCharts(loc,next);
+        assert.equal(await logHeight(),height);
+    }
+});
+
+test('只恢复终端分隔高度，忽略旧的宽度偏好，切页后不重发设置', async ({page, nav, loc, state, messages}) => {
     await page.emulateMedia({reducedMotion:'reduce'});
     await loc('html.still').waitFor();
     await state({layout:'split'});
     const before = await loc('#scope').boundingBox();
-    await state({splitX:49, splitY:50});
+    await state({splitX:58, splitY:50});
     const after = await loc('#scope').boundingBox();
-    assert(after.width < before.width && after.height < before.height);
+    assert(after.width === before.width && after.height < before.height);
+    await checkEqualCharts(loc, 'split');
     await state({layout:'axis'});
     await checkLayout(loc, 'axis');
     await nav('udp');
@@ -1136,7 +1171,10 @@ test('最小窗口将分隔条拖到边缘时限制比例，三个面板的按�
         await dragDivider(page, axis, distance);
         const key = 'split' + axis;
         const saved = (await messages('options')).filter(m => key in m).at(-1)?.[key];
-        assert(Number.isFinite(saved) && saved >= 10 && saved <= 90);
+        const bar = loc('#' + key), value = await sliderValue(bar);
+        assert(value >= 10 && value <= 90);
+        assert.equal(value, Number(await bar.getAttribute(distance < 0 ? 'aria-valuemin' : 'aria-valuemax')));
+        assert.equal(saved, axis === 'Y' ? value : undefined);
         await checkPaneBounds(page, 'split');
         for (const pane of visiblePanes.split) {
             await loc(paneButton(pane,'zoom')).click({trial:true});
@@ -1192,6 +1230,7 @@ for (const [width, height] of [[1000,660],[1280,720],[1440,900],[1920,1080]]) {
                 [restoreButton(id)]);
             await reachable(['nav button.chosen','#theme',...toolbar,...controls,...panelActions]);
             await checkPaneBounds(page, name);
+            await checkEqualCharts(loc, name);
         }
         await nav('tools');
         assert(await loc('#terminalBar').isHidden());

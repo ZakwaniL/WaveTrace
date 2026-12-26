@@ -8,14 +8,14 @@
 #panels[data-screen="terminal"] > .pane-closed { display:none; }
 #panels[data-screen="terminal"] #terminal { grid-column:1/-1; grid-row:3; }
 #panels[data-screen="terminal"][data-charts="2"] {
-    grid-template-columns:minmax(395px,var(--splitX)) var(--gap) minmax(303px,var(--splitXRest));
+    grid-template-columns:minmax(395px,var(--chart0,1fr)) var(--gap) minmax(303px,var(--chart1,1fr));
 }
 #panels[data-screen="terminal"][data-layout^="axisFft"] {
-    grid-template-columns:minmax(303px,var(--splitX)) var(--gap) minmax(300px,var(--splitXRest));
+    grid-template-columns:minmax(303px,var(--chart0,1fr)) var(--gap) minmax(300px,var(--chart1,1fr));
 }
 #panels[data-screen="terminal"][data-charts="3"] {
-    grid-template-columns:minmax(286px,var(--chart0,38fr)) var(--gap) minmax(256px,var(--chart1,31fr))
-        var(--gap) minmax(268px,var(--chart2,31fr));
+    grid-template-columns:minmax(268px,var(--chart0,1fr)) var(--gap) minmax(256px,var(--chart1,1fr))
+        var(--gap) minmax(268px,var(--chart2,1fr));
 }
 #panels[data-screen="terminal"].with-log:not([data-charts="0"]) {
     grid-template-rows:36px var(--gap) minmax(225px,var(--splitY)) var(--gap) minmax(148px,var(--splitYRest));
@@ -126,13 +126,13 @@
     #axis .metrics span { gap:4px; font-size:11px; }
     #axis .metrics strong { font-size:15px; }
     #axis .metrics > div { padding-inline:2%; }
-    #scope .bar select { width:52px; font-size:12px; padding-inline:1px; }
+    #scope .bar #duration { width:56px; font-size:12px; padding-inline:1px; }
     #channelList { right:8px; }
 }
 @container (max-width:320px) {
     #axis .bar #axisZero { font-size:12px; padding-inline:2px; }
     #scope .bar :is(#channels,#lanes), #scope .bar button.icon { width:22px; }
-    #scope .bar select { width:47px; }
+    #scope .bar { gap:1px; padding-inline:4px; }
     #scope .bar h2 { display:flex; }
 }
 @media (max-width:1250px) {

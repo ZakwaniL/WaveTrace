@@ -50,6 +50,9 @@ bool sessionSelfTest(QString *err) {
                                     "{}\n" + event,
                                     "{\"format\":\"obsolete\"}\n" + event,
                                     "{\"format\":1}\n" + event,
+                                    QByteArray(R"({"format":"WaveTrace-1.0.0"})") + '\n' + event,
+                                    QByteArray(R"({"format":"WaveTrace-1.1.0"})") + '\n' + event,
+                                    QByteArray(R"({"format":"WaveTrace-1.1.1"})") + '\n' + event,
                                     QByteArray(R"({"format":"WaveTrace-99.0.0"})") + '\n' + event,
                                     csv};
     QString error;

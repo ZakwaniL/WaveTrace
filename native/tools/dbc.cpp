@@ -372,8 +372,9 @@ bool testDbc(QString *error) {
         log != "(100) can0 123#DC0A")
         return fail("DBC 导入 WTR 接收记录");
     const auto old = QByteArray("{\"format\":\"obsolete\"}\n") + rx;
+    const auto legacy = QByteArray("{\"format\":\"WaveTrace-1.0.0\"}\n") + rx;
     for (const auto &file : {"trace.WTR", "trace.log"})
-        for (const auto &invalid : {old, rx})
+        for (const auto &invalid : {old, legacy, rx})
             if (!readCanTrace(file, invalid, log).contains(WaveTraceRelease::recordingFormat))
                 return fail("DBC 未拒绝不支持的录制格式");
     if (!readCanTrace("trace.wtr", demoCandump.toUtf8(), log).contains(WaveTraceRelease::recordingFormat))

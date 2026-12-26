@@ -57,7 +57,7 @@ bool SessionBridge::selfTest(QString *error) {
         initial.contains("password") || initial.contains("broker") || initial.contains("fileName"))
         return fail("initial state");
     if (initial["layout"] != "log" || !initial["timestamps"].toBool() || initial.contains("spectrum") ||
-        initial["splitX"] != 58 || initial["splitY"] != 60 ||
+        initial.contains("splitX") || initial["splitY"] != 60 ||
         !initial["pins"].isArray() || !initial["pins"].toArray().isEmpty())
         return fail("temporary terminal preferences");
     if (initial["orientation"].toObject() != window.analysis->orientationSettings())
@@ -460,7 +460,7 @@ bool SessionBridge::selfTest(QString *error) {
     bridge->handle({{"type", "options"}, {"pins", mixedPins}, {"layout", "scope"},
                     {"splitX", 10}, {"splitY", 90}, {"timestamps", false}});
     if (replies["state"]["pins"].toArray() != allPins || replies["state"]["layout"] != "scope" ||
-        replies["state"]["splitX"] != 10 || replies["state"]["splitY"] != 90 ||
+        replies["state"].contains("splitX") || replies["state"]["splitY"] != 90 ||
         replies["state"]["timestamps"].toBool(true))
         return fail("ordered tool whitelist or terminal split limits");
     bridge->handle({{"type", "options"}, {"pins", "2-1"}, {"layout", "unknown"},
@@ -469,26 +469,26 @@ bool SessionBridge::selfTest(QString *error) {
     bridge->setActive(false);
     bridge->setActive(true);
     if (replies["state"]["pins"].toArray() != allPins || replies["state"]["layout"] != "scope" ||
-        replies["state"]["splitX"] != 10 || replies["state"]["splitY"] != 90 ||
+        replies["state"].contains("splitX") || replies["state"]["splitY"] != 90 ||
         replies["state"]["timestamps"].toBool(true))
         return fail("invalid or lost preferences after reactivation");
     {
         Workbench other(true);
         SessionBridge otherBridge(&other);
         if (!otherBridge.pinnedTools().isEmpty() || otherBridge.terminalLayout != "log" || !otherBridge.timestamps ||
-            otherBridge.splitX != 58 || otherBridge.splitY != 60)
+            otherBridge.splitY != 60)
             return fail("temporary session preferences leaked");
     }
     const QJsonArray pins{"mqtt", "7-can", "2-1"};
     bridge->handle({{"type", "options"}, {"pins", pins}, {"splitX", 66}});
-    if (replies["state"]["splitX"] != 66 || replies["state"]["splitY"] != 90)
+    if (replies["state"].contains("splitX") || replies["state"]["splitY"] != 90)
         return fail("horizontal resizing changed vertical split");
     bridge->handle({{"type", "options"}, {"splitY", 37}});
     for (const auto layout : {"axis", "log", "charts", "plot", "triad", "fft", "fftLog", "scopeFft",
                               "axisFft", "scopeFftLog", "axisFftLog", "allCharts", "all", "split"}) {
         bridge->handle({{"type", "options"}, {"layout", layout}});
         if (replies["state"]["pins"].toArray() != pins || replies["state"]["layout"] != layout ||
-            replies["state"]["splitX"] != 66 || replies["state"]["splitY"] != 37)
+            replies["state"].contains("splitX") || replies["state"]["splitY"] != 37)
             return fail("independent terminal preferences");
     }
     bridge->handle({{"type", "options"}, {"pins", QJsonArray{}}});
