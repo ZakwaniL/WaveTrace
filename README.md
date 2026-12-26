@@ -191,17 +191,16 @@ WaveTrace 使用 C++17 和 Qt 6 处理设备通信、解码与录制，校验库
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,gdb,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,hidapi,nsis}
 ```
 
-在仓库根目录打开 PowerShell，按需选择一个命令。请将示例路径换成你的 UCRT64 安装目录。
+在仓库根目录打开 PowerShell，按需选择一个命令。脚本优先使用命令中指定的 UCRT64 目录，其次读取环境变量 `UCRT64_ROOT`。未指定目录时，脚本会检查 PATH 中的 GCC 是否位于 `ucrt64\bin`，找不到时再使用系统盘下的 `msys64\ucrt64`。
 
 | 目标 | 命令 | 生成位置 |
 | --- | --- | --- |
-| [构建应用](Build-UCRT64.cmd) | `.\Build-UCRT64.cmd C:\msys64\ucrt64` | `dist/WaveTrace-1.0.0/WaveTrace.exe` |
-| [生成安装包](Build-Setup.cmd) | `.\Build-Setup.cmd C:\msys64\ucrt64` | `dist/WaveTrace-v1.0.0-windows-x64-Setup.exe` |
+| [构建应用](Build-UCRT64.cmd) | `.\Build-UCRT64.cmd` | `dist/WaveTrace-1.0.0/WaveTrace.exe` |
+| [生成安装包](Build-Setup.cmd) | `.\Build-Setup.cmd` | `dist/WaveTrace-v1.0.0-windows-x64-Setup.exe` |
 
-使用开发环境时，将 UCRT64 的 `bin` 目录加入 PATH。修改前端文件后需重新构建。
+如果 MSYS2 安装在其他位置，可将 UCRT64 目录作为第一个参数传入，例如 `.\Build-Setup.cmd "C:\Tools\msys64\ucrt64"`。
 
-- **VS Code** 安装 C/C++ 和 CMake Tools 扩展，打开仓库根目录。在[启动配置](.vscode/launch.json)中选择 Release 后按 `Ctrl+F5` 运行，或选择 Debug 后按 `F5` 调试。
-- **Qt Creator** 打开 [CMakeLists.txt](CMakeLists.txt)，选择 [native-windows 或 native-windows-debug 预设](CMakePresets.json)。
+使用 VS Code 的 CMake Tools 扩展或 Qt Creator 时，将 UCRT64 的 `bin` 目录加入 PATH，打开包含 [CMakeLists.txt](CMakeLists.txt) 的仓库根目录，选择 [native-windows 或 native-windows-debug 预设](CMakePresets.json)。修改前端文件后需重新构建。
 
 ## 源码布局
 

@@ -10,7 +10,11 @@ compile_commands.json
 *.user.*
 .qtcreator/
 .cache/
-.vscode/ipch/
+.vscode/
+.vs/
+.idea/
+*.code-workspace
+/native/.clang-format
 *.exe
 *.obj
 *.pdb
@@ -30,3 +34,11 @@ Desktop.ini
 /native/tests/
 /native/*/*_test.cpp
 /native/protocol/protocoltest.cpp
+
+# 本地规划与未发布的界面草图
+/docs/product-plan.md
+/docs/web-baud.png
+/docs/web-designs.png
+/docs/web-reference.png
+/docs/web-replay.png
+/docs/web-scan-order.png

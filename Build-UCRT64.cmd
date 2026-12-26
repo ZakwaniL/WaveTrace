@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 cd /d "%~dp0" || exit /b 1
 if not "%~1"=="" set "UCRT64_ROOT=%~1"
-if not defined UCRT64_ROOT set "UCRT64_ROOT=D:\Envi\msys64\ucrt64"
+if not defined UCRT64_ROOT call cmake\Find-UCRT64.cmd
 for %%T in (gcc.exe g++.exe cmake.exe ninja.exe Qt6Core.dll) do (
     if not exist "%UCRT64_ROOT%\bin\%%T" (
         echo Missing "%UCRT64_ROOT%\bin\%%T". See README.md for the MSYS2 packages.
