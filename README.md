@@ -58,6 +58,8 @@
 
 也可以用键盘快速展开图表：`Alt+1` 同时展开波形和姿态，`Alt+2` 只展开波形，`Alt+3` 只展开姿态，这几种布局都保留下方收发记录；`Alt+4` 直接打开点阵字库。
 
+终端每 100 毫秒刷新一次，每条报文预览前 256 字节，双击可查看完整内容。数据过多时，终端会提示跳过的预览条数。需要保留完整数据时，请提前开启 WTR 录制。
+
 选择 **文本遥测**，逐行发送 `roll=15,pitch=10,yaw=30` 并以 LF 或 CRLF 结尾，即可同时查看三条角度曲线和空间姿态。下图是用离线示例数据生成的预览。
 
 ![文本遥测示例，查看波形、三轴姿态和原始报文](docs/web-terminal-example.png)
@@ -163,7 +165,9 @@ TCP 服务端和 UDP 展示全部来源，仅当前选中的对端参与实时�
 
 **终端和波形联动**　在[终端](docs/web-workbench.png)单击采样点可定位来源报文，选择已解析的报文可反查波形。终端中的波形分析等页面提供“联动终端”。分轨显示时，各通道独立缩放纵轴。暂停后滚轮围绕指针位置缩放，时间窗口可选 1 到 120 秒。波形视图最多保留最近 120 秒内的 12000 个采样点。切换协议会重置波形与姿态，保留终端记录。暂停显示不停止录制。点击垃圾桶只清空终端预览，按 Ctrl+Shift+L 可确认清空会话数据和实时标记。
 
-**协议输入**　文本遥测可用 `CH1=1.25,CH2=2.4` 或 `1.25,2.4`，行末加 LF 或 CRLF。六轴传感器可上报 `ax=0,ay=0,az=1,gx=0,gy=0,gz=10`。用自定义二进制协议时，先载入一帧样例核对长度、字段偏移、大小端、比例和校验范围。
+**协议输入**　文本遥测可用 `CH1=1.25,CH2=2.4` 或 `1.25,2.4`，行末加 LF 或 CRLF。用自定义二进制协议时，先载入一帧样例核对长度、字段偏移、大小端、比例和校验范围。
+
+**六轴姿态**　传感器可上报 `ax=0,ay=0,az=1,gx=0,gy=0,gz=10`。加速度默认用 g，角速度默认用度每秒。可在 **终端 → 姿态 → 姿态映射** 中调整字段、单位和滤波参数。
 
 **自动化测试**　测试页面提供回显与电源监测示例，运行前请确认设备支持对应指令，核对回包格式和预期值。
 
@@ -175,70 +179,44 @@ TCP 服务端和 UDP 展示全部来源，仅当前选中的对端参与实时�
 - Windows BLE 使用原生 GATT，先在系统中配对并刷新设备，再填写服务与通知、写入特征 UUID。CAN 取决于已安装的厂商驱动和 Qt 插件。HID 需要对应的报告编号及长度。
 - “总线分析”支持 I²C 和 SPI 的数字采样 CSV 导入，以及 CAN 的 DBC 整数信号和基础复用解码。CAN 输入可使用 candump 或带 CAN ID 的 WTR 文件。I²C 和 SPI 需要外部采样设备。
 - 烧录目前支持 STM32CubeProgrammer CLI 和 ST-LINK 的 SWD/JTAG，需先识别目标，预览、确认后才写入并校验。RTT/SWO 日志需本机探针 TCP 服务。定位源文件需带调试信息的 ELF 和匹配的 addr2line。
-- 这是 Windows x64 构建。实物串口、CAN、USB HID、BLE 和探针读写需要结合目标硬件确认。本项目的离屏自检不会向这些目标写入。
+- WaveTrace 支持 Windows x64。串口、CAN、USB HID、BLE 和探针读写需连接相应设备。
 
 ## 开发与构建
 
-程序使用 C++17 和 Qt 6 处理设备通信、解码与录制，校验库使用 C11。HTML、CSS 和 JavaScript 编译进 Qt 资源，由 WebView2 显示。
+WaveTrace 使用 C++17 和 Qt 6 处理设备通信、解码与录制，校验库使用 C11。HTML、CSS 和 JavaScript 打包进 Qt 资源，由 WebView2 显示。
 
-在 Windows x64 上使用 MSYS2 UCRT64 的 GCC、G++、GDB、CMake、Ninja 和 Qt 6。先在 UCRT64 终端安装依赖。
+在 Windows x64 上打开 MSYS2 的 UCRT64 终端，安装构建依赖。
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,gdb,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,hidapi,nsis}
 ```
 
-将所用 UCRT64 的 `bin` 目录加入 PATH，确保 `cmake`、`gcc`、`g++` 和 `gdb` 指向同一套工具。用 VS Code 打开包含 `CMakeLists.txt` 和 `.vscode` 的源码根目录，安装 C/C++ 和 CMake Tools 扩展。
+在仓库根目录打开 PowerShell，按需选择一个命令。请将示例路径换成你的 UCRT64 安装目录。
 
-在源码根目录运行 `.\Build-UCRT64.cmd`。脚本默认从 `D:\Envi\msys64\ucrt64` 选择工具链，在当前进程设置路径，编译和测试成功后生成 `dist/WaveTrace-1.0.0/`。其他安装位置可作为第一个参数传入，例如 `.\Build-UCRT64.cmd C:\msys64\ucrt64`。
+| 目标 | 命令 | 生成位置 |
+| --- | --- | --- |
+| [构建应用](Build-UCRT64.cmd) | `.\Build-UCRT64.cmd C:\msys64\ucrt64` | `dist/WaveTrace-1.0.0/WaveTrace.exe` |
+| [生成安装包](Build-Setup.cmd) | `.\Build-Setup.cmd C:\msys64\ucrt64` | `dist/WaveTrace-v1.0.0-windows-x64-Setup.exe` |
 
-**界面回归测试**　装有 Playwright 和 Chromium 时，执行 `node tests/web-ui.cjs`。也可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chrome。日常运行无需 Node.js。
+使用开发环境时，将 UCRT64 的 `bin` 目录加入 PATH。修改前端文件后需重新构建。
 
-- 按 `Ctrl+Shift+B` 构建 Release，程序生成在 `build/native/WaveTrace.exe`。
-- 选择 `WaveTrace 1.0.0 (Release)`，按 `Ctrl+F5` 编译并运行。
-- 选择 `WaveTrace 1.0.0 (Debug)`，在源码中设置断点，按 `F5` 启动 GDB。调试版单独生成在 `build/debug/`。
-
-使用 Qt Creator 时，打开 [CMakeLists.txt](CMakeLists.txt)，选择 [native-windows 或 native-windows-debug 预设](CMakePresets.json)。修改 `frontend/` 后需重新构建。重新链接前请退出正在使用该构建目录的程序。
-
-也可以在源码根目录用 PowerShell 构建、测试并生成发布目录。
-
-```powershell
-cmake --preset native-windows
-cmake --build --preset native-windows
-ctest --preset native-windows
-cmake --install build/native --prefix dist
-```
-
-最后一步会把程序、Qt 运行库、插件、WebView2 加载器和第三方声明收集到 `dist/WaveTrace-1.0.0/`。
-
-### 构建 Windows 安装程序
-
-在源码根目录运行 `.\Build-Setup.cmd`，或传入 UCRT64 根目录，例如 `.\Build-Setup.cmd C:\msys64\ucrt64`。脚本先编译、运行原生自检并收集运行库，再用 NSIS 生成 `dist/WaveTrace-v1.0.0-windows-x64-Setup.exe` 并输出 SHA-256。
-
-更新检查使用 GitHub 最新正式版的版本标签、安装程序文件名、文件大小及 SHA-256 摘要。发布时请保持标签与安装程序内的版本一致，安装程序大小不超过 256 MiB。
-
-自检覆盖解析与校验、字模和固件、分析和自动化、工程版本校验、录制回放、设备隔离及本机 TCP/UDP/MQTT 回环。另有加速生成的 90,000 帧测试序列，时间戳覆盖一小时，用来核对顺序、数据量与校验。实际硬件长时间运行需另测。第三方运行库声明在随包的 `licenses` 和 `THIRD-PARTY-NOTICES.txt` 中。
-
-在 Windows 中运行 `WaveTrace.exe --screens <目录>` 可在隔离的离线环境中导出 19 张界面截图，其中包含离线示例报文的解析结果。该命令按固定文件名写入，建议使用单独的目录。运行时需要 WebView2，无需连接开发板。
+- **VS Code** 安装 C/C++ 和 CMake Tools 扩展，打开仓库根目录。在[启动配置](.vscode/launch.json)中选择 Release 后按 `Ctrl+F5` 运行，或选择 Debug 后按 `F5` 调试。
+- **Qt Creator** 打开 [CMakeLists.txt](CMakeLists.txt)，选择 [native-windows 或 native-windows-debug 预设](CMakePresets.json)。
 
 ## 源码布局
 
-从 [main.cpp](native/main.cpp) 进入应用。[native/CMakeLists.txt](native/CMakeLists.txt) 显式列出每个模块的编译单元，公共编译选项和依赖放在根目录的 CMakeLists.txt。
+应用入口是 [native/main.cpp](native/main.cpp)。[native/CMakeLists.txt](native/CMakeLists.txt) 列出了参与构建的源文件。
 
-| 目录 | 职责 |
+| 目录 | 主要内容 |
 | --- | --- |
-| [app](native/app/) | 窗口装配、会话导航和消息绑定。终端、本机配置、数据流和回放各有独立实现文件 |
-| [frontend](frontend/) | app 处理视图切换，mqtt 管理主题订阅与消息编辑，motion 管理侧栏、页签与按钮的交互动效，designs 管理外观，studio 负责独立工具与固定快捷方式，channels 管理 TCP、UDP 和蓝牙调试页，forms 更新表单，canvas 和 calculators 绘制仪器 |
-| [web](native/web/) | WebView2 宿主、表单与画布模型、嵌套弹窗和会话消息。只接受当前视图内有效控件的操作 |
-| [transport](native/transport/) | 设备连接与生命周期、数据收发、Windows 蓝牙后端 |
-| [session](native/session/) | 字节编码、事件模型、异步录制、录制文件读取和格式校验 |
-| [protocol](native/protocol/) | 流式分帧、Modbus、C 校验库、协议编辑器和校验界面 |
-| [analysis](native/analysis/) | 采样历史、波形、频谱、三维姿态 |
-| [tools](native/tools/) | 字节和计算工具、字模、固件、调试、逻辑分析和 DBC 解码 |
-| [automation](native/automation/) | 用例步骤、响应匹配、自动应答、测试报告 |
-| [tests](native/tests/) | 工作台集成、通信回环、文件读写和版本校验测试。模块内部的自检随模块维护 |
-
-**维护约定**　新增功能放入对应目录，并在模块清单登记源文件。跨模块引用使用从 `native/` 开始的路径，模块内部共享细节放在私有头文件中。按 [格式配置](native/.clang-format) 统一排版。注释说明数据单位、线程归属、协议约束和异常处理原因。
-
-**数据流**　设备和回放统一进入 `Workbench::ingest`。原始批次先写入录制队列，再由协议层解出零到多帧。波形点按会话内帧号关联原始数据。所有自动发送请求都需要经过 `Workbench::dispatch` 的连接和回放状态检查。
-
-终端按 100 毫秒批量更新，实时预览过载时会显示跳过条数。终端预览每条前 256 字节，双击可查看完整报文。终端波形最多保留 120 秒或 12000 个点，需要完整数据请先开启 WTR 录制。姿态预览支持标准 IMU 名称与常用别名，默认加速度为 g、角速度为度每秒。自定义字段、单位和滤波参数请进入 **终端 → 姿态 → 姿态映射**。
+| [frontend/](frontend/) | 终端布局、图表绘制、工具页面与交互动效 |
+| [native/app/](native/app/) | 主窗口、本机配置、终端与回放控制 |
+| [native/web/](native/web/) | WebView2 宿主及界面与原生程序之间的消息传递 |
+| [native/transport/](native/transport/) | 设备连接与数据收发 |
+| [native/session/](native/session/) | 字节编码、收发记录、录制文件读写 |
+| [native/protocol/](native/protocol/) | 数据分帧、协议解析、Modbus 与校验算法 |
+| [native/analysis/](native/analysis/) | 波形、频谱与三轴姿态分析 |
+| [native/tools/](native/tools/) | 字模、固件、调试、总线分析与 DBC 解码 |
+| [native/automation/](native/automation/) | 自动化步骤、响应匹配与自动应答 |
+| [native/update/](native/update/) | 版本检查、安装包下载与校验 |
+| [installer/](installer/) | Windows 安装向导与 NSIS 脚本 |
