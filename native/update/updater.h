@@ -28,7 +28,6 @@ signals:
     void changed();
 
 private:
-    friend bool updaterSelfTest(QString &error);
     struct Release {
         QString version;
         QUrl url;
@@ -59,5 +58,4 @@ private:
     std::unique_ptr<QTemporaryDir> staging;
     QFile partial;
 };
-bool updaterSelfTest(QString &error);
 } // namespace WaveUpdate

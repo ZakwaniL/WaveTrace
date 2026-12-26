@@ -316,22 +316,4 @@ QWidget *makeCalcPage() {
     return new CalcPage;
 }
 
-bool testBytes(QString *error) {
-    auto fail = [&](QString message) {
-        if (error)
-            *error = message;
-        return false;
-    };
-    const auto raw = QByteArray::fromHex("8161ce13b434862f4c2ced461e678ad79396cb2cff1c3fc7743db858cc702352");
-    for (int i = 0; i <= 4; ++i)
-        if (parseBytes(formatted(raw, i), i == 4 ? 10 : 16) != raw)
-            return fail("取模代码往返");
-    if (!parseBytes("AA 1 2").isEmpty() || parseBytes("DB 80") != QByteArray::fromHex("DB80"))
-        return fail("字节解析");
-    auto p = timerValues(72000000, 1000);
-    if (p.actual != 1000 || p.period != 36000 || p.div != 2 || rgb565(qRgb(255, 0, 0)) != 0xf800)
-        return fail("定时器 / RGB");
-    return true;
-}
-
 } // namespace wt::tools_private

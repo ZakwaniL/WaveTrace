@@ -17,8 +17,6 @@ constexpr auto maxBytes = 32768;
 const QStringList flowControls{"无", "RTS/CTS", "XON/XOFF", "DSR/DTR"};
 
 QStringList availablePorts() {
-    if (QStandardPaths::isTestModeEnabled())
-        return {};
     QStringList names;
     for (const auto &port : QSerialPortInfo::availablePorts())
         names.append(port.portName());

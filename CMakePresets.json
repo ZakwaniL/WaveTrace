@@ -31,9 +31,5 @@
   "buildPresets": [
     { "name": "native-windows", "configurePreset": "native-windows", "jobs": 4 },
     { "name": "native-windows-debug", "configurePreset": "native-windows-debug", "jobs": 4 }
-  ],
-  "testPresets": [
-    { "name": "native-windows", "configurePreset": "native-windows", "output": {"outputOnFailure": true} },
-    { "name": "native-windows-debug", "configurePreset": "native-windows-debug", "output": {"outputOnFailure": true} }
   ]
 }

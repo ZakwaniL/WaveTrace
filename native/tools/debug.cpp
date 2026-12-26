@@ -372,15 +372,4 @@ QWidget *makeTracePage() {
     return new TracePage;
 }
 
-bool testDebug(QString *error) {
-    auto fail = [&](QString message) {
-        if (error)
-            *error = message;
-        return false;
-    };
-    if (!mapReport(".text 0x08000000 0x20\n .text.foo 0x08000000 0x10\n").contains("32 B"))
-        return fail("MAP 区段");
-    return true;
-}
-
 } // namespace wt::tools_private

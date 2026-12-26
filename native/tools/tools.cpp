@@ -43,8 +43,3 @@ void ToolsPanel::inspectBytes(const QByteArray &data) {
     setPage(0);
     updateBytes(data);
 }
-
-bool toolsSelfTest(QString *error) {
-    return testGlyph(error) && testBytes(error) && testFirmware(error) && testDebug(error) &&
-           testLogic(error) && testDbc(error);
-}

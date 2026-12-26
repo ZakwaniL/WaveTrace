@@ -15,14 +15,12 @@ public:
     explicit Workbench(bool temporary = false);
     ~Workbench() override;
     void openFile(const QString &path);
-    bool selfTest(QString &error);
 
 protected:
     void closeEvent(QCloseEvent *) override;
 
 private:
     friend class SessionBridge;
-    friend class WebCapture;
     void setupDashboard();
     SessionBridge *webSession = nullptr;
     QWidget *models = nullptr;

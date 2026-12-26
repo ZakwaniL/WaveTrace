@@ -66,20 +66,6 @@ struct WebString {
     ~WebString() { CoTaskMemFree(value); }
     bool local() const { return value && wcscmp(value, L"about:blank") == 0; }
 };
-
-QByteArray readPreview(IStream *stream) {
-    STATSTG info{};
-    if (FAILED(stream->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart ||
-        info.cbSize.QuadPart > 32 * 1024 * 1024 ||
-        FAILED(stream->Seek(LARGE_INTEGER{}, STREAM_SEEK_SET, nullptr)))
-        return {};
-    const auto size = info.cbSize.LowPart;
-    QByteArray bytes(size, Qt::Uninitialized);
-    ULONG read = 0;
-    if (FAILED(stream->Read(bytes.data(), size, &read)) || read != size)
-        return {};
-    return bytes;
-}
 } // namespace
 
 class WebHost::State final : public QObject {
@@ -146,30 +132,6 @@ public:
         const auto hr = view->PostWebMessageAsJson(reinterpret_cast<LPCWSTR>(json.utf16()));
         if (FAILED(hr))
             fail("网页工作台通信中断", hr);
-    }
-
-    void capturePreview() {
-        ComPtr<IStream> stream;
-        if (!ready || stopped || FAILED(CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf())))
-            return emit host->previewReady({});
-        const QPointer<State> self(this);
-        const auto done = callback<ICoreWebView2CapturePreviewCompletedHandler>(
-            "697e05e9-3d8f-45fa-96f4-8ffe1ededaf5", [self, stream](HRESULT hr) {
-                if (!self || self->stopped)
-                    return;
-                // 回到 Qt 事件循环再通知调用方，避免结束程序时在 COM 回调内销毁控制器。
-                QMetaObject::invokeMethod(
-                    self.data(),
-                    [self, stream, hr] {
-                        if (self && !self->stopped)
-                            emit self->host->previewReady(SUCCEEDED(hr) ? readPreview(stream.Get())
-                                                                        : QByteArray{});
-                    },
-                    Qt::QueuedConnection);
-            });
-        if (FAILED(view->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream.Get(),
-                                        done.Get())))
-            emit host->previewReady({});
     }
 
 private:
@@ -339,13 +301,6 @@ void WebHost::start(const QString &html) {
 void WebHost::send(const QJsonObject &object) {
     if (state)
         state->send(object);
-}
-
-void WebHost::capturePreview() {
-    if (state)
-        state->capturePreview();
-    else
-        emit previewReady({});
 }
 
 bool WebHost::event(QEvent *event) {

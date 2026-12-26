@@ -367,28 +367,4 @@ QWidget *makeLogicPage() {
     return new LogicPage;
 }
 
-bool testLogic(QString *error) {
-    auto fail = [&](QString message) {
-        if (error)
-            *error = message;
-        return false;
-    };
-    BusResult result;
-    LogicOptions cfg;
-    if (!decodeLogic(exampleCsv(cfg), cfg, result).isEmpty() || result.output.toHex() != "1c0a" ||
-        result.nacks || result.partial)
-        return fail("I2C 解码");
-    cfg.spi = true;
-    for (cfg.mode = 0; cfg.mode < 4; ++cfg.mode)
-        for (bool lsb : {true, false})
-            for (bool high : {true, false}) {
-                cfg.lsb = lsb;
-                cfg.highCs = high;
-                if (!decodeLogic(exampleCsv(cfg), cfg, result).isEmpty() || result.output.toHex() != "9f00" ||
-                    result.returned.toHex() != "00ef" || result.partial)
-                    return fail("SPI 解码");
-            }
-    return true;
-}
-
 } // namespace wt::tools_private

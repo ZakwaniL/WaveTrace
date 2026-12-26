@@ -30,7 +30,6 @@ public:
     void appendEvent(const Event &event);
     void sample(qint64 time, quint64 id, const QMap<QString, double> &values);
     void clear();
-    static bool selfTest(QString *error);
 
 signals:
     void message(const QJsonObject &object);

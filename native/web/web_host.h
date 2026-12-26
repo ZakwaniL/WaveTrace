@@ -12,13 +12,10 @@ public:
     ~WebHost() override;
     void start(const QString &html);
     void send(const QJsonObject &object);
-    // 仅供本机自动化获取当前渲染结果。页面没有截图命令，也不能指定输出路径。
-    void capturePreview();
 
 signals:
     void message(const QJsonObject &object);
     void failed(const QString &reason);
-    void previewReady(const QByteArray &png);
 
 protected:
     bool event(QEvent *event) override;

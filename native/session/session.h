@@ -66,4 +66,3 @@ public:
 private:
     QVector<Event> list;
 };
-bool sessionSelfTest(QString *error);

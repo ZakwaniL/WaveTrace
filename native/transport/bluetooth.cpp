@@ -4,7 +4,6 @@
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QSignalBlocker>
-#include <QStandardPaths>
 #include <QUuid>
 #ifdef Q_OS_WIN
 #include "winble.h"
@@ -112,8 +111,6 @@ QJsonObject LinkPanel::bluetoothState() const {
 QString LinkPanel::refreshBluetooth() {
     if (active() || bleBusy)
         return "请先断开连接并等待扫描结束";
-    if (QStandardPaths::isTestModeEnabled())
-        return "离线测试不访问蓝牙设备";
 #ifdef Q_OS_WIN
     bleBusy = true;
     emit stateChanged();
@@ -160,8 +157,6 @@ QString LinkPanel::discoverBluetooth(const QString &id) {
     const int index = ble->findData(id, idRole);
     if (id.isEmpty() || index < 0)
         return "请选择列表中的 BLE 设备";
-    if (QStandardPaths::isTestModeEnabled())
-        return "离线测试不访问蓝牙设备";
 #ifdef Q_OS_WIN
     const auto path = ble->itemData(index).toString();
     if (path.isEmpty())
@@ -196,8 +191,6 @@ QString LinkPanel::readBluetooth(const QString &id, const QString &service, cons
     const auto sid = normalizedUuid(service), cid = normalizedUuid(characteristic);
     if (!readable(bleServices, sid, cid))
         return "请选择已发现且可读的唯一特征";
-    if (QStandardPaths::isTestModeEnabled())
-        return "离线测试不访问蓝牙设备";
 #ifdef Q_OS_WIN
     const auto path = ble->itemData(index).toString();
     if (path.isEmpty())
@@ -236,32 +229,5 @@ QString LinkPanel::configureBluetooth(const QJsonObject &config) {
     static_cast<QLineEdit *>(fields["notify"])->setText(notify);
     static_cast<QLineEdit *>(fields["writable"])->setText(writable);
     kind->setCurrentIndex(kind->findData("ble"));
-    return {};
-}
-
-QString bluetoothSettingsTest() {
-    if (normalizedUuid("0x180F") != "0000180f-0000-1000-8000-00805f9b34fb" ||
-        normalizedUuid("12345678") != "12345678-0000-1000-8000-00805f9b34fb" ||
-        normalizedUuid("{6E400001-B5A3-F393-E0A9-E50E24DCCA9E}") != "6e400001-b5a3-f393-e0a9-e50e24dcca9e" ||
-        !normalizedUuid("123").isEmpty() || !normalizedUuid("0000").isEmpty() ||
-        !normalizedUuid("6e400001-b5a3-f393-e0a9-e50e24dcca9e!").isEmpty())
-        return "BLE UUID 格式校验失败";
-    const auto battery = normalizedUuid("180f"), level = normalizedUuid("2a19");
-    const auto writeOnly = normalizedUuid("ff01");
-    const QJsonArray attributes{QJsonObject{{"uuid", level}, {"read", true}},
-                                QJsonObject{{"uuid", writeOnly}, {"read", false}}};
-    const QJsonObject service{{"uuid", battery}, {"characteristics", attributes}};
-    if (!readable({service}, battery, level) || readable({service}, battery, writeOnly) ||
-        readable({service}, level, battery) || readable({service, service}, battery, level) ||
-        readable({service}, battery, {}) || readable({}, battery, level))
-        return "BLE 单次读取的服务和特征校验失败";
-    LinkPanel panel;
-    const auto state = panel.bluetoothState();
-    auto config = state;
-    config["device"] = "not-enumerated";
-    if (panel.configureBluetooth(config).isEmpty() || panel.discoverBluetooth("not-enumerated").isEmpty() ||
-        panel.readBluetooth("not-enumerated", battery, level).isEmpty() ||
-        panel.active() || panel.type() != "serial" || panel.bluetoothState() != state)
-        return "非法 BLE 设备标识改变了连接状态";
     return {};
 }

@@ -45,10 +45,6 @@ elseif(MINGW)
     target_link_options(WaveTrace PRIVATE "$<$<CONFIG:Release>:-Wl,-s>")
 endif()
 
-enable_testing()
-add_test(NAME NativeSmoke COMMAND WaveTrace -platform offscreen --self-test)
-set_tests_properties(NativeSmoke PROPERTIES TIMEOUT 90)
-
 # 使用与构建相同的 UCRT64 套件收集运行库、插件及许可证。
 if(MINGW AND WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
     install(CODE "

@@ -35,8 +35,7 @@ void checkWhenDue(WaveUpdate::Updater *service) {
 } // namespace
 
 void SessionBridge::initializeUpdates() {
-    // 自检、截图和临时会话始终离线，不触碰日常使用的更新设置。
-    if (owner->temporary || QStandardPaths::isTestModeEnabled())
+    if (owner->temporary)
         return;
     if (!updater) {
         // 多个工作台共享同一次请求和下载。关闭其中一个窗口不会中断其它窗口。

@@ -25,5 +25,3 @@ private:
     struct Impl;
     std::unique_ptr<Impl> d;
 };
-
-bool automationSelfTest(QString *error);

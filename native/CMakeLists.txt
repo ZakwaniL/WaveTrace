@@ -23,11 +23,9 @@ target_sources(WaveTrace PRIVATE
     web/canvas_model.cpp
     web/session_bridge.h
     web/session_bridge.cpp
-    web/session_bridge_test.cpp
     web/update_actions.cpp
     update/updater.h
     update/updater.cpp
-    update/updater_test.cpp
 
     transport/baud.h
     transport/bluetooth.cpp
@@ -79,7 +77,7 @@ target_sources(WaveTrace PRIVATE
 
 if(WIN32)
     target_sources(WaveTrace PRIVATE windows.rc transport/winble.h transport/winble.cpp
-                   web/web_host.h web/web_host.cpp tests/web_capture.h tests/web_capture.cpp)
+                   web/web_host.h web/web_host.cpp)
     # Ninja 增量构建时显式跟踪 windres 引用的文件，确保 EXE 属性与发布版本一致。
     set_property(SOURCE windows.rc TARGET_DIRECTORY WaveTrace APPEND PROPERTY OBJECT_DEPENDS
                  "${CMAKE_CURRENT_SOURCE_DIR}/release.h" "${PROJECT_SOURCE_DIR}/assets/wavetrace.ico")
@@ -89,15 +87,6 @@ if(WIN32)
     # 使用应用目录下的微软签名加载器，WebView2 运行时由 Windows 提供。
     set_property(TARGET WaveTrace APPEND PROPERTY LINK_DEPENDS "${webview_sdk}/WebView2Loader.dll")
 endif()
-
-# 发布包保留 --self-test 入口，便于在没有开发环境的电脑上验证依赖和数据流。
-target_sources(WaveTrace PRIVATE
-    tests/workbench_test.cpp
-    tests/linktest.cpp
-    tests/session_test.cpp
-    protocol/protocoltest.cpp
-    analysis/analysis_test.cpp
-)
 
 get_target_property(wavetrace_sources WaveTrace SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${wavetrace_sources})

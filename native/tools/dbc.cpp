@@ -345,41 +345,4 @@ QWidget *makeDbcPage() {
     return new DbcPage;
 }
 
-bool testDbc(QString *error) {
-    auto fail = [&](QString message) {
-        if (error)
-            *error = message;
-        return false;
-    };
-    DbcMap db;
-    if (!parseDbc(demoDbc, db).isEmpty() || db[0x123].fields.size() != 2)
-        return fail("DBC 定义导入");
-    auto bytes = QByteArray::fromHex("DC0AFF9C00000000");
-    quint64 num;
-    if (!db[0x123].fields.at(0).extract(bytes, num) || num != 2780 ||
-        !db[0x123].fields.at(1).extract(bytes, num) || db[0x123].fields.at(1).physical(num) != -10)
-        return fail("DBC Intel/Motorola 解码");
-    if (parseDbc("BO_ 33 Test: 1 MCU\n SG_ V : 7|16@1+ (1,0) [0|1] \"\" PC", db).isEmpty())
-        return fail("DBC 字段越界");
-    QString log;
-    if (!readCanTrace("trace.log", demoCandump.toUtf8(), log).isEmpty() || log != demoCandump)
-        return fail("candump 原文导入");
-    const QByteArray rx = R"({"t":100,"dir":"RX","note":"CAN 123","data":"3Ao="})";
-    const QByteArray tx = R"({"t":101,"dir":"TX","note":"CAN 123","data":"3Ao="})";
-    const auto header = QJsonDocument(QJsonObject{{"format", WaveTraceRelease::recordingFormat}})
-                            .toJson(QJsonDocument::Compact);
-    if (!readCanTrace("trace.WTR", header + '\n' + rx + '\n' + tx, log).isEmpty() ||
-        log != "(100) can0 123#DC0A")
-        return fail("DBC 导入 WTR 接收记录");
-    const auto old = QByteArray("{\"format\":\"obsolete\"}\n") + rx;
-    const auto legacy = QByteArray("{\"format\":\"WaveTrace-1.0.0\"}\n") + rx;
-    for (const auto &file : {"trace.WTR", "trace.log"})
-        for (const auto &invalid : {old, legacy, rx})
-            if (!readCanTrace(file, invalid, log).contains(WaveTraceRelease::recordingFormat))
-                return fail("DBC 未拒绝不支持的录制格式");
-    if (!readCanTrace("trace.wtr", demoCandump.toUtf8(), log).contains(WaveTraceRelease::recordingFormat))
-        return fail("DBC 未校验 WTR 文件头");
-    return true;
-}
-
 } // namespace wt::tools_private

@@ -39,12 +39,4 @@ QWidget *makeSymbolPage();
 QWidget *makeTracePage();
 QWidget *makeLogicPage();
 QWidget *makeDbcPage();
-
-// 内部用例只使用内置样本，不启动烧录器或连接设备。
-bool testBytes(QString *error);
-bool testGlyph(QString *error);
-bool testFirmware(QString *error);
-bool testDebug(QString *error);
-bool testLogic(QString *error);
-bool testDbc(QString *error);
 } // namespace wt::tools_private

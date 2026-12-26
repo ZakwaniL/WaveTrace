@@ -21,5 +21,3 @@ private:
     QStackedWidget *pages;
     std::function<void(const QByteArray &)> updateBytes;
 };
-
-bool toolsSelfTest(QString *error);

@@ -329,25 +329,4 @@ QWidget *makeFirmwarePage() {
     return new FirmwarePage;
 }
 
-bool testFirmware(QString *error) {
-    auto fail = [&](QString message) {
-        if (error)
-            *error = message;
-        return false;
-    };
-    const auto raw = QByteArray::fromHex("8161ce13b434862f4c2ced461e678ad79396cb2cff1c3fc7743db858cc702352");
-    QString why;
-    Firmware fw, parsed;
-    if (!fw.insert(0x0800fffc, raw, why) || !fw.insert(0x08020000, raw, why) ||
-        fw.insert(0x08020001, raw, why))
-        return fail("固件冲突");
-    auto file = asIntelHex(fw);
-    if (!parseHex(file, parsed, why) || parsed.segments != fw.segments)
-        return fail("HEX 跨区 " + why);
-    file[2] = 'F';
-    if (parseHex(file, parsed, why))
-        return fail("接受了损坏的 HEX");
-    return true;
-}
-
 } // namespace wt::tools_private

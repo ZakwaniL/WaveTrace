@@ -715,8 +715,6 @@ QString LinkPanel::setMqttPublish(const QString &topic, int qos, bool retain) {
 }
 
 void LinkPanel::scan() {
-    if (QStandardPaths::isTestModeEnabled())
-        return;
     if (type() == "serial") {
         auto old = serials->currentText();
         serials->clear();

@@ -24,3 +24,9 @@ compile_commands.json
 *.wtlog
 Thumbs.db
 Desktop.ini
+
+# 本机开发与验证文件
+/tests/
+/native/tests/
+/native/*/*_test.cpp
+/native/protocol/protocoltest.cpp
