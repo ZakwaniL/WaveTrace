@@ -34,4 +34,4 @@ pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-serialpor
 
 在仓库根目录运行 `.\Build-UCRT64.cmd` 编译程序，或运行 `.\Build-Setup.cmd` 生成安装包。产物位于 `dist`，运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
-**macOS**　使用 Xcode、CMake、Qt 6.10.2 和同版本 Qt MQTT，通过 Homebrew 安装 Ninja、hidapi 和 Mosquitto。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。
+**macOS**　使用 Xcode、CMake、Ninja、Qt 6.10.2 和同版本 Qt MQTT，配置 `-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0`。Apple 芯片用 Homebrew 安装 HIDAPI 和 Mosquitto，Intel 依赖由[构建脚本](installer/mac/dependencies.sh)编译。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。

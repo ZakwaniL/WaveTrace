@@ -55,6 +55,7 @@ jobs:
           git clone --depth 1 --branch "v$QT_VERSION" https://github.com/qt/qtmqtt.git "$RUNNER_TEMP/qtmqtt"
           qt-cmake -S "$RUNNER_TEMP/qtmqtt" -B "$RUNNER_TEMP/mqtt-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
             -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF
           cmake --build "$RUNNER_TEMP/mqtt-build" --parallel 3
           cmake --install "$RUNNER_TEMP/mqtt-build"
@@ -62,8 +63,9 @@ jobs:
         run: |
           qt-cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
             -DHID_INCLUDE="$HID_ROOT/include" -DHID_LIB="$HID_LIBRARY"
-          cmake --build build/mac --parallel 3
+          cmake --build build/mac --parallel 4
       - name: Deploy and sign app
         run: bash installer/mac/package.sh build/mac
       - uses: actions/upload-artifact@v6

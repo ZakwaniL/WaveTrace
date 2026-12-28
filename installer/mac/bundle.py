@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -252,6 +253,20 @@ def smoke(macos, version):
         settings = cli("--window", ident, "settings", "mqtt")
         require(settings.get("window") == ident and "ui" in settings["tools"]["mqtt"],
                 "The WebKit settings bridge did not reply")
+        # Verify that the signed app can launch its private broker worker.
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        cli("--window", ident, "broker", "start", str(port))
+        for _ in range(35):
+            broker = cli("--window", ident, "status")["broker"]
+            if broker["status"] in ("running", "error"):
+                break
+            time.sleep(0.15)
+        require(broker["status"] == "running" and broker["host"] == "127.0.0.1",
+                "Bundled MQTT server failed to start: " + broker.get("error", ""))
+        cli("--window", ident, "broker", "stop")
+        print("Signed app: local MQTT service started and stopped")
     finally:
         cli("--window", ident, "close")
     for _ in range(30):

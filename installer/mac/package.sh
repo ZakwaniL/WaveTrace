@@ -8,6 +8,8 @@ arch=$(uname -m)
 case "$arch" in arm64|x86_64) ;; *) exit 1 ;; esac
 src="$build/WaveTrace.app/Contents"
 version=$(plutil -extract CFBundleShortVersionString raw "$src/Info.plist")
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$src/Info.plist")
+[[ "${minimum%%.*}" -ge 15 ]] || { echo "Set CMAKE_OSX_DEPLOYMENT_TARGET to 15.0 or newer" >&2; exit 1; }
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version" >&2; exit 1; }
 qt="${QT_ROOT_DIR:-$(qmake -query QT_INSTALL_PREFIX)}"
 stage=$(mktemp -d "$build/wt-package.XXXXXXXX")
