@@ -283,15 +283,21 @@ Frames Stream::feed(const Bytes &data, bool messageBoundary) {
             int next = binary.sync.isEmpty() ? -1 : int(pending.indexOf(binary.sync, 1));
             if (pending.size() < length) {
                 // 长度字段损坏时，只有下一个候选帧完整且校验通过才提前重新同步。
-                if (binary.check && next > 0) {
-                    Bytes tail = pending.mid(next);
+                bool recovered = false;
+                for (int candidates = 0; binary.check && next > 0 && candidates < 16; ++candidates) {
+                    const auto tail = pending.mid(next);
                     int n = binary.length(tail);
-                    if (n > 0 && n <= 8192 && n <= tail.size() &&
+                    if (n >= qMax(int(binary.sync.size()), binary.lengthWidth ? binary.lengthAt + binary.lengthWidth : 1) &&
+                        n <= 8192 && n <= tail.size() &&
                         binary.decode(tail.left(n)).error.isEmpty()) {
                         lost(next, "截断帧 · 已重新同步");
-                        continue;
+                        recovered = true;
+                        break;
                     }
+                    next = int(pending.indexOf(binary.sync, next + 1));
                 }
+                if (recovered)
+                    continue;
                 break;
             }
             auto frame = binary.decode(pending.left(length));

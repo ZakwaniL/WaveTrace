@@ -26,14 +26,24 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       QT_VERSION: '6.10.2'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Native libraries
         timeout-minutes: 6
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
-          brew install --force-bottle ninja hidapi mosquitto
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            export WT_DEPS="$RUNNER_TEMP/wavetrace-native"
+            bash installer/mac/dependencies.sh
+            echo "WT_DEPS=$WT_DEPS" >> "$GITHUB_ENV"
+            echo "HID_ROOT=$WT_DEPS" >> "$GITHUB_ENV"
+            echo "HID_LIBRARY=$WT_DEPS/lib/libhidapi.a" >> "$GITHUB_ENV"
+          else
+            brew install ninja hidapi mosquitto
+            echo "HID_ROOT=$(brew --prefix hidapi)" >> "$GITHUB_ENV"
+            echo "HID_LIBRARY=$(brew --prefix hidapi)/lib/libhidapi.dylib" >> "$GITHUB_ENV"
+          fi
       - name: Qt SDK
         uses: jurplel/install-qt-action@v4
         with:
@@ -52,11 +62,11 @@ jobs:
         run: |
           qt-cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
-            -DHID_INCLUDE="$(brew --prefix hidapi)/include" -DHID_LIB="$(brew --prefix hidapi)/lib/libhidapi.dylib"
+            -DHID_INCLUDE="$HID_ROOT/include" -DHID_LIB="$HID_LIBRARY"
           cmake --build build/mac --parallel 3
       - name: Deploy and sign app
         run: bash installer/mac/package.sh build/mac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: WaveTrace-macOS-${{ matrix.arch }}
           path: |

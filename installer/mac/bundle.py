@@ -61,15 +61,23 @@ def deploy_plugins(contents, qt):
     print("Qt Bluetooth permissions:", "dynamic" if dynamic else "linked")
 
 
-def relocate(contents, broker, arch):
+def relocate(contents, broker, arch, deps=None):
     macos = contents / "MacOS"
     frameworks = contents / "Frameworks"
     cellar = Path(run("brew", "--cellar")).resolve()
     brew_lib = Path(run("brew", "--prefix")) / "lib"
-    hid = Path(run("brew", "--prefix", "hidapi")).resolve()
     require((macos / "mosquitto").is_file() and not (macos / "mosquitto").is_symlink(),
             "Mosquitto must be bundled as an executable")
-    kegs = {broker.parent.parent, hid}
+    if deps:
+        require(broker.parent.parent == deps and (deps / "lib").resolve(strict=True) == deps / "lib",
+                "Invalid source dependency prefix")
+        # Intel builds may use locally compiled HIDAPI, cJSON and Mosquitto
+        # alongside a keg-only OpenSSL installation.
+        extra = (deps / "lib", Path(run("brew", "--prefix", "openssl@3")) / "lib")
+        kegs = set()
+    else:
+        extra = ()
+        kegs = {broker.parent.parent, Path(run("brew", "--prefix", "hidapi")).resolve()}
     sources = {macos / "mosquitto": broker}
     queue = deque(mach_files(contents))
     done = []
@@ -91,22 +99,23 @@ def relocate(contents, broker, arch):
         if name.startswith("@rpath/"):
             subpath = name[len("@rpath/"):]
             choices = [expand(p) / subpath for p in rpaths]
-            choices.extend([original.parent / subpath, original.parent.parent / "lib" / subpath,
-                            brew_lib / subpath])
+            choices.extend([original.parent / subpath, original.parent.parent / "lib" / subpath])
+            choices.extend(directory / subpath for directory in (*extra, brew_lib))
         else:
             choices = [expand(name)]
-        # Resolve symlinks into the Cellar, never follow an external install name
-        # into an arbitrary host library. Copy under the requested compatibility name.
+        # Resolve symlinks before checking the Cellar or the private lib directory.
+        # In particular the source and build trees under WT_DEPS are not library roots.
         for candidate in choices:
             source = candidate.resolve()
             if not source.is_file():
                 continue
             if contents in source.parents:
                 return source
-            if cellar not in source.parents:
+            if cellar in source.parents:
+                formula, version, *_ = source.relative_to(cellar).parts
+                kegs.add(cellar / formula / version)
+            elif not deps or (deps / "lib") not in source.parents:
                 continue
-            formula, version, *_ = source.relative_to(cellar).parts
-            kegs.add(cellar / formula / version)
             require(target not in sources or sources[target] == source, f"Library collision: {target}")
             if not target.exists():
                 shutil.copyfile(source, target)
@@ -160,7 +169,7 @@ def relocate(contents, broker, arch):
     return done, kegs
 
 
-def licenses(resources, qt, kegs):
+def licenses(resources, qt, kegs, deps=None):
     dest = resources / "licenses"
     shutil.copytree(ROOT / "installer/licenses/mosquitto", dest / "mosquitto")
     qt_dest = dest / "Qt"
@@ -181,22 +190,25 @@ def licenses(resources, qt, kegs):
             url = f"https://raw.githubusercontent.com/qt/qtbase/v{version}/LICENSES/{name}"
             run("curl", "-fsSL", "--retry", "3", "--proto", "=https", "-o", qt_dest / name, url)
     components = []
-    for keg in sorted(kegs):
-        package = keg.parent.name
-        components.append(f"{package} {keg.name}")
+    packages = [(keg.parent.name, keg.name, keg) for keg in sorted(kegs)]
+    if deps:
+        packages.extend((name, "(source build)", deps / "src" / name)
+                        for name in ("hidapi", "mosquitto", "cjson"))
+    for package, version, source_dir in packages:
+        components.append(f"{package} {version}")
         folder = dest / package
         folder.mkdir(exist_ok=True)
-        for source in keg.iterdir():
+        for source in source_dir.iterdir():
             if source.is_file() and source.name.lower().startswith(("licen", "copying", "copyright", "notice", "edl-")):
                 shutil.copyfile(source, folder / source.name)
-        if (keg / "LICENSES").is_dir():
-            shutil.copytree(keg / "LICENSES", folder / "LICENSES")
+        if (source_dir / "LICENSES").is_dir():
+            shutil.copytree(source_dir / "LICENSES", folder / "LICENSES", dirs_exist_ok=True)
         if not any(folder.iterdir()):
-            print(f"::warning::No license file installed by Homebrew for {package}")
+            print(f"::warning::Missing license file for {package}")
     (resources / "THIRD-PARTY-NOTICES.txt").write_text(
         "Qt SDK and Qt MQTT: https://www.qt.io/ and https://code.qt.io/\n"
         "Eclipse Mosquitto is redistributed under the Eclipse Distribution License 1.0.\n"
-        "Third-party license texts are in licenses/.\n\nBundled Homebrew components:\n"
+        "Third-party license texts are in licenses/.\n\nBundled components:\n"
         + "\n".join(components) + "\n", encoding="utf-8")
 
 
@@ -253,9 +265,10 @@ def smoke(macos, version):
 def main(app, qt, broker, arch, version):
     app, qt, broker = (Path(path).resolve(strict=True) for path in (app, qt, broker))
     contents = app / "Contents"
+    deps = Path(os.environ["WT_DEPS"]).resolve(strict=True) if os.getenv("WT_DEPS") else None
     deploy_plugins(contents, qt)
-    binaries, kegs = relocate(contents, broker, arch)
-    licenses(contents / "Resources", qt, kegs)
+    binaries, kegs = relocate(contents, broker, arch, deps)
+    licenses(contents / "Resources", qt, kegs, deps)
     sign(app, binaries)
     smoke(contents / "MacOS", version)
 

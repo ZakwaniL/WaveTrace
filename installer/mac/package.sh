@@ -32,12 +32,13 @@ iconutil -c icns "$icons" -o "$resources/WaveTrace.icns"
 
 # Do not let the deploy tool sign files before all install names are final.
 "$qt/bin/macdeployqt" "$app" "-executable=$bin/WaveTrace-cli" -no-codesign -no-strip
-broker=$(brew --prefix mosquitto)
+broker="${WT_DEPS:-$(brew --prefix mosquitto)}"
 if [[ -x "$broker/sbin/mosquitto" ]]; then
     broker="$broker/sbin/mosquitto"
 else
     broker="$broker/bin/mosquitto"
 fi
+[[ -f "$broker" && -x "$broker" && ! -L "$broker" ]] || { echo "Invalid Mosquitto executable: $broker" >&2; exit 1; }
 install -m 755 "$broker" "$bin/mosquitto"
 python3 installer/mac/bundle.py "$app" "$qt" "$broker" "$arch" "$version"
 
