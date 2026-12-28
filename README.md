@@ -4,6 +4,8 @@ WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一�
 
 **[下载 1.2.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.2.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
+WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/web-night.png">
   <img alt="WaveTrace 终端同时显示波形、三轴姿态、频谱和收发记录" src="docs/web-terminal-all.png">
