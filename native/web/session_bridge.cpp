@@ -569,7 +569,9 @@ void SessionBridge::mqttAction(const QJsonObject &request) {
     if (link->active() && link->type() != "mqtt")
         return notice("请先断开当前数据源，或新建独立会话");
     QString error;
-    if (op == "connect") {
+    if (op == "version") {
+        error = link->setMqttVersion(request["version"].toString());
+    } else if (op == "connect") {
         if (link->active())
             return notice("请先断开当前连接");
         const auto config = request["config"].toObject();
@@ -649,6 +651,8 @@ void SessionBridge::handle(const QJsonObject &request) {
     }
     if (type == "mqttBroker")
         return brokerAction(request);
+    if (type == "http" && !cliAction)
+        return httpAction(request);
     if (type == "eda") {
         const auto op = request["action"].toString();
         if (page != -1 && op != "save" && op != "stopMetadata" &&

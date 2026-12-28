@@ -28,6 +28,12 @@ constexpr int maxRequest = 1024 * 1024;
 constexpr int maxReply = 8 * 1024 * 1024;
 constexpr int maxClients = 16;
 constexpr int maxLifetime = 5000;
+int lifetime(const QJsonObject &request) {
+    if (request["cmd"] != "http")
+        return maxLifetime;
+    return request["runScripts"].toBool() ? httpScriptTimeout : httpTimeout;
+}
+
 qint64 nowMs() {
 #ifdef Q_OS_WIN
     return qint64(GetTickCount64());
@@ -136,11 +142,15 @@ QJsonDocument decode(const QByteArray &line) {
 void acceptRequest(QLocalSocket *socket, const QString &id, const Handler &handler) {
     socket->setReadBufferSize(maxRequest + 1);
     QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
-    QTimer::singleShot(maxLifetime, socket, [socket] {
+    auto *deadline = new QTimer(socket);
+    deadline->setTimerType(Qt::PreciseTimer);
+    deadline->setSingleShot(true);
+    QObject::connect(deadline, &QTimer::timeout, socket, [socket] {
         socket->abort();
         socket->deleteLater();
     });
-    auto receive = [socket, id, handler] {
+    deadline->start(maxLifetime);
+    auto receive = [socket, id, handler, deadline] {
         if (socket->bytesAvailable() > maxRequest || socket->property("handled").toBool()) {
             socket->abort();
             return;
@@ -155,9 +165,13 @@ void acceptRequest(QLocalSocket *socket, const QString &id, const Handler &handl
             socket->abort();
             return;
         }
+        // Only a complete, authenticated HTTP command may hold an IPC connection longer.
+        const auto request = message.value("request").toObject();
+        if (request["cmd"] == "http")
+            deadline->start(int(qBound(qint64(1), expires - nowMs(), qint64(lifetime(request)))));
         // Each connection carries exactly one request. A late WebView callback
         // must never write to a disconnected socket or to a subsequent request.
-        handler(message.value("request").toObject(),
+        handler(request,
                 [peer = QPointer<QLocalSocket>(socket), expires](QJsonObject data) {
                     if (!peer || peer->state() != QLocalSocket::ConnectedState ||
                         peer->property("replied").toBool() || expires <= nowMs())
@@ -243,7 +257,7 @@ QJsonObject call(const QString &id, const QJsonObject &request, int timeoutMs) {
         return failure("无效的 WaveTrace 窗口 ID");
     if (timeoutMs <= 0)
         return failure("等待时间必须大于零");
-    const qint64 expires = nowMs() + qMin(timeoutMs, maxLifetime);
+    const qint64 expires = nowMs() + qMin(timeoutMs, lifetime(request));
     const auto remaining = [expires] { return qMax(0, int(expires - nowMs())); };
     const auto line = encode({{"window", id}, {"expires", expires}, {"request", request}});
     if (line.size() > maxRequest)

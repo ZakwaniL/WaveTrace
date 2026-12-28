@@ -14,7 +14,7 @@
         automation:'6-0', can:'7-can', hid:'7-hid'
     };
     const chartNames = ['scope','axis','spectrum'];
-    const webTools = ['terminal',...chartNames,'mqtt','broker','tcp','udp','ble','serialRate','eda','catalog'];
+    const webTools = ['terminal',...chartNames,'mqtt','broker','tcp','udp','ble','http','serialRate','eda','catalog'];
     const names = [...webTools,...Object.keys(routes)];
 
     function communication(name) {
@@ -159,7 +159,7 @@
             const {channels,eda,mqtt,panes,serialRate,studio} = this.ui;
             const view = this.view();
             const settings = {...terminalTools(this.ui),...messaging(mqtt),
-                serialRate:serialSettings(serialRate), eda:library(eda),
+                serialRate:serialSettings(serialRate), eda:library(eda), http:this.ui.http.settings(),
                 catalog:{pins:[...studio.pins], railCollapsed:!!studio.railCollapsed}};
             for (const [name,page] of channels.pages) settings[name] = transport(page);
             const tools = {};

@@ -8,6 +8,9 @@
 class QLocalServer;
 
 namespace WtCli {
+inline constexpr int httpTimeout = 125000;
+// 两次 WebView 往返各含最多 2 秒的脚本执行时间，另留消息传递余量。
+inline constexpr int httpScriptTimeout = httpTimeout + 10000;
 using Reply = std::function<void(QJsonObject)>;
 using Handler = std::function<void(const QJsonObject &, Reply)>;
 

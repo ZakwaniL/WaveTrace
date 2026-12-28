@@ -13,6 +13,7 @@
 
 class Workbench;
 class EdaService;
+class HttpClient;
 class MqttBroker;
 struct Event;
 namespace WaveUpdate {
@@ -78,6 +79,8 @@ private:
     OperationEvents operations;
     bool cliAction = false;
     EdaService *eda = nullptr;
+    HttpClient *httpClient = nullptr;
+    void httpAction(const QJsonObject &request);
     QString terminalLayout = "log";
     bool timestamps = true, spectrumVisible = true;
     bool railCollapsed = false;

@@ -28,6 +28,10 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   share status              数据共享状态，允许操作时包含带密钥的连接地址
   settings share            共享设置和统计，不含连接地址或密钥
   mqtt status               客户端的实际连接、订阅状态及界面设置
+  http status               HTTP 编辑器与请求状态，不含认证或报文内容
+  http METHOD URL           发送无正文的 HTTP 请求，返回状态、响应头和正文
+  http send -               从标准输入读取一条 JSON 请求，不执行脚本
+  http run -                从标准输入读取 JSON，执行请求前及响应后脚本并返回测试结果
   mqtt check                核对全部可见窗口当前发布主题与已确认订阅的匹配关系
   panel                     当前原生工具表单与可用控件编号
 
@@ -36,6 +40,7 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   broker start [PORT] | stop | connect
   share start [PORT] [raw|parsed|both]   启动本机共享，默认端口 8765、模式 raw
   share stop                停止数据共享并断开订阅端
+  mqtt version VERSION      连接前选择 3.1、3.1.1（默认）或 5.0
   mqtt connect HOST PORT [ID] | subscribe TOPIC [QOS] | unsubscribe TOPIC
   mqtt publish TOPIC TEXT [QOS] | publish-hex TOPIC HEX [QOS]
   disconnect                断开当前设备连接
@@ -208,7 +213,7 @@ QJsonObject command(QStringList args) {
             return {{"cmd", cmd}, {"limit", number(args, 1, 20)}, {"payload", body}};
         return {};
     }
-    if (n == 2 && (cmd == "broker" || cmd == "mqtt") && args[1] == "status")
+    if (n == 2 && (cmd == "broker" || cmd == "mqtt" || cmd == "http") && args[1] == "status")
         return {{"cmd", "settings"}, {"tool", cmd}};
     if (cmd == "broker" && n == 2 && args[1] == "logs")
         return {{"cmd", "logs"}};
@@ -229,7 +234,10 @@ QJsonObject command(QStringList args) {
         } else if (op == "stop" && n == 2) {
             action = {{"type", "share"}, {"action", op}};
         }
-    } else if (cmd == "call" && n == 2 && op == "-") {
+    } else if (cmd == "http" && n == 3 && op != "send" && op != "run") {
+        return {{"cmd", "http"}, {"request", QJsonObject{{"method", op.toUpper()}, {"url", args[2]}}}};
+    } else if ((cmd == "call" && n == 2 && op == "-") ||
+               (cmd == "http" && n == 3 && (op == "send" || op == "run") && args[2] == "-")) {
         QFile in;
         if (!in.open(stdin, QIODevice::ReadOnly))
             return {};
@@ -238,6 +246,10 @@ QJsonObject command(QStringList args) {
         if (data.size() > limit)
             return {};
         action = QJsonDocument::fromJson(data).object();
+        if (cmd == "http" && !action.isEmpty())
+            return {{"cmd", "http"}, {"request", action}, {"runScripts", op == "run"}};
+        if (action["type"] == "http" && action["action"] == "send")
+            return {{"cmd", "http"}, {"request", action}};
     } else if (cmd == "disconnect" && n == 1) {
         action = {{"type", "disconnect"}};
     } else if (cmd == "broker" && n >= 2) {
@@ -250,7 +262,9 @@ QJsonObject command(QStringList args) {
         else if (n == 2 && (op == "stop" || op == "connect"))
             action = {{"type", "mqttBroker"}, {"action", op}};
     } else if (cmd == "mqtt") {
-        if (op == "connect" && (n == 4 || n == 5)) {
+        if (op == "version" && n == 3) {
+            action = {{"type", "mqtt"}, {"action", op}, {"version", args[2]}};
+        } else if (op == "connect" && (n == 4 || n == 5)) {
             QJsonObject config{{"broker", args[2]}, {"port", number(args, 3, -1)}, {"tls", false}};
             if (n == 5)
                 config["clientId"] = args[4];
@@ -315,5 +329,8 @@ int main(int argc, char **argv) {
     }
     if (!windows.contains(id))
         return fail("窗口不存在或已关闭");
+    if (request["cmd"] == "http")
+        return output(WtCli::call(id, request, request["runScripts"].toBool() ? WtCli::httpScriptTimeout
+                                                                            : WtCli::httpTimeout));
     return output(WtCli::call(id, request));
 }

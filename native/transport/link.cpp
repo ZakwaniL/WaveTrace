@@ -20,6 +20,9 @@
 namespace {
 constexpr int maxMqttFilters = 64;
 constexpr int maxTcpPeers = 32;
+const QMap<QString, QMqttClient::ProtocolVersion> mqttVersions{
+    {"3.1", QMqttClient::MQTT_3_1}, {"3.1.1", QMqttClient::MQTT_3_1_1}, {"5.0", QMqttClient::MQTT_5_0}};
+const QString mqttVersionError = QStringLiteral("请选择 MQTT 3.1、3.1.1 或 5.0");
 
 QString endpoint(const QHostAddress &address, quint16 port) {
     const auto host = address.toString();
@@ -79,8 +82,8 @@ QString checkMqttConfig(const QJsonObject &config) {
         return "请检查 MQTT 主机和端口";
     if (keepAlive < 0 || keepAlive > 65535)
         return "MQTT Keep Alive 范围为 0 至 65535 秒";
-    if (config["version"] != "3.1.1" && config["version"] != "5.0")
-        return "请选择 MQTT 3.1.1 或 5.0";
+    if (!mqttVersions.contains(config["version"].toString()))
+        return mqttVersionError;
     if (!config["tls"].isBool() || !config["subscriptions"].isArray())
         return "MQTT 连接配置格式错误";
     for (auto key : {"clientId", "username", "topic"})
@@ -170,7 +173,7 @@ LinkPanel::LinkPanel(QWidget *p) : QWidget(p) {
     choice("加密", "tls", {"无", "TLS"});
     field("客户端 ID", "mqttClientId", "")->setPlaceholderText("留空自动生成");
     field("Keep Alive (s)", "mqttKeepAlive", "60");
-    choice("协议版本", "mqttVersion", {"3.1.1", "5.0"});
+    choice("协议版本", "mqttVersion", mqttVersions.keys())->setCurrentText("3.1.1");
     field("用户", "user", "");
     field("密码", "password", "")->setEchoMode(QLineEdit::Password);
     field("首个订阅", "sub", "");
@@ -586,6 +589,21 @@ QJsonObject LinkPanel::mqttState() const {
             {"qos", get("qos").toInt()}};
 }
 
+QString LinkPanel::setMqttVersion(const QString &version) {
+    if (active())
+        return "请先断开当前连接";
+    auto *versions = static_cast<QComboBox *>(fields["mqttVersion"]);
+    const int index = versions->findText(version);
+    if (index < 0)
+        return mqttVersionError;
+    // 只更新协议版本，不切换当前数据源。本机快捷连接和 CLI 均复用这项设置。
+    if (versions->currentIndex() != index) {
+        versions->setCurrentIndex(index);
+        emit stateChanged();
+    }
+    return {};
+}
+
 QString LinkPanel::configureMqtt(const QJsonObject &options) {
     if (active())
         return "请先断开当前连接";
@@ -943,7 +961,7 @@ bool LinkPanel::open() {
         mqttClient = c;
         c->setHostname(get("broker").trimmed());
         c->setPort(port(k));
-        c->setProtocolVersion(get("mqttVersion") == "5.0" ? QMqttClient::MQTT_5_0 : QMqttClient::MQTT_3_1_1);
+        c->setProtocolVersion(mqttVersions.value(get("mqttVersion")));
         const auto id = get("mqttClientId");
         c->setClientId(id.isEmpty() ? "WT" + QUuid::createUuid().toString(QUuid::Id128).left(20) : id);
         const auto keepAlive = get("mqttKeepAlive").toUShort();

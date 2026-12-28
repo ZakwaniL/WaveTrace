@@ -37,6 +37,7 @@ public:
     QString discoverBluetooth(const QString &id);
     QString readBluetooth(const QString &id, const QString &service, const QString &characteristic);
     QJsonObject mqttState() const;
+    QString setMqttVersion(const QString &version);
     QString configureMqtt(const QJsonObject &options);
     QString subscribeMqtt(const QString &topic, int qos);
     QString unsubscribeMqtt(const QString &topic);

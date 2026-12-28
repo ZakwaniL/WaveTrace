@@ -239,6 +239,14 @@
             this.filter = '';
             this.follow = true;
             $('mqConnect').onclick = () => this.connected ? post('disconnect') : this.setup();
+            for (const button of $('mqVersions').querySelectorAll('button')) {
+                button.onclick = () => {
+                    const version = button.dataset.version;
+                    if (!this.settings || this.connected || this.blocked || $('mqProtocol').value === version) return;
+                    this.showVersion(version);
+                    this.request('version', {version});
+                };
+            }
             for (const id of ['mqSetup','mqSubscription']) {
                 $(id).querySelector('button[type=button]').onclick = () => $(id).close();
             }
@@ -249,6 +257,7 @@
             };
             $('mqForm').onsubmit = e => {
                 e.preventDefault();
+                if (!this.settings || this.connected || this.blocked) return;
                 const config = {
                     broker:$('mqHost').value.trim(), port:Number($('mqPort').value),
                     username:$('mqUser').value, password:$('mqPassword').value,
@@ -304,6 +313,16 @@
             };
         }
 
+        showVersion(version) {
+            $('mqProtocol').value = version;
+            const locked = this.connected || this.blocked;
+            $('mqVersions').title = locked ? '结束当前连接或回放后可切换协议版本' : '选择 MQTT 协议版本';
+            for (const button of $('mqVersions').querySelectorAll('button')) {
+                button.setAttribute('aria-pressed', String(button.dataset.version === version));
+                button.disabled = locked;
+            }
+        }
+
         setup() {
             const m = this.settings;
             if (!m || this.connected || this.blocked) return;
@@ -311,7 +330,6 @@
             $('mqPort').value = m.port;
             $('mqClient').value = m.clientId;
             $('mqTLS').value = m.tls ? 'tls' : 'tcp';
-            $('mqProtocol').value = m.version;
             $('mqKeep').value = m.keepAlive;
             $('mqUser').value = m.username;
             $('mqSetup').showModal();
@@ -339,7 +357,9 @@
             $('mqStatus').previousElementSibling.classList.toggle('live', this.ready);
             $('mqAddress').textContent = m.broker + ':' + m.port;
             $('mqAddress').title = $('mqAddress').textContent;
-            $('mqVersion').textContent = (m.tls ? 'TLS · ' : '') + m.version;
+            $('mqTransport').textContent = m.tls ? 'TLS' : 'TCP';
+            this.showVersion(m.version || '3.1.1');
+            if ((connected || blocked) && $('mqSetup').open) $('mqSetup').close();
             $('mqId').textContent = m.effectiveClientId || m.clientId || '自动生成 Client ID';
             $('mqId').title = $('mqId').textContent;
             if (!this.settings || this.settings.topic !== m.topic) $('mqTopic').value = m.topic;

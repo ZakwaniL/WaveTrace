@@ -9,6 +9,7 @@
     const tools = {
         communicationTools: [
             ['mqtt','MQTT','radio','订阅 · 发布 · 服务端','客户端 · 本机服务器','Broker Mosquitto 订阅 发布 QoS TLS 服务端'],
+            ['http','HTTP 调试','http','请求 · 响应 · 收藏','HTTP / HTTPS · 接口测试','Postman REST API curl JSON GET POST 接口 请求头 认证'],
             ['tcp','TCP 调试','tcp','客户端 · 服务端','客户端 · 服务端 · 多连接'],
             ['udp','UDP 调试','udp','数据报 · 快速回复','数据报 · 端口绑定 · 快速回复'],
             ['ble','蓝牙 BLE','bluetooth','特征值读写 · 通知','GATT 服务 · 特征读写 · 通知']

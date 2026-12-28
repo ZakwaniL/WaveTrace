@@ -115,6 +115,7 @@
     const spectrum = new SpectrumView(post, toast);
     const serialRate = new SerialRateView(() => state);
     const eda = new EdaStudio(post, screen, toast);
+    const http = new HttpStudio(post, toast, size);
 
     function updateAngles() {
         const angles = attitude.angles;
@@ -157,6 +158,7 @@
         if (view === 'mqtt') mqtt.render();
         if (view === 'serialRate') serialRate.open();
         if (view === 'eda') eda.open(quiet);
+        if (view === 'http') http.open();
         channels.show(view);
         cli?.visit();
         requestAnimationFrame(() => { scope.draw(); attitude.draw(); });
@@ -441,7 +443,7 @@
             else if (!panes.escape()) {
                 if (panes.view === 'studio') $('back').click();
                 else if (panes.view === 'eda') { if (!eda.escape()) screen('tools'); }
-                else if (panes.view === 'serialRate') screen('tools');
+                else if (panes.view === 'serialRate' || panes.view === 'http') screen('tools');
                 else screen('terminal');
             }
         } else if (command && e.shiftKey && e.code === 'KeyL' && !state.replay) {
@@ -480,7 +482,7 @@
     });
 
     cli = new CliBridge({post, screen, page, state:() => state, studio, panes, terminal,
-                         scope, attitude, spectrum, serialRate, eda, mqtt, channels});
+                         scope, attitude, spectrum, serialRate, eda, http, mqtt, channels});
     // 处理来自 C++ 的增量批次。reset 总在新会话首批数据之前到达。
     api.addEventListener('message', event => {
         const msg = event.data;
@@ -493,9 +495,11 @@
             $('cliWindow').textContent = msg.id;
             break;
         case 'cliQuery': cli.query(msg); break;
+        case 'cliHttpScript': http.cliScript(msg); break;
         case 'panel': studio.render(msg); cli.received(msg); break;
         case 'eda': eda.receive(msg); cli.received(msg); break;
-        case 'home': screen(['mqtt','tools','tcp','udp','ble','serialRate','eda'].includes(msg.view) ? msg.view : 'terminal', false); break;
+        case 'http': http.receive(msg); break;
+        case 'home': screen(['mqtt','tools','tcp','udp','ble','serialRate','eda','http'].includes(msg.view) ? msg.view : 'terminal', false); break;
         case 'logReset': terminal.reset(); break;
         case 'focus': panes.revealLog(); terminal.reveal(msg.id); break;
         case 'state': paintState(msg); break;

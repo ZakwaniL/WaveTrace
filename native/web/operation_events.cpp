@@ -5,7 +5,7 @@
 
 namespace {
 const QStringList webTools{"terminal", "scope", "axis", "spectrum", "mqtt", "broker", "tcp",
-                           "udp", "ble", "serialRate", "eda", "catalog"};
+                           "udp", "ble", "http", "serialRate", "eda", "catalog"};
 const QStringList connections{"serial", "tcp", "server", "udp", "ble", "mqtt", "can", "hid"};
 const QStringList devices{"can", "hid"};
 
@@ -25,6 +25,9 @@ QString actionName(const QJsonObject &request) {
         {"channel.send", "通道发送"}, {"channel.target", "选择目标"}, {"channel.kick", "断开客户端"},
         {"channel.refresh", "刷新蓝牙设备"}, {"channel.discover", "发现蓝牙服务"}, {"channel.read", "读取蓝牙特征"},
         {"mqtt.connect", "请求 MQTT 连接"}, {"mqtt.subscribe", "MQTT 订阅"},
+        {"mqtt.version", "选择 MQTT 版本"}, {"http.send", "发送 HTTP 请求"},
+        {"http.cancel", "取消 HTTP 请求"}, {"http.import", "导入接口集合"},
+        {"http.export", "导出接口集合"}, {"http.store", "保存接口集合"},
         {"mqtt.unsubscribe", "MQTT 取消订阅"}, {"mqtt.publish", "MQTT 发布"},
         {"mqttBroker.start", "启动本机服务器"}, {"mqttBroker.stop", "停止本机服务器"},
         {"share.start", "启动本机数据共享"}, {"share.stop", "停止本机数据共享"},
@@ -40,7 +43,7 @@ QString actionName(const QJsonObject &request) {
     const auto type = request["type"].toString();
     if (type.contains('.')) return {};
     if (type == "eda" || type == "mqtt" || type == "mqttBroker" || type == "channel" || type == "share" ||
-        type == "frame" || type == "update")
+        type == "frame" || type == "update" || type == "http")
         return names.value(type + '.' + request["action"].toString());
     return names.value(type);
 }
@@ -185,6 +188,7 @@ std::function<void(bool)> OperationEvents::cli(const QJsonObject &input) {
     const auto cmd = input["cmd"].toString();
     QString action;
     if (cmd == "open") action = "切换工具";
+    else if (cmd == "http") action = "发送 HTTP 请求";
     else if (cmd == "close") action = "关闭窗口";
     else if (cmd == "action") {
         const auto request = input["request"].toObject();

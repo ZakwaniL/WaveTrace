@@ -2,18 +2,31 @@
 #include "app/window.h"
 #include "eda/service.h"
 #include "transport/mqtt_broker.h"
+#include "transport/http_client.h"
+#include <QUuid>
 #include "web/session_bridge.h"
 #include "web/web_dialog.h"
 
 namespace {
 const QStringList toolNames{"terminal", "scope",  "axis",       "spectrum", "mqtt",     "broker", "tcp",
-                            "udp",      "ble",    "serialRate", "eda",      "projects", "sender", "protocol",
+                            "udp",      "ble",    "http",       "serialRate", "eda",    "projects", "sender", "protocol",
                             "crc",      "modbus", "playback",   "bytes",    "hardware", "glyph",  "firmware",
                             "debug",    "bus",    "automation", "can",      "hid",      "catalog"};
 const QStringList pages{"bytes", "hardware", "glyph", "firmware", "debug", "bus"};
 
 QJsonObject fail(const QString &error) {
     return {{"ok", false}, {"error", error}};
+}
+
+bool localAttachment(const QJsonObject &request) {
+    if (request.contains("fileId"))
+        return true;
+    for (const auto &value : request["parts"].toArray()) {
+        const auto part = value.toObject();
+        if (part.contains("fileId") || part.contains("path") || part.contains("filePath") || part.contains("src"))
+            return true;
+    }
+    return false;
 }
 
 QJsonObject subset(const QJsonObject &data, QStringList keys) {
@@ -109,6 +122,13 @@ void LocalControl::access(const QString &mode) {
     if (mode != "off" && mode != "read" && mode != "control")
         return;
     if (mode != accessMode) {
+        if (http.client) {
+            // 权限撤回后，即使响应已到达，也不再向旧连接回传正文、认证头或脚本结果。
+            auto task = std::exchange(http, {});
+            task.client->disconnect(this);
+            task.client->deleteLater();
+            task.reply(fail("窗口访问权限已变更"));
+        }
         const auto waiting = std::exchange(pending, {});
         for (const auto &q : waiting)
             q.reply(fail("窗口访问权限已变更"));
@@ -135,6 +155,8 @@ void LocalControl::fromView(const QJsonObject &msg) {
     const auto type = msg["type"].toString();
     if (type == "cliAccess")
         return access(msg["mode"].toString());
+    if (type == "cliHttpResult")
+        return httpScriptResult(msg);
     if (type == "cliResult") {
         auto q = pending.take(msg["id"].toString());
         if (!q.reply)
@@ -190,7 +212,7 @@ QJsonObject LocalControl::status() const {
     result["clients"] = b["clients"].toArray().size();
     if (link->type() == "mqtt")
         result["mqtt"] =
-            subset(link->mqttState(), {"broker", "port", "effectiveClientId", "subscriptions", "topic"});
+            subset(link->mqttState(), {"broker", "port", "version", "effectiveClientId", "subscriptions", "topic"});
     return result;
 }
 
@@ -217,6 +239,10 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
         } else if (name == "mqtt") {
             native = link->mqttState();
             native["connected"] = link->type() == "mqtt" && link->ready();
+        } else if (name == "http") {
+            native = bridge->httpClient ? bridge->httpClient->status() : QJsonObject{{"busy", false}};
+            native.remove("id");
+            native["cliBusy"] = bool(http.client);
         } else if (name == "broker") {
             native = brokerState();
             native.remove("events");
@@ -366,6 +392,8 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
         return reply(fail("请先完成当前操作或关闭对话框"));
     if (cmd == "open")
         return query(cmd, input["tool"].toString(), std::move(reply));
+    if (cmd == "http")
+        return beginHttp(input, std::move(reply));
     if (cmd == "action")
         return reply(action(input["request"].toObject(), input["shareUrls"].toBool()));
     if (cmd == "close" && isolated) {
@@ -375,6 +403,117 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
         return reply({{"ok", true}, {"accepted", true}});
     }
     reply(fail("不支持此操作或目标不是独立调试窗口"));
+}
+
+void LocalControl::beginHttp(const QJsonObject &input, WtCli::Reply reply) {
+    if (http.client || bridge->requests >= 64)
+        return reply(fail("已有命令行请求进行中或操作过于频繁"));
+    ++bridge->requests;
+    const auto request = input["request"].toObject();
+    // 只有 http run - 在外层设置此标志。标准输入和 call - 的内容始终位于 request 内。
+    const bool scripts = input["runScripts"].toBool();
+    for (const auto key : {"preScript", "testScript"}) {
+        const auto script = request.value(key);
+        if (script.isUndefined() || (script.isString() && script.toString().isEmpty()))
+            continue;
+        if (!scripts)
+            return reply(fail("请求包含脚本，请使用 http run - 显式执行"));
+        if (!script.isString() || script.toString().size() > 32768)
+            return reply(fail("每段脚本须为不超过 32768 个字符的文本"));
+    }
+    if (localAttachment(request))
+        return reply(fail("命令行附件只支持标准输入中的 fileName 和 dataBase64"));
+
+    // 每个命令独享 HTTP 会话、临时变量和结果，不使用编辑器的 Cookie 或附件。
+    http.client = new HttpClient(this, HttpClient::FileSource::InlineData);
+    http.reply = std::move(reply);
+    http.id = QUuid::createUuid().toString(QUuid::Id128);
+    http.scripts = scripts;
+    connect(http.client, &HttpClient::message, this, [this](const QJsonObject &result) {
+        if (result["action"] != "response" || result["id"] != http.id || !http.stage.isEmpty())
+            return;
+        if (http.scripts && result["truncated"].toBool())
+            return finishHttp("响应已截断，无法执行完整测试");
+        if (!result["error"].toString().isEmpty() || http.testScript.trimmed().isEmpty())
+            return finishHttp();
+        runHttpScript("test");
+    });
+    if (!scripts)
+        return sendHttp(request);
+    http.testScript = request["testScript"].toString();
+    http.request = request;
+    runHttpScript("pre");
+}
+
+void LocalControl::sendHttp(const QJsonObject &request) {
+    if (localAttachment(request))
+        return finishHttp("命令行附件只支持标准输入中的 fileName 和 dataBase64");
+    // 仅接受原生 HTTP 字段。不能将脚本返回的消息类型、操作或标识透传给其他接口。
+    http.request = subset(request, {"method", "url", "headers", "auth", "bodyType", "body", "parts",
+                                    "timeoutMs", "followRedirects"});
+    http.request["type"] = "http";
+    http.request["action"] = "send";
+    http.request["id"] = http.id;
+    http.stage.clear();
+    http.client->handle(http.request);
+}
+
+void LocalControl::runHttpScript(const QString &stage) {
+    if (!bridge->ready || !bridge->active || accessMode != "control")
+        return finishHttp("窗口未就绪或访问权限已变更");
+    http.stage = stage;
+    QJsonObject message{{"type", "cliHttpScript"}, {"id", http.id}, {"stage", stage}, {"request", http.request}};
+    if (stage == "test") {
+        message["testScript"] = http.testScript;
+        message["context"] = http.context;
+        message["response"] = http.client->lastResponse();
+    }
+    QTimer::singleShot(4500, Qt::PreciseTimer, http.client, [this, id = http.id, stage] {
+        if (http.id == id && http.stage == stage)
+            finishHttp(stage == "pre" ? "请求前脚本未及时返回，请求未发送" : "响应后脚本未及时返回");
+    });
+    emit bridge->message(message);
+}
+
+void LocalControl::httpScriptResult(const QJsonObject &msg) {
+    if (!http.client || http.stage.isEmpty() || msg["id"] != http.id || msg["stage"] != http.stage)
+        return;
+    if (!bridge->ready || !bridge->active || accessMode != "control")
+        return finishHttp("窗口未就绪或访问权限已变更");
+    const auto tests = msg["tests"].toArray();
+    if (!msg["tests"].isArray() || tests.size() > 160 || (msg.contains("error") && !msg["error"].isString()))
+        return finishHttp("脚本结果格式无效");
+    bool failed = false;
+    for (const auto &entry : tests) {
+        const auto line = entry.toObject();
+        const auto type = line["type"].toString();
+        if (type != "pass" && type != "fail" && type != "skip" && type != "log")
+            return finishHttp("脚本结果格式无效");
+        failed |= type == "fail";
+        http.tests.append(QJsonObject{{"type", type}, {"stage", http.stage == "pre" ? "请求前" : "响应后"},
+                                      {"label", line["label"].toString().left(800)},
+                                      {"error", line["error"].toString().left(400)}});
+    }
+    const auto error = msg["error"].toString().left(512);
+    if (!error.isEmpty() || failed || http.stage == "test")
+        return finishHttp(error.isEmpty() && failed ? QStringLiteral("脚本测试未通过") : error);
+    if (!msg["request"].isObject() || !msg["context"].isObject())
+        return finishHttp("请求前脚本未返回有效请求");
+    http.context = msg["context"].toObject();
+    sendHttp(msg["request"].toObject());
+}
+
+void LocalControl::finishHttp(const QString &error) {
+    auto task = std::exchange(http, {});
+    task.client->disconnect(this);
+    auto result = task.client->lastResponse();
+    task.client->deleteLater();
+    if (task.scripts)
+        result["tests"] = task.tests;
+    if (!error.isEmpty())
+        result["error"] = error;
+    result["ok"] = result["error"].toString().isEmpty();
+    task.reply(std::move(result));
 }
 
 QJsonObject LocalControl::action(const QJsonObject &input, bool shareUrls) {

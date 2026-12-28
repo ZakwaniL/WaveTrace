@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>WaveTrace</title>
 <!-- styles -->
 </head>
@@ -11,7 +11,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.1.1</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.2.0</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <div class="about-menu">
@@ -232,8 +232,16 @@
       <div class="mq-stack" id="mqClientOptions">
       <div class="mq-endpoint">
         <strong id="mqAddress"></strong>
-        <div><b class="led"></b><span id="mqStatus">未连接</span><span id="mqVersion"></span></div>
+        <div><b class="led"></b><span id="mqStatus">未连接</span><span id="mqTransport">TCP</span></div>
         <small id="mqId"></small>
+      </div>
+      <div class="mq-row mq-version-row">
+        <span id="mqVersionLabel">协议版本</span>
+        <div class="mq-switch" id="mqVersions" role="group" aria-labelledby="mqVersionLabel">
+          <button type="button" id="mqV31" data-version="3.1" aria-pressed="false" disabled>3.1</button>
+          <button type="button" id="mqV311" data-version="3.1.1" aria-pressed="true" disabled>3.1.1</button>
+          <button type="button" id="mqV50" data-version="5.0" aria-pressed="false" disabled>5.0</button>
+        </div>
       </div>
       <button id="mqConnect" class="primary">配置并连接</button>
       <div class="mq-heading"><h2>订阅主题</h2><button id="mqAdd" class="icon" title="添加订阅" aria-label="添加订阅"><i data-icon="plus"></i></button></div>
@@ -314,7 +322,7 @@
         <button class="icon" id="mqLogClear" title="清空日志并重置消息计数" aria-label="清空日志并重置消息计数"><i data-icon="trash"></i></button>
       </div>
       <div id="mqServerFeed" tabindex="0" aria-label="运行日志"></div>
-      <div class="mq-row mq-server-footer"><i data-icon="net"></i>MQTT 3.1.1 / 5.0 · TCP<div class="spacer"></div>关闭本窗口后停止</div>
+      <div class="mq-row mq-server-footer"><i data-icon="net"></i>MQTT 3.1 / 3.1.1 / 5.0 · TCP<div class="spacer"></div>关闭本窗口后停止</div>
     </div>
     </div>
   </section>
@@ -406,6 +414,107 @@
       <button id="advanced" title="命令、历史、循环与 BIN · Ctrl + J" data-page="1"><i data-icon="tune"></i>高级</button>
       <button id="send" class="primary" disabled><i data-icon="send"></i>发送</button>
     </div>
+  </section>
+  <section id="http" class="panel" aria-label="HTTP 调试">
+    <div class="panel ht-request">
+      <div class="bar ht-bar">
+        <i data-icon="http"></i><strong>HTTP 调试</strong>
+        <span id="htName" class="ht-name">新请求</span>
+        <div class="spacer"></div>
+        <button class="quiet" id="htNew"><i data-icon="plus"></i>新建</button>
+        <button class="quiet" id="htSave"><i data-icon="bookmark"></i>收藏</button>
+        <button class="quiet" id="htLibrary"><i data-icon="folder"></i>集合</button>
+        <button class="quiet" id="htHistory"><i data-icon="history"></i>历史</button>
+        <button id="htCurl" title="粘贴或复制 cURL 命令">cURL</button>
+        <button class="icon" id="htZoomRequest" title="放大请求区" aria-label="放大请求区"><i data-icon="expand"></i></button>
+      </div>
+      <div class="ht-urlbar">
+        <div class="ht-address">
+          <select id="htMethod" aria-label="请求方法"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select>
+          <input id="htUrl" spellcheck="false" autocomplete="off" aria-label="请求地址" placeholder="输入 HTTP 或 HTTPS 地址" maxlength="8192">
+        </div>
+        <button class="primary" id="htSend" title="发送请求"><i data-icon="send"></i><span>发送</span></button>
+      </div>
+      <div class="ht-tabs" id="htTabs" role="group" aria-label="请求配置">
+        <button data-tab="params">参数<span></span></button>
+        <button data-tab="headers">请求头<span></span></button>
+        <button data-tab="body">请求体<span></span></button>
+        <button data-tab="auth">认证<span></span></button>
+        <button data-tab="vars">变量<span></span></button>
+          <button data-tab="scripts">脚本<span></span></button>
+        <button data-tab="options">设置</button>
+        <div class="spacer"></div>
+        <button id="htAdd" class="quiet"><i data-icon="plus"></i>添加一行</button>
+      </div>
+      <div id="htEditor">
+        <div id="htPairs" class="ht-scroll"></div>
+        <div id="htPayload" hidden>
+          <div class="ht-row">
+            <label>格式 <select id="htKind"><option value="none">无</option><option value="json">JSON</option><option value="text">纯文本</option><option value="form">表单 · URL 编码</option><option value="multipart">文件与表单 · multipart</option></select></label>
+            <span class="ht-muted" id="htMime"></span><div class="spacer"></div>
+            <button id="htFormat" class="quiet">格式化 JSON</button>
+          </div>
+          <textarea spellcheck="false" id="htBody" placeholder="输入请求体" aria-label="请求体" autocomplete="off"></textarea>
+          <div class="ht-scroll" id="htForm"></div>
+        </div>
+          <div id="htScripts" hidden>
+            <div class="ht-row">
+              <div class="switch" id="htStages" role="group" aria-label="脚本阶段">
+                <button data-tab="pre">请求前</button><button data-tab="test">响应后</button>
+              </div>
+              <label title="仅对当前请求启用。脚本能读取窗口变量、请求头、文本正文和响应，请确认来源可信。"><input id="htEnable" type="checkbox">启用脚本</label>
+              <div class="spacer"></div>
+              <span class="ht-muted">JavaScript · 2 s</span>
+              <button class="quiet" id="htApi">接口说明</button>
+            </div>
+            <textarea id="htPre" maxlength="32768" aria-label="请求前脚本" placeholder="发送前设置变量或请求头" autocomplete="off" spellcheck="false"></textarea>
+            <textarea id="htTest" maxlength="32768" aria-label="响应后脚本" placeholder="读取响应、提取变量或编写测试断言" autocomplete="off" spellcheck="false" hidden></textarea>
+          </div>
+        <div class="ht-fields ht-scroll" id="htAuth" hidden>
+          <label>认证方式<select id="htAuthType"><option value="none">无认证</option><option value="bearer">Bearer Token</option><option value="basic">Basic Auth</option></select></label>
+          <label>Token<input id="htToken" type="password" autocomplete="off" placeholder="输入令牌或变量"></label>
+          <label>用户名<input id="htUser" autocomplete="off"></label>
+          <label>密码<input id="htPass" type="password" autocomplete="new-password"></label>
+          <p class="ht-muted">认证信息仅在当前窗口使用，收藏中用变量代替凭据。</p>
+        </div>
+        <div class="ht-fields ht-scroll" id="htOptions" hidden>
+          <label>请求超时（毫秒）<input type="number" min="100" max="120000" step="100" id="htTimeout" value="15000"></label>
+          <label class="ht-check"><input type="checkbox" id="htFollow" checked>自动跟随重定向</label>
+          <p class="ht-muted">最多跟随 5 次。始终验证 HTTPS 证书，跨站跳转不转发认证和自定义请求头。</p>
+        </div>
+      </div>
+    </div>
+    <div id="htSplit" role="separator" aria-label="调整请求区高度" aria-orientation="horizontal" aria-valuenow="48" tabindex="0" title="上下拖动调整高度，双击还原"><span></span></div>
+    <div class="panel ht-response">
+      <div class="bar ht-bar">
+        <i data-icon="reply"></i><strong>响应</strong>
+        <span id="htStatus" role="status">未发送</span><span id="htTime"></span><span id="htBytes"></span>
+        <div class="spacer"></div>
+        <div class="switch" id="htViews" role="group" aria-label="响应显示">
+          <button data-tab="pretty">美化</button><button data-tab="raw">原文</button><button data-tab="headers">响应头</button>
+            <button data-tab="tests" id="htReport" hidden>测试</button>
+        </div>
+        <button class="icon" id="htFind" title="查找" aria-label="查找"><i data-icon="search"></i></button>
+        <button class="icon" id="htCopy" title="复制响应" aria-label="复制响应"><i data-icon="copy"></i></button>
+        <button class="icon" id="htFile" title="保存原始响应" aria-label="保存原始响应"><i data-icon="save"></i></button>
+        <button class="icon" id="htZoomResponse" title="放大响应区" aria-label="放大响应区"><i data-icon="expand"></i></button>
+      </div>
+      <div id="htSearchBar" class="ht-row" hidden>
+        <input id="htSearch" placeholder="在响应中查找" aria-label="查找内容"><span class="ht-muted" id="htMatches"></span>
+        <button id="htPrev">上一个</button><button id="htNext">下一个</button>
+        <button class="icon" id="htEndFind" aria-label="关闭查找"><i data-icon="close"></i></button>
+      </div>
+      <div id="htWarning" hidden></div>
+      <div id="htEmpty"><i data-icon="send"></i><strong>等待发送请求</strong><span>输入接口地址，按 <kbd id="htKeys">Ctrl + Enter</kbd> 发送</span></div>
+      <textarea id="htResult" aria-label="响应内容" readonly hidden></textarea>
+    </div>
+    <dialog id="htDialog" aria-labelledby="htDialogTitle">
+      <div class="bar ht-bar"><strong id="htDialogTitle"></strong><div class="spacer"></div>
+        <button id="htDismiss" class="icon" aria-label="关闭"><i data-icon="close"></i></button></div>
+      <div id="htDialogBody"></div>
+      <div id="htDialogError" role="alert" hidden></div>
+      <div class="ht-row" id="htDialogButtons"></div>
+    </dialog>
   </section>
   <section id="eda" class="panel" aria-label="元件库"></section>
   <section id="serialRate" class="panel" aria-label="串口速率">
@@ -556,13 +665,12 @@
 </dialog>
 <dialog id="mqSetup">
   <form id="mqForm" autocomplete="off">
-    <div class="mq-heading"><h2>MQTT 连接</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
+    <div class="mq-heading"><h2>MQTT <output id="mqProtocol">3.1.1</output> 连接</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
     <div class="mq-fields">
       <label class="wide">服务器地址<input id="mqHost" required maxlength="253" placeholder="主机名或 IP 地址"></label>
       <label>传输方式<select id="mqTLS"><option value="tcp">MQTT / TCP</option><option value="tls">MQTTS / TLS</option></select></label>
       <label>端口<input id="mqPort" type="number" min="1" max="65535" required></label>
-      <label class="wide">Client ID<input id="mqClient" placeholder="留空自动生成" maxlength="128"></label>
-      <label>协议版本<select id="mqProtocol"><option>3.1.1</option><option>5.0</option></select></label>
+      <label>Client ID<input id="mqClient" placeholder="留空自动生成" maxlength="128"></label>
       <label>心跳间隔（秒）<input id="mqKeep" type="number" min="0" max="65535" required></label>
       <label>用户名<input id="mqUser" maxlength="256" autocomplete="off" placeholder="可选"></label>
       <label>密码<input id="mqPassword" type="password" maxlength="1024" autocomplete="new-password" placeholder="仅本次连接使用"></label>
@@ -640,7 +748,9 @@
     <p>点收发记录的时钟按钮显示或隐藏时间，原始时间仍保留在报文详情中。单击采样点可定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。</p>
     <p>在解析设置粘贴一条收到的指令，或双击报文后选「协议预览」。文本模板可从指令提取数值。自定义二进制可按指令分字节，再按设备协议调整字段、字节序和校验。</p>
     <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。搜索「485」打开串口速率，按报文长度和等待时间估算传输周期。</p>
-    <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。顶栏的＋可另开窗口并行调试。</p>
+    <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。MQTT 客户端可在连接前选择 3.1、3.1.1 或 5.0。顶栏的＋可另开窗口并行调试。</p>
+    <p>在「HTTP 调试」输入地址，按 Ctrl+Enter 发送。可在「变量」里填写本窗口使用的值。点「集合」导入或导出 Postman 请求，点「cURL」粘贴命令或复制当前请求。收藏和导出前请核对敏感信息。</p>
+    <p>上传时，在「请求体」选择「文件与表单」，逐行设置字段名、文件或文本。发送的是选择文件时的内容，文件修改后请重新选择。打开「脚本」可以编辑请求前和响应后脚本，确认内容可信后勾选启用，结果在响应区查看。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>
     <p>在「工具箱 → 点阵字库」中，右侧的「扫描顺序」显示当前取模方式。点击「序号」可同时查看 16 × 16 网格中 32 个字节的位置和组内走向。</p>

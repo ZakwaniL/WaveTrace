@@ -49,6 +49,7 @@ target_sources(WaveTrace PRIVATE
     web/canvas_model.cpp
     web/session_bridge.h
     web/session_bridge.cpp
+    web/http_actions.cpp
     web/operation_events.h
     web/operation_events.cpp
     web/diagnostics.cpp
@@ -60,6 +61,8 @@ target_sources(WaveTrace PRIVATE
     transport/data_share.h
     transport/data_share.cpp
     transport/mqtt_broker.h
+    transport/http_client.h
+    transport/http_client.cpp
     transport/mqtt_broker.cpp
     transport/bluetooth.cpp
     transport/link.h

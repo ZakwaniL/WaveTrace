@@ -24,7 +24,11 @@
 .mq-endpoint strong { display: block; font: 650 19px "Segoe UI","Microsoft YaHei UI",sans-serif; }
 .mq-endpoint div { margin-top: 8px; font-size: 13px; padding-left: 3px; color: var(--hint); }
 #mqId { display: block; color: var(--hint); margin-top: 10px; font: 12px var(--mono); user-select: text; }
-#mqVersion { margin-left: auto; font-family: "Segoe UI","Microsoft YaHei UI",sans-serif; }
+#mqTransport { margin-left: auto; font: 12px var(--mono); }
+.mq-version-row { flex: none; justify-content: space-between; margin-bottom: 12px; font-size: 13px; color: var(--hint); }
+#mqVersions { flex: 1; max-width: 198px; --mq-options: 3; }
+#mqtt #mqVersions button { height: 26px; min-width: 0; padding-inline: 2px; font-family: var(--mono); }
+#mqtt #mqVersions button:disabled[aria-pressed=true] { opacity: 1; }
 #mqConnect { flex: none; margin-bottom: 25px; height: 40px; border-radius: 11px; }
 #mqConnect.live { color: var(--red); background: var(--soft); }
 #mqTopics { overflow-y: auto; margin-top: 12px; }
@@ -79,15 +83,16 @@
 .mq-stack { display:flex; flex:1; min-height:0; flex-direction:column; }
 #mqtt .mq-sidebar > .mq-heading { flex:none; gap:6px; }
 .mq-switch {
-    display:grid; grid-template-columns:1fr 1fr; padding:3px; background:var(--soft);
+    display:grid; grid-template-columns:repeat(var(--mq-options,2),minmax(0,1fr)); padding:3px; background:var(--soft);
     position:relative; isolation:isolate; border-radius:9px;
 }
 .mq-switch::before {
-    content:""; position:absolute; inset:3px auto 3px 3px; width:calc(50% - 3px);
+    content:""; position:absolute; inset:3px auto 3px 3px; width:calc((100% - 6px) / var(--mq-options,2));
     border-radius:7px; background:var(--panel); box-shadow:0 1px 4px #0002;
     transition:transform 185ms var(--move-ease); z-index:-1;
 }
-.mq-switch:has(button:last-child[aria-pressed=true])::before { transform:translateX(100%); }
+.mq-switch:has(> button:nth-child(2)[aria-pressed=true])::before { transform:translateX(100%); }
+.mq-switch:has(> button:nth-child(3)[aria-pressed=true])::before { transform:translateX(200%); }
 #mqMode { flex:1; max-width:310px; }
 #mqtt .mq-switch button {
     position:relative; height:30px; padding:0 5px; font-size:13px;
@@ -152,6 +157,7 @@
     .mq-auth, #mqServerOptions p { margin-top:12px; }
     .mq-composer { padding: 12px; }
     .mq-endpoint { padding: 12px; margin: 8px 0; }
+    .mq-version-row { margin-bottom: 8px; }
     .mq-sidebar { padding: 13px; }
     #mqConnect { margin-bottom: 16px; }
 }

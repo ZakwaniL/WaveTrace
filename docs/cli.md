@@ -1,8 +1,10 @@
 # WaveTrace CLI 接口参考
 
-适用于 **WaveTrace 1.1.1**。Windows 使用程序目录内的 `WaveTrace-cli.exe`，macOS 使用应用包里的 `WaveTrace-cli`。命令行工具和图形界面应来自同一份安装。
+本文适用于 WaveTrace 1.2.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
-[快速上手](#快速上手) · [命令速查](#命令速查) · [工具名](#工具名) · [MQTT](#mqtt-本机联调) · [WebSocket](#实时数据共享) · [JSON 接口](#json-接口) · [故障排查](#故障排查)
+Windows 使用程序目录内的 `WaveTrace-cli.exe`，macOS 使用应用包里的 `WaveTrace-cli`。命令行工具和图形界面应来自同一份安装。
+
+[快速上手](#快速上手) · [命令速查](#命令速查) · [工具名](#工具名) · [MQTT](#mqtt-本机联调) · [HTTP](#http-调试) · [WebSocket](#实时数据共享) · [JSON 接口](#json-接口) · [故障排查](#故障排查)
 
 ## 快速上手
 
@@ -72,12 +74,12 @@ $batch.messages | Where-Object direction -eq 'RX' |
 
 ## 工具名
 
-以下 27 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
+以下 28 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
 
 | 类别 | 名称 |
 | --- | --- |
 | 终端与分析 | `terminal` 终端、`scope` 波形、`axis` 姿态、`spectrum` 频谱 |
-| 设备与网络 | `mqtt` 客户端、`broker` 本机 MQTT 服务、`tcp` TCP 客户端和服务端、`udp` UDP、`ble` 蓝牙、`can` CAN、`hid` USB HID |
+| 设备与网络 | `mqtt` 客户端、`broker` 本机 MQTT 服务、`http` HTTP 调试、`tcp` TCP 客户端和服务端、`udp` UDP、`ble` 蓝牙、`can` CAN、`hid` USB HID |
 | 协议与收发 | `sender` 高级发送、`protocol` 解析设置、`crc` 校验、`modbus` Modbus、`playback` 录制与回放、`serialRate` 串口速率 |
 | 开发工具 | `bytes` 字节与位、`hardware` 硬件计算、`glyph` 点阵字库、`firmware` 固件文件、`debug` 烧录与调试、`bus` 总线分析、`automation` 自动化、`eda` 元件库 |
 | 工作区 | `projects` 本机配置、`catalog` 工具箱 |
@@ -86,52 +88,65 @@ $batch.messages | Where-Object direction -eq 'RX' |
 
 ## MQTT 本机联调
 
-在程序目录的 PowerShell 中逐段执行。以下示例单独开一个窗口，用本机端口 `18883` 自发自收。
+新配置默认使用 MQTT **3.1.1**，没有预设发布或订阅主题。已有配置沿用保存的版本。本机服务器可同时接入 **3.1、3.1.1 和 5.0** 客户端。
 
-```powershell
-$cli = '.\WaveTrace-cli.exe'
-$session = & $cli new | ConvertFrom-Json
-if (-not $session.ok) { throw $session.error }
-$w = $session.window
-& $cli -w $w broker start 18883
-& $cli -w $w status
-```
+单窗口自发自收时，先用 `new` 创建独立窗口，后续命令用 `-w ID` 指定它。
 
-等 `broker.status` 为 `running` 后连接。若仍在启动，重复查询 `status`。
-
-```powershell
-& $cli -w $w broker connect
-& $cli -w $w mqtt status
-```
-
-等 `tools.mqtt.native.connected` 为真，且 `subscriptions` 中 `wavetrace/rx` 的状态为 `subscribed` 后再发送。
-
-```powershell
-& $cli -w $w mqtt publish wavetrace/rx 'roll=15,pitch=10,yaw=30' 1
-& $cli -w $w messages 5 --payload
-& $cli -w $w broker logs
-```
-
-收到同一主题的 `TX` 和 `RX` 两条记录即完成一次回环。结束后清理示例窗口。
-
-```powershell
-& $cli -w $w disconnect
-& $cli -w $w broker stop
-& $cli -w $w close
-```
+1. 执行 `broker start [PORT]`，用 `status` 确认 `broker.status` 为 `running`，再执行 `broker connect`。
+2. 用 `mqtt status` 确认 `tools.mqtt.native.connected` 为真，检查 `version`，再用 `mqtt subscribe TOPIC` 订阅自己的主题。
+3. 等 `tools.mqtt.native.subscriptions[]` 中相应主题的 `state` 为 `subscribed`，用 `mqtt publish TOPIC TEXT` 向同一主题发布。执行 `messages 5 --payload` 核对 `TX` 和 `RX`。
+4. 结束后依次执行 `disconnect`、`broker stop` 和 `close`。
 
 | 命令 | 说明 |
 | --- | --- |
 | `broker start [PORT]` / `broker stop` | 启停本机服务。快捷命令监听 `127.0.0.1`，默认端口 `1883`，无需账号 |
-| `broker connect` | 用当前窗口的 MQTT 客户端连接它的本机服务 |
+| `broker connect` | 使用当前客户端选定的协议版本和本机服务器的连接参数 |
 | `broker status` / `broker logs` | 读取 `tools.broker.native`，或从 `events` 读取本机服务器运行日志。与操作日志分开 |
-| `mqtt connect HOST PORT [ID]` | 通过普通 TCP 连接指定服务器。多个客户端请使用不同的 Client ID |
+| `mqtt version VERSION` | 断开连接并退出回放后，选择 `3.1`、`3.1.1` 或 `5.0`。与客户端界面同步，`mqtt status` 返回 `tools.mqtt.native.version` |
+| `mqtt connect HOST PORT [ID]` | 按当前协议版本通过普通 TCP 连接。多个客户端应使用不同的 Client ID。TLS 和认证参数通过 `call -` 设置 |
 | `mqtt subscribe TOPIC [QOS]` / `mqtt unsubscribe TOPIC` | 添加或移除订阅，QoS 为 0、1 或 2，默认 0 |
 | `mqtt publish TOPIC TEXT [QOS]` | 发布文本。包含空格时用引号包裹，快捷命令不保留消息 |
-| `mqtt publish-hex TOPIC HEX [QOS]` | 发布二进制，例如 `mqtt publish-hex wavetrace/tx '00 41 FF' 1` |
+| `mqtt publish-hex TOPIC HEX [QOS]` | 发布十六进制字节。两种发布命令均默认使用 QoS 0 |
 | `mqtt status` / `mqtt check` | 前者查看当前客户端，后者跨窗口检查主题匹配，不能带 `-w` |
 
 `mqtt check` 比较各窗口**发布框里的主题**和已确认的订阅，按服务器、端口和 TLS 状态匹配。`publishers[].matches[]` 给出候选窗口、匹配的 `filters` 和是否自收 `self`。另有 `servers`、`unavailable`。检查不会发送消息，不能证明消息已送达。CLI 单次发布所给的主题可能与发布框不同。
+
+## HTTP 调试
+
+| 命令 | 用途 |
+| --- | --- |
+| `open http` | 打开 HTTP 编辑器。直接发送请求时可省略 |
+| `http status` / `settings http` | 查询 `tools.http.ui` 的编辑选项和计数。`tools.http.native.busy` 表示界面请求进行中，`cliBusy` 表示命令行请求进行中。查询不返回凭据或正文 |
+| `http METHOD URL` | 发送不带正文的请求。URL 含特殊字符时请用引号包裹 |
+| `http send -` | 从标准输入读取单个 UTF-8 JSON 对象。需要认证、正文或附件时使用 |
+| `http run -` | 发送带变量或脚本的请求，返回响应和测试记录。请只运行可信脚本 |
+
+发送需要 `control` 权限，每个窗口同时只能执行一条来自 CLI 的 HTTP 请求。命令等待响应后返回，独立于界面中的请求和历史记录。使用 `http send -` 时，将下列字段放在 JSON 顶层。
+
+| 字段 | 要求 |
+| --- | --- |
+| `method`、`url` | 必填。方法为 `GET`、`HEAD`、`POST`、`PUT`、`PATCH`、`DELETE` 或 `OPTIONS`。完整 HTTP 或 HTTPS 地址编码后最长 8192 字节，不能内嵌用户名和密码 |
+| `headers` | 数组，每项含字符串 `key` 和 `value`。名称不区分大小写，不能重复。含认证信息在内最多 128 项、64 KiB。`Host`、`Content-Length` 等由客户端管理 |
+| `auth` | `type` 默认 `none`。`basic` 使用 `username`、`password`，`bearer` 使用 `token`。启用认证时不要再传 `Authorization` 请求头 |
+| `bodyType`、`body` | 默认 `none`。选 `json`、`text` 或 `form` 时，`body` 必须是字符串。JSON 传序列化后的文本，表单传已编码的键值串。GET 和 HEAD 不接受正文 |
+| `parts` | `bodyType` 为 `multipart` 时必填，包含 1 至 128 项。`body` 省略或传空字符串，客户端自动生成 `multipart/form-data` 的边界 |
+| `timeoutMs` | 整数，100 至 120000 毫秒，默认 15000 |
+| `followRedirects` | 布尔值，默认 `true`，最多跳转 5 次。跨源跳转会清除自定义请求头，阻止重发非空正文。禁止从 HTTPS 降级到 HTTP |
+
+**文件表单。** 每项填写字段名 `key` 和 `type`，可选 `contentType`。`text` 项传字符串 `value`，`file` 项传纯文件名 `fileName` 和标准 Base64 字符串 `dataBase64`，按需保留末尾的 `=`，不要换行。CLI 不接受本机路径或界面的 `fileId`。`http send -`、`http run -` 和 `call -` 的 **512 KiB** 限制均按整个标准输入计算，包含编码后的文件数据及 JSON。
+
+**运行脚本**　`http run -` 在上述请求字段之外还接受以下可选字段。命令不读取窗口内的变量、脚本、文件或认证。单段脚本限时 2 秒，最多 32768 个字符。预处理后的请求和上下文仍受窗口消息大小限制。
+
+| 字段 | 内容 |
+| --- | --- |
+| `variables` | 键值对象。值可为字符串、数字或布尔值。在请求中用 `{{变量名}}` 引用 |
+| `preScript` | 请求前 JavaScript。可设置变量和请求头。异常或断言失败时不发送 |
+| `testScript` | 响应后 JavaScript。可读取响应、运行测试。网络错误或响应被截断时跳过 |
+| 返回的 `tests` | 记录数组，每项含 `stage`、`type`、`label` 和 `error`。类型有 `pass`、`fail`、`skip`、`log` |
+
+测试失败时 `ok` 为 `false`，已收到的响应仍可读取。脚本支持范围见[请求脚本与响应测试](guide.md#请求脚本与响应测试)。`http send -` 和 `call -` 不执行脚本。界面脚本需要单独勾选启用。
+
+**以 `status` 判断 HTTP 结果。** 收到 4xx 或 5xx 响应时，`ok` 仍可能为 `true`。参数或网络错误返回 `ok: false` 和 `error`。响应顶层还包含 `headers`、`body`、`base64`、`bytes`、`elapsedMs` 和 `truncated`。若 `base64` 为真，先解码 `body`。响应正文最多保留 2 MiB，正文或响应头超限时检查 `truncated`。
 
 ## 实时数据共享
 
@@ -182,7 +197,7 @@ $OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($f
 | `baud` | 断开后设置波特率，例如 `{"type":"baud","baud":9600}` |
 | `send` | `{"type":"send","text":"41 42","hex":true,"ending":0}`。`hex` 和 `ending` 必填。文本用 `hex:false`，十进制字节另加 `dec:true`。行尾 0/1/2/3 对应无、CR、LF、CRLF。含行尾最多 32768 字节 |
 | `disconnect` | 断开当前数据源 |
-| `mode` | `mode` 可选 `auto`、`text`、`template`、`justfloat`、`power`、`binary`、`modbus-rtu`、`modbus-ascii`、`modbus-tcp` |
+| `mode` | `mode` 可选 `auto`、`text`、`template`、`justfloat`、`binary`、`modbus-rtu`、`modbus-ascii`、`modbus-tcp` |
 | `options` | 可独立传 `timestamps`、`raw`、`encoding`、`display`、`layout`、`splitY`、`railCollapsed` 等。`layout:"all"` 显示三图和终端。用 `settings terminal` 回查是否生效 |
 | `crc` | 输入 `hex`，从 `data` 读取 `size`、`crc16`、`crc32` 和 `lrc` |
 
@@ -207,18 +222,16 @@ $OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($f
 {"type":"channel","source":"udp","action":"send","peer":"127.0.0.1","port":6001,"format":"hex","payload":"01 02 FF"}
 ```
 
-### MQTT、共享和表单
+### MQTT、HTTP、共享和表单
 
 | `type` | 允许的操作 |
 | --- | --- |
-| `mqtt` | `connect` 的 `config` 包含 `broker`、`port`、`tls`，可加 `clientId`、`version`、`keepAlive`、`subscriptions` 等。`subscribe`、`unsubscribe` 使用顶层 `topic`，订阅需传 `qos`。发布见下方示例 |
-| `mqttBroker` | `start`、`stop`、`connect`、`refresh`。本机启动示例为 `{"type":"mqttBroker","action":"start","host":"127.0.0.1","port":1883,"auth":false}` |
+| `mqtt` | `version` 使用顶层字符串 `version`。`connect` 的 `config` 必填 `broker`、`port`、`tls`，可传 `clientId`、`version`、`keepAlive`（秒）、`username`、`password`、`topic`、`qos` 和 `subscriptions`。每项订阅含 `topic`、`qos`，最多 64 项。省略版本时沿用当前选择 |
+| `mqtt` | `subscribe`、`unsubscribe` 使用顶层 `topic`，订阅需传 `qos`。`publish` 必填 `topic`、`format`（`text`、`json` 或 `hex`）、`payload`、`qos` 和布尔值 `retain`。单条消息为 1 至 32768 字节 |
+| `mqttBroker` | `start`、`stop`、`connect`、`refresh`。`start` 需传 `port`，`host` 默认 `127.0.0.1`。监听本机局域网地址时必须设置 `auth: true` 并传 `username` 和 `password` |
+| `http` | 仅支持 `action: "send"`，其余顶层字段和返回值同 [HTTP 调试](#http-调试) 中的 `http send -` |
 | `share` | `{"type":"share","action":"start","port":8765,"mode":"both"}` 或 `{"type":"share","action":"stop"}`。通过 `call -` 启动不会返回连接地址 |
 | `form` | 先读 `panel`，传回当前的 `epoch` 和控件 `id`。`op:"set"` 设置普通单行文本或数值，`op:"select"` 选择选项或页签，`value` 为从 0 开始的索引。页面变化后重新获取编号 |
-
-```json
-{"type":"mqtt","action":"publish","topic":"wavetrace/tx","format":"text","payload":"hello","qos":1,"retain":false}
-```
 
 `call -` 只接受上述类型。没有通用的点击按钮、代确认弹窗、修改 CLI 权限、启动烧录或执行脚本接口。
 

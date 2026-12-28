@@ -40,6 +40,10 @@
     <file alias="angle-guides.js">../frontend/angle-guides.js</file>
     <file alias="angle-guides.css">../frontend/angle-guides.css</file>
     <file alias="cli.js">../frontend/cli.js</file>
+    <file alias="http.css">../frontend/http.css</file>
+    <file alias="http-transfer.js">../frontend/http-transfer.js</file>
+    <file alias="http-scripts.js">../frontend/http-scripts.js</file>
+    <file alias="http.js">../frontend/http.js</file>
     <file alias="app.js">../frontend/app.js</file>
   </qresource>
 </RCC>
