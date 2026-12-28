@@ -36,7 +36,7 @@ QWidget *makeGlyphPage(ToolsPanel *owner);
 QWidget *makeFirmwarePage();
 QWidget *makeFlashPage();
 QWidget *makeSymbolPage();
-QWidget *makeTracePage();
+QWidget *makeTracePage(ToolsPanel *tools);
 QWidget *makeLogicPage();
 QWidget *makeDbcPage();
 } // namespace wt::tools_private

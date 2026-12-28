@@ -58,8 +58,12 @@ body:has(#panels:is([data-screen="tcp"],[data-screen="udp"],[data-screen="ble"])
 .ch-ble-actions button { font-size:13px; }
 #bleReadable { text-overflow:ellipsis; }
 #bleReadPanel h3 { margin-top:15px; padding-top:13px; }
+#bleUUIDs { container-type:inline-size; }
 #bleUUIDs label { margin-top:14px; }
-#bleUUIDs input { font-size:12px; padding-inline:7px; }
+#bleUUIDs input {
+    font-size:clamp(11px,4.7cqw,12px); padding-inline:6px;
+    letter-spacing:clamp(-.45px, (100cqw - 270px) / 36, 0px);
+}
 #bleUUIDs select { margin-top:6px; }
 .ch-stats { margin-top:auto; padding-top:25px; }
 .ch-stats > div { display:grid; grid-template-columns:1fr 1fr; border-radius:10px; padding:14px 0; background:var(--soft); }
@@ -122,4 +126,12 @@ body:has(#panels:is([data-screen="tcp"],[data-screen="udp"],[data-screen="ble"])
     .ch-compose textarea { margin-block:5px 9px; }
     #bleUUIDs label { margin-top:9px; gap:4px; }
     #bleUUIDs input { height:31px; }
+}
+@media (max-height:700px) {
+    #ble .ch-ble-actions, #bleNote { margin-top:8px; }
+}
+@media (max-width:1024px) {
+    #panels :is(#tcp,#udp,#ble).channel:not([data-focus-pane]) {
+        grid-template-columns:minmax(286px,var(--splitChannel)) var(--gap) minmax(540px,var(--splitChannelRest));
+    }
 }

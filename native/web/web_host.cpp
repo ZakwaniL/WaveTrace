@@ -1,4 +1,5 @@
 #include "web_host.h"
+#include "app/operation_log.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -121,6 +122,13 @@ public:
         RECT bounds{};
         if (GetClientRect(hwnd(), &bounds))
             controller->put_Bounds(bounds);
+        // 仅在高 DPI 等导致工作区小于紧凑版时等比缩放，避免控件折行或移出屏幕。
+        if (host->width() > 0 && host->height() > 0) {
+            const double zoom = qMin(1.0, qMin(double(host->width()) / compactSize.width(),
+                                               double(host->height()) / compactSize.height()));
+            if (!qFuzzyCompare(zoom, appliedZoom) && SUCCEEDED(controller->put_ZoomFactor(zoom)))
+                appliedZoom = zoom;
+        }
         controller->NotifyParentWindowPositionChanged();
         controller->put_IsVisible(host->isVisible() && !host->window()->isMinimized());
     }
@@ -146,6 +154,9 @@ private:
     void fail(QString reason, HRESULT hr = S_OK) {
         if (stopped)
             return;
+        // reason 由下列固定的宿主错误分类提供，不包含网页和设备返回的内容。
+        OperationLog::record(QStringLiteral("界面运行时故障"),
+                             {{"stage", ready ? "running" : "loading"}, {"reason", reason}, {"hresult", qint64(hr)}});
         stopped = true;
         if (FAILED(hr))
             reason += QString(" (0x%1)").arg(quint32(hr), 8, 16, QChar('0'));
@@ -232,9 +243,11 @@ private:
         const auto failure = callback<ICoreWebView2ProcessFailedEventHandler>(
             "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1", [self](auto *, auto *args) {
                 COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
-                if (self && SUCCEEDED(args->get_ProcessFailedKind(&kind)) &&
-                    (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
-                     kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED))
+                if (!self || FAILED(args->get_ProcessFailedKind(&kind)))
+                    return;
+                OperationLog::record(QStringLiteral("WebView2 进程异常"), {{"kind", int(kind)}});
+                if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
+                    kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
                     self->fail("网页进程已退出");
             });
         // 所有订阅与控制器同寿命，Close 会注销事件。回调只弱引用当前窗口。
@@ -283,6 +296,7 @@ private:
     ComPtr<ICoreWebView2> view;
     QByteArray initialUrl;
     int pending = 0;
+    double appliedZoom = 1.0;
     bool initialized = false, stopped = false, navigated = false, ready = false;
 };
 

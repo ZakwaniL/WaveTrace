@@ -38,7 +38,7 @@
         bar.append(button);
         if (action === 'zoom') {
             const title = bar.querySelector('h2');
-            title.ondblclick = () => { if (button.offsetWidth) button.click(); };
+            if (title) title.ondblclick = () => { if (button.offsetWidth) button.click(); };
         }
         return button;
     }

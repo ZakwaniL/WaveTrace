@@ -35,7 +35,7 @@ void checkWhenDue(WaveUpdate::Updater *service) {
 } // namespace
 
 void SessionBridge::initializeUpdates() {
-    if (owner->temporary)
+    if (owner->temporary || qApp->property("cliSession").toBool())
         return;
     if (!updater) {
         // 多个工作台共享同一次请求和下载。关闭其中一个窗口不会中断其它窗口。

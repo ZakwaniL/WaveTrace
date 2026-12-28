@@ -80,8 +80,9 @@
 
 /* 终端和工具箱常驻，固定工具较多时只滚动列表。 */
 [data-design="mist"] .panel { border-radius:12px; }
-:root[data-design] { --rail:152px; }
-:root nav { padding:15px 11px 12px; gap:5px; overflow:hidden; min-height:0; }
+/* 展开时优先使用 250px，小窗口为终端和图表留出可用宽度。 */
+:root[data-design] { --rail:clamp(140px, 100vw - 980px, 250px); }
+:root nav { --rail-inset:11px; padding:15px var(--rail-inset) 12px; gap:5px; overflow:hidden; min-height:0; }
 :root nav button {
     flex-direction:row; justify-content:start; height:clamp(39px,5.4vh,50px);
     padding:0 14px; font-size:14px; gap:12px; min-width:0;
@@ -97,16 +98,29 @@
 #pinTitle::after { content:""; height:1px; flex:1; background:var(--edge); }
 #pinList {
     display:flex; flex:0 1 auto; gap:3px; flex-direction:column; overflow:hidden auto;
-    min-height:0; width:100%; scrollbar-width:thin; overscroll-behavior:contain; scroll-padding-block:4px;
+    /* 让滚动区域覆盖侧栏左缘，选中条随快捷方式滚动，按钮仍与终端对齐。 */
+    align-self:stretch; margin-left:calc(-1 * var(--rail-inset)); padding-left:var(--rail-inset);
+    min-height:0; scrollbar-width:thin; overscroll-behavior:contain; scroll-padding-block:4px; overflow-anchor:none;
 }
 #pinList button { gap:12px; padding-inline:14px 3px; height:42px; font-size:13px; }
-#pinList span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#pinList button[data-tool] { touch-action:none; }
+#pinList button.pin-drag, #pinList button.pin-drag:hover:not(:disabled) {
+    position:relative; z-index:1; cursor:grabbing; transition:none;
+    transform:translateY(var(--pin-dy,0px)); background:var(--panel); color:var(--mint);
+    border-color:var(--mint); box-shadow:0 3px 9px #20304a25;
+}
+#pinList button.pin-drag::after {
+    content:''; position:absolute; pointer-events:none; inset:0;
+    transform:translateY(calc(-1 * var(--pin-dy,0px))); border-radius:8px;
+    background:color-mix(in srgb,var(--mint) 7%, transparent);
+}
+nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#railToggle { height:36px; font-size:13px; }
 #pinList button:focus-visible { outline-offset:-2px; }
 #pinList::-webkit-scrollbar { width:4px; }
 @media (min-width:1370px) { :root[data-design="mist"] { --gap:16px; } }
 @media (max-width:1170px) {
-    :root[data-design] { --rail:125px; }
-    :root nav { padding-inline:8px; }
+    :root nav { --rail-inset:8px; }
     :root nav button { gap:9px; padding-inline:10px; font-size:13px; }
     #pinTitle { padding-inline:10px; }
     #pinList button { gap:7px; padding-inline:9px 2px; }
@@ -117,6 +131,16 @@
     #pinTitle { padding-top:9px; }
     #pinList button { height:36px; }
 }
+:root.rail-collapsed { --rail:68px; }
+.rail-collapsed nav { --rail-inset:10px; }
+:root.rail-collapsed nav button, .rail-collapsed #pinList button { padding-inline:14px 0; }
+.rail-collapsed #pinList button i { width:18px; height:18px; }
+.rail-collapsed #pinTitle { padding-inline:5px; gap:0; }
+.rail-collapsed #pinTitle span { width:0; }
+.rail-collapsed nav button > span, .rail-collapsed #pinTitle span {
+    opacity:0; visibility:hidden; transform:translateX(-6px); text-overflow:clip;
+}
+.rail-collapsed #railToggle i { transform:rotate(180deg); }
 
 /* 按钮里的微缩布局与实际工作区一一对应。 */
 .designs { position: relative; }

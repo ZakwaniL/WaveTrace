@@ -1,0 +1,181 @@
+/* 元件清单与导出配置平行滚动，操作区固定在视图底部。 */
+#panels:not([data-screen="eda"]) #eda,
+#panels[data-screen="eda"] > .panel:not(#eda) { display:none; }
+#eda { --eda-gap:clamp(14px,1.5vw,25px); font-size:13px; }
+#eda h3 { color:var(--text); font-weight:600; line-height:1.5; font-size:14px; margin:0; white-space:nowrap; }
+#eda .bar { gap:12px; }
+.eda-tabs {
+    display:grid; position:relative; isolation:isolate; grid-template-columns:1fr 1fr; margin-left:8px;
+    padding:3px; background:var(--soft); border-radius:8px;
+}
+.eda-tabs::before {
+    content:""; position:absolute; inset:3px auto 3px 3px; width:calc(50% - 3px); z-index:-1;
+    background:var(--panel); border-radius:6px; box-shadow:0 1px 4px #0001;
+    transition:transform .18s cubic-bezier(.2,.75,.3,1);
+}
+.eda-tabs.eda-second::before { transform:translateX(100%); }
+#eda .eda-tabs button { height:26px; border:0; background:transparent; color:var(--hint); padding-inline:14px; }
+#eda .eda-tabs button:is([aria-pressed="true"],:hover) { color:var(--mint); }
+#edaWatch span {
+    width:29px; height:17px; background:var(--hairline); border-radius:12px;
+    position:relative; transition:background .16s;
+}
+#edaWatch span::before {
+    content:""; position:absolute; inset:3px auto auto 3px; height:11px; width:11px;
+    background:var(--panel); border-radius:50%; transition:transform .16s;
+}
+#edaWatch[aria-checked="true"] span { background:var(--mint); }
+#edaWatch[aria-checked="true"] span::before { transform:translateX(12px); }
+#eda #edaWatch[aria-checked="true"] { color:var(--mint); }
+.eda-layout {
+    flex:1 1 0; min-height:0; display:grid;
+    grid-template-columns:minmax(0,1fr) clamp(284px,25vw,392px);
+}
+.eda-layout.eda-local { grid-template-columns:minmax(0,1fr); }
+.eda-list, .eda-export { min-width:0; min-height:0; display:flex; flex-direction:column; }
+.eda-row { display:flex; align-items:center; gap:9px; min-width:0; }
+.eda-entry, .eda-tools, .eda-foot, .eda-feedback { flex:none; padding-inline:var(--eda-gap); }
+.eda-entry { padding-block:var(--eda-gap); border-bottom:1px solid var(--edge); }
+.eda-entry button { flex:none; }
+#edaInput { flex:1; min-width:0; line-height:20px; height:auto; min-height:36px; padding:7px 11px; resize:none; user-select:text; }
+#eda .eda-add { color:var(--mint); background:var(--chip); border-color:transparent; font-weight:600; }
+#eda .eda-add:hover:not(:disabled) { border-color:var(--mint); }
+.eda-elide { flex:1; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+#edaLibraryPath { font-weight:400; user-select:text; }
+#edaKeepLibrary { display:flex; flex:none; align-items:center; gap:6px; cursor:pointer; white-space:nowrap; }
+.eda-tools { height:58px; }
+.eda-tools .find { width:clamp(118px,15vw,290px); }
+.eda-tools .find input { width:100%; min-width:0; font-size:13px; }
+.eda-tools select { max-width:150px; height:30px; }
+#eda #edaSave { padding:0 5px; }
+.eda-scroll { flex:1; min-height:0; overflow:auto; position:relative; border-block:1px solid var(--edge); }
+#edaTable { width:100%; border-spacing:0; table-layout:fixed; text-align:left; }
+#edaTable :is(th,td) {
+    padding:5px 9px; height:46px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+    line-height:19px; user-select:text; border-bottom:1px solid var(--edge);
+}
+#edaTable th {
+    position:sticky; z-index:1; top:0; background:var(--soft); color:var(--hint);
+    font-weight:500; font-size:12px; height:37px; user-select:none;
+}
+#edaTable tr:last-child td { border-bottom:0; }
+#edaTable tr:hover td { background:color-mix(in srgb,var(--soft) 55%,transparent); }
+#edaTable :is(td,th):first-child { padding-left:var(--eda-gap); width:calc(30px + var(--eda-gap)); }
+#edaTable :is(td,th):last-child { width:49px; padding:2px 7px; text-align:center; }
+#eda .eda-local :is(td,th):nth-child(2) { width:clamp(96px,9vw,134px); }
+#eda .eda-sku {
+    display:inline-block; height:auto; max-width:100%; padding:2px 0; border:0; overflow:hidden;
+    text-overflow:ellipsis; color:var(--mint); font:600 13px var(--mono); vertical-align:middle;
+}
+#eda .eda-sku:hover { text-decoration:underline; text-underline-offset:3px; background:transparent; }
+#edaLibraryChoice { margin-top:10px; }
+#edaTargetInfo { overflow-wrap:anywhere; }
+#edaTable .eda-muted, #edaLookup { color:var(--hint); font-size:12px; }
+#eda #edaRetryInfo { color:var(--mint); padding:0 3px; }
+#eda #edaMode { margin:13px 0 2px; }
+#eda #edaMode button { padding-inline:4px; height:28px; }
+#eda #edaTarget span { text-align:left; }
+#eda .eda-local :is(td,th):nth-child(5) { width:86px; }
+#edaTable .eda-id { color:var(--mint); font:500 13px var(--mono); }
+#eda .eda-local :is(td,th):first-child { width:24%; }
+#eda .eda-local :is(td,th):nth-child(3) { width:11%; }
+#eda .eda-local :is(td,th):nth-child(4) { width:auto; }
+#eda .eda-local :is(td,th):nth-child(6) { width:148px; font-size:12px; }
+#eda .eda-local :is(td,th):last-child { width:85px; text-align:right; }
+#eda #edaClear:not(:disabled):hover, .eda-layout:not(.eda-local) #edaRows .icon:hover, #eda #edaRemove:hover,
+#eda .eda-error, #eda #edaDelete { color:var(--red); }
+#eda :is(input[type="checkbox"],button,select,textarea):focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+#eda input[type="checkbox"] { accent-color:var(--mint); width:15px; height:15px; padding:0; margin:0; vertical-align:middle; cursor:pointer; }
+.eda-foot { color:var(--hint); height:50px; }
+#eda .eda-foot button { height:29px; }
+#edaPrevious i { transform:rotate(180deg); }
+.eda-empty {
+    height:100%; min-height:158px; padding:15px; display:flex; align-items:center; justify-content:center;
+    flex-direction:column; text-align:center; color:var(--hint); gap:7px;
+}
+.eda-empty svg { color:var(--mint); margin-bottom:5px; min-height:25px; }
+.eda-empty p { margin:0; }
+#eda .eda-empty button { color:var(--mint); height:30px; }
+.eda-export { border-left:1px solid var(--edge); }
+.eda-options { flex:1; min-height:0; overflow:auto; padding:var(--eda-gap); }
+.eda-options :is(input:not([type="checkbox"]),select) { width:100%; }
+.eda-options label { display:flex; align-items:center; gap:7px; }
+.eda-options label[for] { margin:17px 0 7px; color:var(--hint); }
+.eda-options label:has(input) { cursor:pointer; min-height:28px; }
+.eda-options .eda-row { gap:clamp(12px,1.6vw,28px); }
+#edaParts { margin-top:9px; }
+#edaCadenceField label { margin-top:11px; }
+#eda .eda-path { width:100%; justify-content:space-between; padding-inline:10px; text-align:left; }
+.eda-path span { direction:rtl; unicode-bidi:plaintext; }
+.eda-path i { color:var(--hint); }
+.eda-export p, #edaNameError { margin:6px 0 0; line-height:1.55; font-size:12px; }
+.eda-export p { color:var(--hint); }
+#edaAdvanced { border-top:1px solid var(--edge); margin-top:16px; }
+#edaAdvanced summary {
+    list-style:none; display:flex; align-items:center; justify-content:space-between;
+    height:42px; cursor:pointer; color:var(--hint);
+}
+#edaAdvanced summary:is(:focus-visible,:hover) { color:var(--mint); }
+#edaAdvanced summary i { transition:transform .16s; }
+#edaAdvanced[open] summary i { transform:rotate(180deg); }
+#edaAdvanced .eda-row { gap:9px; }
+#edaAdvanced label { margin:0; }
+#edaAdvanced select { width:58px; height:30px; }
+#edaEnglishLabel { margin-left:auto !important; }
+.eda-bottom { flex:none; padding:13px var(--eda-gap) var(--eda-gap); border-top:1px solid var(--edge); }
+.eda-bottom p { margin:0 0 9px; }
+#edaStart { width:100%; height:39px; font-size:14px; }
+.eda-feedback { padding-block:8px; border-top:1px solid var(--edge); background:var(--soft); }
+#eda .eda-feedback button { height:30px; padding-inline:6px; }
+.eda-feedback progress { accent-color:var(--mint); width:clamp(80px,11vw,180px); height:9px; }
+.eda-feedback span { user-select:text; }
+#edaDialog { width:min(560px,82vw); max-height:80vh; overflow:auto; }
+#edaDialog .bar { position:sticky; top:0; background:var(--panel); z-index:1; }
+#edaDialog :is(#edaReport,#edaConfirm,#edaMergeInfo) { padding:21px 23px; }
+#edaDialog :is(p,pre) { color:var(--hint); margin:9px 0 15px; line-height:1.65; overflow-wrap:anywhere; user-select:text; }
+#edaDialog #edaReport { white-space:pre-wrap; font:13px/1.7 var(--mono); margin:0; color:var(--text); }
+#edaConfirm .eda-row, #edaMergeInfo .eda-row { justify-content:flex-end; }
+#edaMergeName { width:100%; margin-block:6px 20px; }
+#edaMergeInfo p { color:var(--text); }
+#edaMergeInfo #edaMergeRoot { color:var(--mint); }
+#edaMergeName:invalid { border-color:var(--red); }
+#edaMatches .eda-row { padding:12px 19px; border-bottom:1px solid var(--edge); }
+#edaMatches span { min-width:0; flex:1; overflow-wrap:anywhere; user-select:text; }
+#edaMatches small { display:block; margin:4px 0 0; color:var(--hint); line-height:1.5; font-size:12px; }
+#edaMatches button { height:30px; font-size:12px; }
+@media (max-width:1150px) {
+    #eda { --eda-gap:12px; }
+    #eda .eda-entry { gap:6px; }
+    #eda .eda-entry button { padding-inline:8px; gap:5px; }
+    #eda :is(#edaAdd,#edaSearch,#edaImport) i { display:none; }
+    #eda .eda-tools { gap:5px; height:49px; }
+    #eda .eda-tools .find { width:127px; }
+    #edaTable :is(td,th) { padding-inline:6px; }
+    #eda .eda-foot { gap:5px; font-size:12px; }
+    #eda .eda-foot button { padding-inline:5px; }
+    #eda .eda-local :is(td,th):nth-child(6) { width:123px; }
+    #eda .eda-local :is(td,th):first-child { width:21%; }
+    #eda .eda-local :is(td,th):nth-child(2) { width:88px; }
+    #eda .eda-local :is(td,th):nth-child(5) { width:61px; }
+}
+/* Fixed table layout shares the space between the two actions equally. */
+#eda .eda-layout:not(.eda-local) .eda-scroll { container:parts / inline-size; }
+#eda .eda-layout:not(.eda-local) #edaTable { min-width:505px; }
+@container parts (min-width:0px) {
+    #edaTable :is(th,td) { border:0; padding-inline:6px; text-align:center; }
+    #edaTable :is(th,td):is(:first-child,:last-child) { width:clamp(33px,5cqw,42px); padding-inline:0; }
+}
+@container parts (max-width:930px) {
+    #edaTable :is(th,td) { padding-inline:3px; font-size:12px; }
+    #eda .eda-sku { font-size:12px; }
+}
+@media (max-height:760px) {
+    #eda { --eda-gap:13px; }
+    #eda .bar { height:48px; }
+    .eda-options label[for] { margin:10px 0 4px; }
+    #edaAdvanced { margin-top:10px; }
+    #edaAdvanced summary { height:34px; }
+    .eda-bottom { padding-block:9px 12px; }
+    .eda-foot { height:42px; }
+    .eda-bottom p { margin-bottom:6px; }
+}

@@ -1,0 +1,297 @@
+#include "ipc.h"
+#include "release.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QtMqtt/QMqttTopicFilter>
+#include <QDir>
+#include <QThread>
+#include <cstdio>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+namespace {
+const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
+  list                      运行中的窗口、角色、状态与访问权限
+  new                       新建独立调试窗口，不读取或覆盖日常配置
+  status | tools            连接状态、可用工具名称
+  settings [TOOL]           实时设置，省略工具名获取全部
+  messages [N] [--payload]  最近 1~100 条原始收发，正文需显式请求
+  broker status | logs      本机服务、在线客户端或最近日志
+  share status              数据共享状态，允许操作时包含带密钥的连接地址
+  settings share            共享设置和统计，不含连接地址或密钥
+  mqtt status               客户端的实际连接、订阅状态及界面设置
+  mqtt check                核对全部可见窗口当前发布主题与已确认订阅的匹配关系
+  panel                     当前原生工具表单与可用控件编号
+
+新窗口默认允许以下操作。按 F1 → 本机命令行可切换为只读或关闭。
+  open TOOL                 切换工具
+  broker start [PORT] | stop | connect
+  share start [PORT] [raw|parsed|both]   启动本机共享，默认端口 8765、模式 raw
+  share stop                停止数据共享并断开订阅端
+  mqtt connect HOST PORT [ID] | subscribe TOPIC [QOS] | unsubscribe TOPIC
+  mqtt publish TOPIC TEXT [QOS] | publish-hex TOPIC HEX [QOS]
+  disconnect                断开当前设备连接
+  call -                    从标准输入读取一条 UTF-8 JSON 操作
+  close                     仅关闭由 new 创建的独立调试窗口
+多窗口操作必须指定 --window ID。异步命令返回已受理，请用 status 或 settings 核实结果。
+)";
+
+int print(const QByteArray &data, int code) {
+#ifdef Q_OS_WIN
+    auto handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode, written;
+    if (GetConsoleMode(handle, &mode)) {
+        const auto str = QString::fromUtf8(data);
+        for (qsizetype pos = 0; pos < str.size();) {
+            const auto length = qMin<qsizetype>(8192, str.size() - pos);
+            if (!WriteConsoleW(handle, str.utf16() + pos, DWORD(length), &written, nullptr) || !written)
+                return 1;
+            pos += written;
+        }
+        return code;
+    }
+#endif
+    return std::fwrite(data.constData(), 1, data.size(), stdout) == size_t(data.size()) ? code : 1;
+}
+
+int output(const QJsonObject &result) {
+    return print(QJsonDocument(result).toJson(QJsonDocument::Compact) + '\n', result["ok"].toBool() ? 0 : 1);
+}
+
+int fail(const QString &error) {
+    return output({{"ok", false}, {"error", error}});
+}
+
+int newWindow() {
+    const auto dir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString();
+    const auto exe = dir + L"\\WaveTrace.exe";
+    auto args = L"\"" + exe + L"\" --cli-session";
+    // 禁止继承父进程的所有管道句柄，保证脚本读取 CLI 输出时无需等 GUI 退出。
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION child{};
+    if (!CreateProcessW(exe.c_str(), args.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr,
+                        dir.c_str(), &startup, &child))
+        return fail("无法启动同目录下的 WaveTrace.exe");
+    const auto pid = child.dwProcessId;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (elapsed.elapsed() < 20000) {
+        QThread::msleep(125);
+        for (const auto &id : WtCli::windows()) {
+            if (!id.startsWith(QString::number(pid) + '-'))
+                continue;
+            const auto result = WtCli::call(id, {{"cmd", "status"}});
+            if (result["ok"].toBool() && result["initialized"].toBool())
+                return output(result);
+        }
+    }
+    return fail("等待新窗口超时，请用 list 核对启动状态，进程号 " + QString::number(pid));
+}
+
+// 仅做本机可见订阅的静态匹配，不发送探测消息，也不把匹配视作投递回执。
+int checkTopics(const QStringList &windows) {
+    struct Client {
+        QString id, host, topic;
+        QJsonObject live;
+    };
+    QList<Client> clients;
+    QJsonArray servers, failures, routes;
+    for (const auto &id : windows) {
+        const auto info = WtCli::call(id, {{"cmd", "settings"}, {"tool", "mqtt"}});
+        if (!info["ok"].toBool()) {
+            failures.append(QJsonObject{{"window", id}, {"error", info["error"]}});
+            continue;
+        }
+        auto server = info["broker"].toObject();
+        if (server["status"] != "stopped") {
+            server["window"] = id;
+            server["clients"] = info["clients"];
+            servers.append(server);
+        }
+        const auto mqtt = info["tools"].toObject()["mqtt"].toObject();
+        const auto live = mqtt["native"].toObject();
+        if (!live["connected"].toBool())
+            continue;
+        auto host = live["broker"].toString().trimmed().toLower();
+        if (host == "localhost")
+            host = "127.0.0.1";
+        clients.append({id, host, mqtt["ui"].toObject()["topic"].toString(), live});
+    }
+    for (const auto &source : clients) {
+        const QMqttTopicName topic(source.topic);
+        QJsonArray matches;
+        for (const auto &target : clients) {
+            if (!topic.isValid() || source.host != target.host || source.live["port"] != target.live["port"] ||
+                source.live["tls"] != target.live["tls"])
+                continue;
+            QJsonArray filters;
+            for (const auto &item : target.live["subscriptions"].toArray()) {
+                const auto subscription = item.toObject();
+                if (subscription["state"] != "subscribed")
+                    continue;
+                const auto name = subscription["topic"].toString();
+                const QMqttTopicFilter filter(name.startsWith("$share/") ? name.section('/', 2) : name);
+                if (filter.isValid() &&
+                    filter.match(topic, QMqttTopicFilter::WildcardsDontMatchDollarTopicMatchOption))
+                    filters.append(name);
+            }
+            if (!filters.isEmpty())
+                matches.append(
+                    QJsonObject{{"window", target.id}, {"self", source.id == target.id}, {"filters", filters}});
+        }
+        routes.append(QJsonObject{{"window", source.id},
+                                  {"clientId", source.live["effectiveClientId"]},
+                                  {"host", source.host},
+                                  {"port", source.live["port"]},
+                                  {"tls", source.live["tls"]},
+                                  {"topic", source.topic},
+                                  {"valid", topic.isValid()},
+                                  {"matches", matches},
+                                  {"subscriptions", source.live["subscriptions"]}});
+    }
+    return output(
+        {{"ok", failures.isEmpty()}, {"servers", servers}, {"publishers", routes}, {"unavailable", failures}});
+}
+
+int number(const QStringList &args, int index, int fallback) {
+    if (index >= args.size())
+        return fallback;
+    bool ok;
+    const int value = args[index].toInt(&ok);
+    return ok ? value : -1;
+}
+
+QJsonObject command(QStringList args) {
+    const auto cmd = args.value(0);
+    const int n = args.size();
+    if (n == 1 && QStringList{"status", "tools", "panel", "close"}.contains(cmd))
+        return {{"cmd", cmd}};
+    if (n == 2 && cmd == "open")
+        return {{"cmd", cmd}, {"tool", args[1]}};
+    if (cmd == "settings" && n <= 2)
+        return {{"cmd", cmd}, {"tool", args.value(1)}};
+    if (cmd == "messages") {
+        const bool body = args.last() == "--payload";
+        if (body)
+            args.removeLast();
+        if (args.size() <= 2)
+            return {{"cmd", cmd}, {"limit", number(args, 1, 20)}, {"payload", body}};
+        return {};
+    }
+    if (n == 2 && (cmd == "broker" || cmd == "mqtt") && args[1] == "status")
+        return {{"cmd", "settings"}, {"tool", cmd}};
+    if (cmd == "broker" && n == 2 && args[1] == "logs")
+        return {{"cmd", "logs"}};
+
+    QJsonObject action;
+    const auto op = args.value(1);
+    if (cmd == "share") {
+        if (op == "status" && n == 2)
+            return {{"cmd", "shareStatus"}};
+        if (op == "start" && n <= 4) {
+            const QStringList modes{"raw", "parsed", "both"};
+            const bool modeOnly = n == 3 && modes.contains(args[2]);
+            const int port = modeOnly ? 8765 : number(args, 2, 8765);
+            const auto mode = modeOnly ? args[2] : args.value(3, "raw");
+            if (port < 1 || port > 65535 || !modes.contains(mode))
+                return {};
+            action = {{"type", "share"}, {"action", op}, {"port", port}, {"mode", mode}};
+        } else if (op == "stop" && n == 2) {
+            action = {{"type", "share"}, {"action", op}};
+        }
+    } else if (cmd == "call" && n == 2 && op == "-") {
+        QFile in;
+        if (!in.open(stdin, QIODevice::ReadOnly))
+            return {};
+        constexpr int limit = 512 * 1024;
+        const auto data = in.read(limit + 1);
+        if (data.size() > limit)
+            return {};
+        action = QJsonDocument::fromJson(data).object();
+    } else if (cmd == "disconnect" && n == 1) {
+        action = {{"type", "disconnect"}};
+    } else if (cmd == "broker" && n >= 2) {
+        if (op == "start" && n <= 3)
+            action = {{"type", "mqttBroker"},
+                      {"action", op},
+                      {"port", number(args, 2, 1883)},
+                      {"host", "127.0.0.1"},
+                      {"auth", false}};
+        else if (n == 2 && (op == "stop" || op == "connect"))
+            action = {{"type", "mqttBroker"}, {"action", op}};
+    } else if (cmd == "mqtt") {
+        if (op == "connect" && (n == 4 || n == 5)) {
+            QJsonObject config{{"broker", args[2]}, {"port", number(args, 3, -1)}, {"tls", false}};
+            if (n == 5)
+                config["clientId"] = args[4];
+            action = {{"type", "mqtt"}, {"action", op}, {"config", config}};
+        } else if ((op == "subscribe" && (n == 3 || n == 4)) || (op == "unsubscribe" && n == 3)) {
+            action = {{"type", "mqtt"}, {"action", op}, {"topic", args[2]}, {"qos", number(args, 3, 0)}};
+        } else if ((op == "publish" || op == "publish-hex") && (n == 4 || n == 5)) {
+            action = {{"type", "mqtt"},
+                      {"action", "publish"},
+                      {"topic", args[2]},
+                      {"payload", args[3]},
+                      {"qos", number(args, 4, 0)},
+                      {"retain", false},
+                      {"format", op == "publish" ? "text" : "hex"}};
+        }
+    }
+    if (action.isEmpty())
+        return {};
+    // 只有专用命令显式索取连接地址。call - 提交的 JSON 始终位于 request 内。
+    return {{"cmd", "action"}, {"request", action}, {"shareUrls", cmd == "share" && op == "start"}};
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("WaveTrace");
+    QCoreApplication::setApplicationName(WaveTraceRelease::applicationId);
+    auto args = app.arguments().mid(1);
+    if (args.isEmpty() || args.first() == "--help" || args.first() == "help")
+        return print(help, 0);
+    if (args.first() == "--version")
+        return print(QByteArray("WaveTrace-cli ") + WaveTraceRelease::version + "\n", 0);
+    if (args == QStringList{"new"})
+        return newWindow();
+    QString id;
+    if (args.first() == "--window" || args.first() == "-w") {
+        if (args.size() < 3 || args[1].isEmpty())
+            return fail("缺少窗口 ID 或命令");
+        id = args[1];
+        args = args.mid(2);
+    }
+    const auto windows = WtCli::windows();
+    if (id.isEmpty() && args == QStringList{"mqtt", "check"})
+        return checkTopics(windows);
+    if (id.isEmpty() && args == QStringList{"list"}) {
+        QJsonArray entries;
+        for (const auto &window : windows) {
+            auto info = WtCli::call(window, {{"cmd", "status"}}, 1200);
+            info["window"] = window;
+            entries.append(info);
+        }
+        return output({{"ok", true}, {"windows", entries}});
+    }
+    const auto request = command(args);
+    if (request.isEmpty())
+        return fail("无效命令、参数或 JSON，请用 --help 查看用法");
+    if (id.isEmpty()) {
+        if (windows.size() != 1)
+            return fail(windows.isEmpty() ? "未发现可用窗口，请启动同目录下的 WaveTrace"
+                                          : "有多个窗口，请使用 list 查看后用 --window ID 指定目标");
+        id = windows.first();
+    }
+    if (!windows.contains(id))
+        return fail("窗口不存在或已关闭");
+    return output(WtCli::call(id, request));
+}

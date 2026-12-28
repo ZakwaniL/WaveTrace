@@ -4,6 +4,56 @@
     const $ = id => document.getElementById(id);
     const api = window.chrome.webview;
     const post = (type, props = {}) => api.postMessage({type, ...props});
+    // 只记录内嵌脚本位置，不转发错误原文、堆栈或 Promise 的值。
+    window.addEventListener('error', e => post('diagnostics', {
+        action:'scriptError', line:e.lineno, column:e.colno
+    }));
+    window.addEventListener('unhandledrejection', () => post('diagnostics', {action:'rejection'}));
+    $('cliAccess').onchange = e => post('cliAccess',{mode:e.target.value});
+    const about = $('about'), info = $('aboutPanel'), consent = $('logConsent'), logSwitch = $('logEnabled');
+    const showAbout = visible => {
+        info.hidden = !visible;
+        about.setAttribute('aria-expanded', String(visible));
+        if (visible) post('diagnostics', {action:'status'});
+    };
+    about.onclick = () => showAbout(info.hidden);
+    $('aboutGithub').onclick = () => post('aboutGithub');
+    document.addEventListener('pointerdown', e => {
+        if (!info.hidden && !info.parentElement.contains(e.target)) showAbout(false);
+    });
+    document.addEventListener('focusin', e => {
+        if (!info.hidden && !info.parentElement.contains(e.target)) showAbout(false);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !info.hidden) {
+            e.preventDefault();
+            showAbout(false);
+            about.focus();
+        }
+    });
+    const chooseLogs = enabled => {
+        if (consent.open) consent.close();
+        post('diagnostics', {action:'set', enabled});
+    };
+    $('acceptLogs').onclick = () => chooseLogs(true);
+    $('declineLogs').onclick = consent.querySelector('.close').onclick = () => chooseLogs(false);
+    consent.oncancel = e => { e.preventDefault(); chooseLogs(false); };
+    logSwitch.onchange = () => chooseLogs(logSwitch.checked);
+    function showDiagnostics(msg) {
+        logSwitch.checked = !!msg.enabled;
+        logSwitch.disabled = !!msg.temporary;
+        $('openLogDir').disabled = $('exportLogs').disabled = !msg.available;
+        $('logHint').textContent = msg.temporary
+            ? '日志设置跟随主窗口，请在普通窗口中更改。'
+            : msg.enabled ? '仅在本机保留最近 7 天的记录，不会自动上传。'
+            : msg.available ? '已停止记录，已有日志将在保留满 7 天后自动清理。'
+            : '开启后仅在本机保留 7 天，方便回看操作和排查异常。';
+        if (msg.prompt && !msg.temporary) {
+            if (!consent.open) consent.showModal();
+        } else if (consent.open) consent.close();
+    }
+    $('openLogDir').onclick = () => post('diagnostics', {action:'open'});
+    $('exportLogs').onclick = () => post('diagnostics', {action:'export'});
     const all = selector => [...document.querySelectorAll(selector)];
     const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
     const size = bytes => bytes < 1024 ? bytes + ' B' :
@@ -59,6 +109,7 @@
     const channels = new ChannelViews(post, toast);
     const spectrum = new SpectrumView(post, toast);
     const serialRate = new SerialRateView(() => state);
+    const eda = new EdaStudio(post, screen, toast);
 
     function updateAngles() {
         const angles = attitude.angles;
@@ -73,15 +124,18 @@
         text('axisZero', attitude.relative ? '取消归零' : '归零');
     }
 
+    let cli;
     const panes = new Panes(post, () => {
         cancelLink();
+        cli?.visit();
         $('channelList').hidden = true;
         requestAnimationFrame(() => { scope.draw(); attitude.draw(); });
     });
 
     let spectrumSuspended = false;
-    function screen(view, notify = true) {
+    function screen(view, notify = true, quiet = false) {
         cancelLink();
+        if (panes.view === 'eda' && view !== 'eda') eda.leave();
         const suspend = view !== 'terminal' && panes.has('spectrum');
         if (suspend !== spectrumSuspended) {
             spectrumSuspended = suspend;
@@ -97,7 +151,9 @@
         workbenchMotion.select(view, studio.selection(view));
         if (view === 'mqtt') mqtt.render();
         if (view === 'serialRate') serialRate.open();
+        if (view === 'eda') eda.open(quiet);
         channels.show(view);
+        cli?.visit();
         requestAnimationFrame(() => { scope.draw(); attitude.draw(); });
     }
 
@@ -132,6 +188,125 @@
     for (const [key, label] of Object.entries(modes)) $('mode').add(new Option(label, key));
     $('mode').onchange = () => post('mode', {mode: $('mode').value});
     $('record').onclick = () => post('record');
+    const share = setupShare();
+    function setupShare() {
+        const panel = $('shareDialog'), form = $('shareForm'), port = $('sharePort');
+        const run = $('shareRun'), manual = $('shareManual'), trigger = $('share');
+        const streams = [['raw', 'shareRaw'], ['parsed', 'shareParsed']];
+        const addresses = new Map();
+        let running = false, pending = false, copied, copyTimer;
+
+        function hint() {
+            const mode = form.elements.stream.value;
+            $('shareRawHint').hidden = mode === 'parsed';
+            $('shareParsedHint').hidden = mode === 'raw';
+        }
+        function error(message = '', invalid = false) {
+            text('shareError', message);
+            $('shareError').hidden = !message;
+            port.setAttribute('aria-invalid', String(invalid));
+        }
+        function lock(waiting) {
+            pending = waiting;
+            port.disabled = $('shareMode').disabled = running || pending;
+            run.disabled = pending;
+            run.classList.toggle('primary', !running);
+            run.classList.toggle('stop', running);
+            text('shareRun', running ? (pending ? '正在停止…' : '停止共享') : (pending ? '正在启动…' : '启动共享'));
+        }
+        function clearManual() {
+            manual.value = '';
+            manual.hidden = true;
+        }
+        function resetCopy() {
+            clearTimeout(copyTimer);
+            if (copied) copied.textContent = '复制地址';
+            copied = null;
+            clearManual();
+        }
+        manual.onblur = resetCopy;
+        // 平时仅显示掩码。只有用户主动复制且浏览器拒绝写入剪贴板时，才留下选中的原地址。
+        for (const [name, id] of streams) {
+            const button = $(id).querySelector('button');
+            button.onclick = () => {
+                const url = addresses.get(name);
+                if (!url || !running || pending) return;
+                resetCopy();
+                manual.value = url;
+                manual.hidden = false;
+                manual.focus();
+                manual.select();
+                let ok = false;
+                try { ok = document.execCommand('copy'); } catch {}
+                if (ok) {
+                    clearManual();
+                    button.focus();
+                }
+                copied = button.querySelector('span');
+                copied.textContent = ok ? '已复制' : '已选中，按 Ctrl+C 复制';
+                if (ok) copyTimer = setTimeout(resetCopy, 1800);
+            };
+        }
+        trigger.onclick = () => {
+            panel.showModal();
+            if (!running) port.select();
+            post('share', {action:'status'});
+        };
+        panel.querySelector('.close').onclick = () => panel.close();
+        panel.onclose = () => {
+            addresses.clear();
+            resetCopy();
+            $('shareStreams').hidden = true;
+            trigger.focus();
+        };
+        port.oninput = () => error();
+        $('shareMode').onchange = () => { hint(); error(); };
+        form.onsubmit = event => {
+            event.preventDefault();
+            if (pending || document.activeElement === manual) return;
+            if (!running && (!port.validity.valid || !/^\d+$/.test(port.value))) {
+                error('请输入 1 至 65535 之间的整数端口号', true);
+                port.focus();
+                return;
+            }
+            error();
+            lock(true);
+            post('share', running ? {action:'stop'} :
+                {action:'start', port:port.valueAsNumber, mode:form.elements.stream.value});
+        };
+        return msg => {
+            running = !!msg.running;
+            trigger.classList.toggle('on', running);
+            text('shareLabel', running ? '共享中' : '共享');
+            if (!panel.open) return;
+            if (running) {
+                port.value = msg.port;
+                form.elements.stream.value = msg.mode;
+            }
+            lock(false);
+            hint();
+            text('shareState', running ? '共享中' : '未启动');
+            $('shareState').classList.toggle('live', running);
+            error(msg.error);
+            if (!running || (manual.value && ![msg.rawUrl, msg.parsedUrl].includes(manual.value))) resetCopy();
+            $('shareStreams').hidden = !running;
+            for (const [name, id] of streams) {
+                const url = running && msg[name + 'Url'];
+                $(id).hidden = !url;
+                if (!url) {
+                    addresses.delete(name);
+                    continue;
+                }
+                addresses.set(name, url);
+                const link = $(id).querySelector('code');
+                const masked = 'ws://127.0.0.1:' + msg.port + '/' + name + '/••••••';
+                if (link.textContent !== masked) link.textContent = masked;
+                text(id + 'Stats', '在线 ' + msg[name + 'Clients'] + '　已发送 ' + msg[name + 'Count'] + ' 条');
+            }
+            $('shareDropped').hidden = !msg.dropped;
+            if (msg.dropped) text('shareDropped', '已丢弃 ' + msg.dropped + ' 条消息');
+        };
+    }
     $('clearAll').querySelector('.close').onclick = () => $('clearAll').close();
     $('confirmClear').onclick = () => { $('clearAll').close(); post('clear'); };
 
@@ -178,7 +353,7 @@
         if (state.replay) return;
         if (channels.current) return channels.current.connect.click();
         const view = $('panels').dataset.screen;
-        if (view === 'mqtt') return $('mqConnect').click();
+        if (view === 'mqtt') return $(mqtt.broker.visible ? 'mqRun' : 'mqConnect').click();
         if (view === 'studio' && studio.page === 7) return $('openDevice').click();
         if (view === 'terminal') $('connect').click();
     }
@@ -257,6 +432,7 @@
             if (!$('channelList').hidden) $('channelList').hidden = true;
             else if (!panes.escape()) {
                 if (panes.view === 'studio') $('back').click();
+                else if (panes.view === 'eda') { if (!eda.escape()) screen('tools'); }
                 else if (panes.view === 'serialRate') screen('tools');
                 else screen('terminal');
             }
@@ -281,7 +457,8 @@
             const view = $('panels').dataset.screen;
             if (!channels.current && !['terminal','tools','mqtt'].includes(view)) screen('terminal');
             panes.revealSearch();
-            const field = channels.current?.search || $(view === 'tools' ? 'toolSearch' : view === 'mqtt' ? 'mqSearch' : 'search');
+            const field = channels.current?.search || $(view === 'tools' ? 'toolSearch' :
+                view === 'mqtt' ? (mqtt.broker.visible ? 'mqServerSearch' : 'mqSearch') : 'search');
             field.focus();
             field.select();
         } else if (e.altKey && ['1','2','3','4'].includes(e.key)) {
@@ -294,18 +471,30 @@
         e.preventDefault();
     });
 
+    cli = new CliBridge({post, screen, page, state:() => state, studio, panes, terminal,
+                         scope, attitude, spectrum, serialRate, eda, mqtt, channels});
     // 处理来自 C++ 的增量批次。reset 总在新会话首批数据之前到达。
     api.addEventListener('message', event => {
         const msg = event.data;
         switch (msg.type) {
-        case 'panel': studio.render(msg); break;
-        case 'home': screen(['mqtt','tools','tcp','udp','ble','serialRate'].includes(msg.view) ? msg.view : 'terminal', false); break;
+        case 'diagnostics': showDiagnostics(msg); break;
+        case 'share': share(msg); break;
+        case 'cliAccess':
+            $('cliAccess').value = msg.mode;
+            $('cliAccess').disabled = false;
+            $('cliWindow').textContent = msg.id;
+            break;
+        case 'cliQuery': cli.query(msg); break;
+        case 'panel': studio.render(msg); cli.received(msg); break;
+        case 'eda': eda.receive(msg); cli.received(msg); break;
+        case 'home': screen(['mqtt','tools','tcp','udp','ble','serialRate','eda'].includes(msg.view) ? msg.view : 'terminal', false); break;
         case 'logReset': terminal.reset(); break;
         case 'focus': panes.revealLog(); terminal.reveal(msg.id); break;
         case 'state': paintState(msg); break;
         case 'update': updates.render(msg); break;
         case 'ports': ports(msg.ports); break;
         case 'mqttData': mqtt.append(msg); break;
+        case 'mqttBroker': mqtt.broker.receive(msg); break;
         case 'channelData': channels.append(msg); break;
         case 'reset':
             cancelLink();

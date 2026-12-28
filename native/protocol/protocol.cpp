@@ -219,8 +219,14 @@ ProtocolPanel::~ProtocolPanel() = default;
 void ProtocolPanel::setPage(int page) {
     d->pages->setCurrentIndex(qBound(0, page, 2));
 }
-Frames ProtocolPanel::feed(const Bytes &data) {
-    auto frames = d->stream.feed(data);
+WaveProtocol::Stream ProtocolPanel::independentStream() const {
+    auto copy = d->stream;
+    copy.pending.clear();
+    return copy;
+}
+
+Frames ProtocolPanel::feed(const Bytes &data, bool messageBoundary) {
+    auto frames = d->stream.feed(data, messageBoundary);
     if (mode().startsWith("modbus")) {
         for (auto &frame : frames)
             d->accept(frame);

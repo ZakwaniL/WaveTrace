@@ -24,10 +24,217 @@
         return levels.length === parts.length;
     }
 
+    // 本机服务独立运行，切换到客户端后保留日志和已连接设备。
+    class BrokerView {
+        constructor(post, client) {
+            this.client = client;
+            this.send = (action, args) => post('mqttBroker', {action,...args});
+            this.data = {status:'stopped',events:[],clients:[]};
+            this.visible = this.peers = false;
+            this.follow = true;
+            $('mqClientMode').onclick = () => this.show(false);
+            $('mqServerMode').onclick = () => this.show(true);
+            $('mqRefreshIP').onclick = () => this.send('refresh');
+            $('mqListen').onchange = () => {
+                $('mqAuth').checked = $('mqListen').value !== '127.0.0.1';
+                this.controls();
+            };
+            $('mqListenPort').oninput = $('mqAuth').onchange = () => this.controls();
+            $('mqServerForm').onsubmit = e => {
+                e.preventDefault();
+                if ($('mqRun').disabled) return;
+                if (this.data.status === 'running') return this.send('stop');
+                const auth = $('mqAuth').checked;
+                const username = auth ? $('mqLogin').value.trim() : '';
+                if (auth && (!username || /^#|[:\x00-\x1f\x7f]/.test(username) ||
+                    new TextEncoder().encode(username).length > 128)) {
+                    $('mqLogin').focus();
+                    return client.toast('用户名不能以 # 开头、包含冒号或超过 128 字节',true);
+                }
+                const password = auth ? $('mqSecret').value : '';
+                $('mqSecret').value = '';
+                this.send('start',{host:$('mqListen').value,port:Number($('mqListenPort').value),auth,username,password});
+            };
+            $('mqCopyURI').onclick = () => this.send('copy');
+            $('mqUseLocal').onclick = () => {
+                if (!this.sameClient()) this.send('connect');
+                this.show(false);
+            };
+            $('mqLogTab').onclick = () => this.monitor(false);
+            $('mqPeersTab').onclick = () => this.monitor(true);
+            $('mqLogFollow').onclick = () => {
+                this.follow = !this.follow;
+                $('mqLogFollow').classList.toggle('on',this.follow);
+                $('mqLogFollow').setAttribute('aria-pressed',String(this.follow));
+                if (this.follow) $('mqServerFeed').scrollTop = $('mqServerFeed').scrollHeight;
+            };
+            $('mqLogClear').onclick = () => this.send('clear');
+            $('mqServerSearch').oninput = () => this.render();
+            this.controls();
+        }
+
+        show(server, quiet = false) {
+            if (server === this.visible) return;
+            this.visible = server;
+            $('mqServerMode').setAttribute('aria-pressed', String(server));
+            $('mqClientMode').setAttribute('aria-pressed', String(!server));
+            $('mqServerMain').hidden = $('mqServerForm').hidden = !server;
+            $('mqClientMain').hidden = $('mqClientOptions').hidden = server;
+            const target = $(server ? 'mqServerMain' : 'mqClientMain');
+            const zoom = $('mqWork').querySelector('.pane-button');
+            if (zoom) target.querySelector('.bar').append(zoom);
+            if (!quiet) {
+                if (server) this.send('refresh');
+                else $('mqSecret').value = '';
+            }
+            this.client.render();
+        }
+
+        sameClient() {
+            const m = this.client.settings;
+            return this.client.connected && m && m.broker === this.data.host &&
+                m.port === this.data.port && !m.tls;
+        }
+
+        updateClient(state) {
+            this.replay = !!state.replay;
+            this.busy = !!state.active;
+            this.controls();
+        }
+
+        receive(msg) {
+            this.data = msg;
+            const live = ['starting','running','stopping'].includes(msg.status);
+            const host = $('mqListen'), selected = live ? msg.host : host.value;
+            const addresses = new Set(['127.0.0.1',...(msg.addresses || [])]);
+            if (live) addresses.add(msg.host);
+            const key = [...addresses].join(',');
+            if (this.addressKey !== key) {
+                this.addressKey = key;
+                host.replaceChildren(...[...addresses].map(ip =>
+                    new Option(ip + (ip === '127.0.0.1' ? ' · 仅本机' : ' · 局域网'),ip)));
+                host.value = addresses.has(selected) ? selected : '127.0.0.1';
+            }
+            if (live && msg.host) {
+                host.value = msg.host;
+                $('mqListenPort').value = msg.port;
+                $('mqAuth').checked = !!msg.auth;
+                $('mqLogin').value = msg.username || '';
+            }
+            const statuses = {stopped:'未启动',starting:'启动中',running:'运行中',stopping:'停止中',error:'启动失败'};
+            const status = $('mqServerStatus');
+            const text = statuses[msg.status] || '未启动';
+            if (status.textContent !== text) status.textContent = text;
+            status.dataset.state = msg.status;
+            $('mqServerMode').querySelector('b').hidden = msg.status !== 'running';
+            $('mqServerMode').title = '本机服务器 · ' + text;
+            $('mqServerError').hidden = !msg.error;
+            if ($('mqServerError').textContent !== (msg.error || '')) $('mqServerError').textContent = msg.error || '';
+            this.controls();
+            this.render();
+        }
+
+        controls() {
+            const d = this.data, running = d.status === 'running';
+            const waiting = d.status === 'starting' || d.status === 'stopping';
+            const locked = waiting || running;
+            const host = $('mqListen').value;
+            const lan = host !== '127.0.0.1';
+            if (lan) $('mqAuth').checked = true;
+            const auth = $('mqAuth').checked;
+            $('mqListen').disabled = $('mqListenPort').disabled = $('mqRefreshIP').disabled = locked;
+            $('mqAuth').disabled = locked || lan;
+            $('mqAuthFields').hidden = !auth;
+            $('mqLogin').disabled = $('mqSecret').disabled = !auth || locked;
+            if (!auth) $('mqSecret').value = '';
+            $('mqSecret').placeholder = locked ? '已设置' : '仅用于本次启动';
+            $('mqScopeInfo').textContent = this.replay && !running ? '请退出回放后启动服务器。' :
+                lan ? '仅在可信局域网使用。设备需使用账号和密码，TCP 连接未加密。' :
+                '仅本机可连接。要接入开发板，请选择本机的局域网地址。';
+            const run = $('mqRun');
+            run.disabled = waiting || (this.replay && !running);
+            run.classList.toggle('live',running);
+            run.lastElementChild.textContent = waiting ? (d.status === 'starting' ? '正在启动…' : '正在停止…') :
+                running ? '停止服务器' : '启动服务器';
+            const icon = running ? 'stop' : 'radio';
+            if (run.firstElementChild.dataset.icon !== icon) setIcon(run.firstElementChild,icon);
+            $('mqServerAddress').textContent = 'mqtt://' + host + ':' + ($('mqListenPort').value || '—');
+            $('mqCopyURI').disabled = !running;
+            const same = this.sameClient();
+            const connect = $('mqUseLocal');
+            connect.disabled = !running || (!same && (this.replay || this.busy));
+            connect.lastElementChild.textContent = same ? '查看客户端' : '连接本机';
+            connect.title = !running ? '请先启动本机服务器' : same ? '查看当前 MQTT 连接' :
+                connect.disabled ? '请先结束当前连接或回放' : '用本窗口的 MQTT 客户端连接此服务器';
+        }
+
+        monitor(peers) {
+            if (this.peers === peers) return;
+            this.peers = peers;
+            $('mqLogTab').setAttribute('aria-pressed',String(!peers));
+            $('mqPeersTab').setAttribute('aria-pressed',String(peers));
+            $('mqLogFollow').hidden = $('mqLogClear').hidden = peers;
+            $('mqServerSearch').value = '';
+            $('mqServerSearch').placeholder = peers ? '筛选客户端' : '筛选日志';
+            $('mqServerFeed').setAttribute('aria-label',peers ? '在线客户端' : '运行日志');
+            this.render();
+        }
+
+        render() {
+            if (!this.visible || $('panels').dataset.screen !== 'mqtt') return;
+            const d = this.data, peers = this.peers;
+            const clients = d.clients || [], events = d.events || [];
+            $('mqOnline').textContent = clients.length;
+            $('mqReceived').textContent = (d.received || 0).toLocaleString();
+            $('mqSent').textContent = (d.sent || 0).toLocaleString();
+            $('mqLogClear').disabled = !events.length;
+            const query = $('mqServerSearch').value.trim().toLowerCase();
+            const feed = $('mqServerFeed');
+            const rows = (peers ? clients : events).filter(e =>
+                !query || (peers ? e.id + ' ' + e.peer : e.text).toLowerCase().includes(query));
+            if (!rows.length) {
+                const empty = make('div','','mq-empty'), icon = make('i','');
+                setIcon(icon,peers ? 'net' : 'radio');
+                const running = d.status === 'running';
+                empty.append(icon,make('strong',query ? '没有匹配的记录' : peers ? '暂无在线客户端' :
+                    running ? '等待连接和消息' : '暂无运行日志'));
+                if (!query) empty.append(make('span',running ? '可用上方的“连接本机”进行调试' : '启动服务器后，可在这里查看连接和消息活动'));
+                feed.replaceChildren(empty);
+                return;
+            }
+            // 复用日志节点，避免实时刷新时打断文本选择。
+            const pool = new Map();
+            for (const node of feed.children) {
+                if (!node.key) continue;
+                if (!pool.has(node.key)) pool.set(node.key,[]);
+                pool.get(node.key).push(node);
+            }
+            const nodes = rows.map(row => {
+                const key = peers ? 'p'+row.id+'\n'+row.peer : 'l'+row.time+'\n'+row.text;
+                const cached = pool.get(key)?.shift();
+                if (cached) return cached;
+                const line = make('div','',peers ? 'mq-peer' : 'mq-event');
+                line.key = key;
+                if (peers) line.append(make('strong',row.id),make('span',row.peer));
+                else line.append(make('time',new Date(row.time).toLocaleTimeString('zh-CN',{hour12:false})),make('span',row.text));
+                return line;
+            });
+            const keep = new Set(nodes);
+            for (const node of [...feed.children]) if (!keep.has(node)) node.remove();
+            let cursor = feed.firstElementChild;
+            for (const node of nodes) {
+                if (cursor !== node) feed.insertBefore(node,cursor);
+                cursor = node.nextElementSibling;
+            }
+            if (!peers && this.follow) feed.scrollTop = feed.scrollHeight;
+        }
+    };
+
     window.MqttView = class MqttView {
         constructor(post, toast) {
             this.request = (action, values) => post('mqtt', {action, ...values});
             this.toast = toast;
+            this.broker = new BrokerView(post,this);
             this.items = [];
             this.filter = '';
             this.follow = true;
@@ -113,7 +320,7 @@
 
         update(s) {
             const m = s.mqtt;
-            if (!m) return;
+            if (!m) return this.broker.updateClient(s);
             const connected = !!(s.active && s.source === 'mqtt');
             const blocked = !!(s.replay || (s.active && !connected));
             const status = s.replay ? '只读回放' : blocked ? '其他数据源使用中' :
@@ -139,6 +346,7 @@
             if (!this.settings || this.settings.qos !== m.qos) $('mqQos').value = m.qos;
             if (!this.ready) $('mqRetain').checked = false;
             this.settings = m;
+            this.broker.updateClient(s);
             if (!m.subscriptions.some(t => t.topic === this.filter)) this.filter = '';
             this.topics();
             this.validate();
@@ -248,6 +456,7 @@
 
         render() {
             if ($('panels').dataset.screen !== 'mqtt') return;
+            if (this.broker.visible) return this.broker.render();
             const query = $('mqSearch').value.toLowerCase(), dir = $('mqDirection').value;
             const rows = this.items.filter(it => (!dir || it.dir === dir) && matches(it.topic, this.filter) &&
                 (!query || it.text.toLowerCase().includes(query) || it.topic.toLowerCase().includes(query)));

@@ -72,6 +72,6 @@ struct Stream {
     Bytes pending;
     QString invalid;
     int mbAddress = 0;
-    Frames feed(const Bytes &data);
+    Frames feed(const Bytes &data, bool messageBoundary = false);
 };
 } // namespace WaveProtocol

@@ -14,7 +14,8 @@ public:
     ~ProtocolPanel() override;
     void setPage(int page); // 0 协议编辑器，1 CRC/LRC，2 Modbus。
     // 按接收顺序传入字节块。保留尚未完成的帧，返回本次解出的全部帧。
-    QVector<DecodedFrame> feed(const QByteArray &data);
+    QVector<DecodedFrame> feed(const QByteArray &data, bool messageBoundary = false);
+    WaveProtocol::Stream independentStream() const;
     void resetStream();
     void setMode(const QString &mode);
     QString mode() const;

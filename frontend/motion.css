@@ -13,12 +13,22 @@ button.primary:hover:not(:disabled):not(:active) {
     box-shadow: 0 3px 9px color-mix(in srgb, var(--mint) 19%, transparent);
 }
 .pin-tool i, #theme i:last-child { transition: transform 180ms var(--move-ease); }
-.pin-tool[aria-pressed="true"] i { transform:rotate(-40deg); }
+.pin-tool[aria-pressed="true"] i { transform:rotate(-45deg); }
 #theme[aria-expanded="true"] i:last-child { transform: rotate(180deg); }
+
+/* 导航图标保持原位，文字淡出，工作区随侧栏一起伸缩。 */
+.rail-animated body { transition:grid-template-columns 215ms var(--move-ease); }
+.rail-animated #railToggle i { transition:transform 200ms var(--move-ease); }
+.rail-animated nav button > span, .rail-animated #pinTitle span {
+    transition:opacity 140ms 55ms, transform 180ms var(--move-ease) 35ms;
+}
+.rail-animated.rail-collapsed nav button > span, .rail-animated.rail-collapsed #pinTitle span {
+    transition:opacity 85ms, transform 105ms var(--move-ease), visibility 0s 105ms;
+}
 
 /* 同一组按钮共用一个背景，切换时仅移动选中标记。 */
 nav, #pinList, #terminal .switch { position: relative; isolation: isolate; }
-[data-slide]::after, nav[data-slide]::before {
+[data-slide]::after, :is(nav, #pinList)[data-slide]::before {
     content: ""; position: absolute; pointer-events: none; z-index: -1;
     left: 0; top: 0; width: var(--pick-w); height: var(--pick-h);
     transform: translate(var(--pick-x), var(--pick-y));
@@ -26,7 +36,8 @@ nav, #pinList, #terminal .switch { position: relative; isolation: isolate; }
     border-radius: 7px; background: var(--chip);
 }
 nav[data-slide]::after { border-radius: 10px; }
-nav[data-slide]::before {
+nav[data-slide]::after, #pinList[data-slide]::after { transition-property:transform; }
+:is(nav, #pinList)[data-slide]::before {
     width: 3px; height: calc(var(--pick-h) * .42); border-radius: 0 3px 3px 0;
     background: var(--mint); transform: translateY(calc(var(--pick-y) + var(--pick-h) * .29));
 }
@@ -38,7 +49,7 @@ nav[data-slide] button.chosen::before, #pinList button.chosen::before { display:
     background: transparent; border-color: transparent; box-shadow: none; color: var(--mint);
 }
 :root [data-slide] > button:is(.on,.chosen):focus-visible { outline: 2px solid var(--focus); }
-#designMenu, #updatePanel, .flyout, dialog[open] { animation: openMenu 145ms var(--move-ease); }
+#designMenu, #aboutPanel, #updatePanel, .flyout, dialog[open] { animation: openMenu 145ms var(--move-ease); }
 @keyframes openMenu { from { opacity: 0; transform: translateY(-4px); } }
 .motionOption {
     display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between;

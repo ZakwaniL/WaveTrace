@@ -151,9 +151,3 @@
     #terminal .bar .find input { width:65px; }
     #terminal .bar { gap:2px; padding-inline:6px; }
 }
-@media (min-height:820px) and (min-width:1331px) {
-    #catalog { padding-block:18px; }
-    #catalog section + section { margin-top:16px; }
-    #catalog h3 { margin-bottom:7px; }
-    #catalog .tool-card { min-height:68px; }
-}

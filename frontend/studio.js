@@ -8,38 +8,39 @@
     ];
     const tools = {
         communicationTools: [
-            ['mqtt','MQTT','radio','订阅与发布 · QoS · TLS'],
-            ['tcp','TCP 调试','tcp','客户端 · 服务端 · 多连接'],
-            ['udp','UDP 调试','udp','数据报 · 端口绑定 · 快速回复'],
-            ['ble','蓝牙 BLE','bluetooth','GATT 服务 · 特征读写 · 通知']
+            ['mqtt','MQTT','radio','订阅 · 发布 · 服务端','客户端 · 本机服务器','Broker Mosquitto 订阅 发布 QoS TLS 服务端'],
+            ['tcp','TCP 调试','tcp','客户端 · 服务端','客户端 · 服务端 · 多连接'],
+            ['udp','UDP 调试','udp','数据报 · 快速回复','数据报 · 端口绑定 · 快速回复'],
+            ['ble','蓝牙 BLE','bluetooth','特征值读写 · 通知','GATT 服务 · 特征读写 · 通知']
         ],
         protocolTools: [
-            ['2-1','校验计算','shield','CRC 参数 · LRC · 帧尾校验'],
-            ['2-2','Modbus 调试','net','RTU · ASCII · TCP · 轮询'],
-            ['7-can','CAN 调试','can','CAN FD · 位速率 · 帧 ID'],
-            ['7-hid','USB HID','usb','设备枚举 · 报告 ID · 载荷'],
-            ['serialRate','串口速率','speed','RS-485 · 波特率 · 轮询周期','UART RS-232 RS-422 baud bps 吞吐量 位宽 线长 速率计算 传输耗时']
+            ['2-1','校验计算','shield','CRC · LRC 校验','CRC 参数 · LRC · 帧尾校验'],
+            ['2-2','Modbus 调试','net','RTU · ASCII · TCP','RTU · ASCII · TCP · 轮询'],
+            ['7-can','CAN 调试','can','CAN FD · 帧 ID','CAN FD · 位速率 · 帧 ID'],
+            ['7-hid','USB HID','usb','设备枚举 · 报告 ID','设备枚举 · 报告 ID · 载荷'],
+            ['serialRate','串口速率','speed','波特率 · 轮询周期','RS-485 · 波特率 · 轮询周期','UART RS-232 RS-422 baud bps 吞吐量 位宽 线长 速率计算 传输耗时']
         ],
         hardwareTools: [
-            ['5-0','字节与位','binary','进制 · 大小端 · 浮点 · 位域'],
-            ['5-1','硬件计算','bolt','PWM · UART · ADC · 分压 · RGB565'],
-            ['5-2','点阵字库','dots','文字 · 图片取模 · 手绘 · 字库'],
-            ['5-3','固件文件','folder','转换 · 合并 · 差异 · ELF / MAP']
+            ['5-0','字节与位','binary','进制转换 · 字节序','进制 · 大小端 · 浮点 · 位域'],
+            ['5-1','硬件计算','bolt','PWM · ADC · 分压','PWM · UART · ADC · 分压 · RGB565'],
+            ['5-2','点阵字库','dots','文字与图片取模','文字 · 图片取模 · 手绘 · 字库'],
+            ['5-3','固件文件','folder','转换 · 合并 · 比对','转换 · 合并 · 差异 · ELF / MAP'],
+            ['eda','元件库','eda','立创料号 · 库导出','立创料号 · BOM · EDA 导出','LCSC 嘉立创 EasyEDA KiCad Altium Designer Cadence AD OrCAD Allegro PCB STEP OBJ 库管理 物料 符号 封装 3D']
         ],
         debugTools: [
-            ['4-0','录制与回放','history','WTR · CSV · BIN · 事件标记'],
-            ['6-0','自动化测试','test','步骤编排 · 自动应答 · 产测'],
-            ['5-4','烧录与调试','chip','STM32 · ST-LINK · RTT / SWO'],
-            ['5-5','总线分析','bus','I²C · SPI · CAN / DBC 解码']
+            ['4-0','录制与回放','history','WTR · CSV · BIN','WTR · CSV · BIN · 事件标记'],
+            ['6-0','自动化测试','test','步骤编排 · 自动应答','步骤编排 · 自动应答 · 产测'],
+            ['5-4','烧录与调试','chip','STM32 · ST-LINK','STM32 · ST-LINK · RTT / SWO'],
+            ['5-5','总线分析','bus','I²C · SPI · CAN','I²C · SPI · CAN / DBC 解码']
         ]
     };
     const analysis = [['波形分析','pulse'],['姿态映射','axis'],['频谱分析','spectrum']];
-    const catalog = new Map(Object.values(tools).flat().map(([key,label,icon,description,keywords = '']) => {
+    const catalog = new Map(Object.values(tools).flat().map(([key,label,icon,summary,description,keywords = '']) => {
         const [group,section] = key.split('-');
         // 无分组编号的工具在网页内切换，其余工具由原生工作台返回表单。
         const route = section === undefined ? null : {group:Number(group),tab:Number(section) || 0};
         if (group === '7') route.source = section;
-        return [key,{key,label,icon,description,keywords,route}];
+        return [key,{key,label,icon,summary,description,keywords,route}];
     }));
     const glyph = name => {
         const node = document.createElement('i');
@@ -63,6 +64,11 @@
             this.transport = new FormView($('transport'), emit);
             this.modal = new FormView($('sheetBody'), emit);
             $('back').onclick = () => screen(this.backTo);
+            $('railToggle').onclick = () => {
+                const collapsed = !this.railCollapsed;
+                this.setRail(collapsed, true);
+                post('options', {railCollapsed: collapsed});
+            };
             $('openDevice').onclick = () => post('openDevice',{epoch:this.epoch,source:this.deviceSource});
             $('linkLog').onclick = () => post('options', {split: !this.split});
             $('dismiss').onclick = () => post('dismiss', {epoch: this.epoch});
@@ -99,7 +105,7 @@
             const normalized = text => text.normalize('NFKC').toLowerCase().replace(/[\s-]+/g,'');
             for (const [id, entries] of Object.entries(tools)) {
                 for (const [key] of entries) {
-                    const {label, icon, description, keywords, route} = catalog.get(key);
+                    const {label, icon, summary, description, keywords, route} = catalog.get(key);
                     const card = document.createElement('div');
                     card.className = 'tool-card';
                     const open = document.createElement('button');
@@ -110,9 +116,9 @@
                         open.dataset.tab = route.tab;
                     }
                     open.title = label + ' · ' + description;
-                    card.dataset.search = normalized(open.title + ' ' + keywords);
+                    card.dataset.search = normalized(open.title + ' ' + keywords + ' ' + summary);
                     const body = document.createElement('span'), info = document.createElement('small');
-                    info.textContent = description;
+                    info.textContent = summary;
                     body.append(label,info);
                     open.append(glyph(icon),body);
                     open.onclick = () => this.openTool(key, normalized(search.value.trim()));
@@ -132,6 +138,7 @@
                 }
             }
             this.setPins([]);
+            this.bindPinOrder();
             search.oninput = () => {
                 const query = normalized(search.value);
                 let count = 0;
@@ -159,10 +166,24 @@
             search.oninput();
         }
 
+        setRail(collapsed, animate = false) {
+            if (this.railCollapsed === collapsed) return;
+            this.cancelPinDrag();
+            this.railCollapsed = collapsed;
+            const root = document.documentElement, toggle = $('railToggle');
+            // 启动时直接恢复宽度，手动操作时再滑动。保留原按钮、焦点和滚动位置。
+            root.classList.toggle('rail-animated', animate);
+            root.classList.toggle('rail-collapsed', collapsed);
+            toggle.setAttribute('aria-expanded', String(!collapsed));
+            toggle.title = collapsed ? '展开侧栏' : '收起侧栏';
+            toggle.setAttribute('aria-label', toggle.title);
+        }
+
         setPins(values) {
             const pins = Array.from(new Set(values.filter(id => catalog.has(id))));
             const key = pins.join(',');
             if (key === this.pinKey) return;
+            this.cancelPinDrag?.();
             this.pinKey = key;
             this.pins = pins;
             const list = $('pinList');
@@ -178,7 +199,9 @@
                 const {label,icon} = catalog.get(id);
                 const button = document.createElement('button');
                 button.dataset.tool = id;
-                button.title = label;
+                button.title = label + ' · 上下拖动排序，或按 Alt + ↑ / ↓';
+                button.setAttribute('aria-label', label);
+                button.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
                 const name = document.createElement('span');
                 name.textContent = label;
                 button.append(glyph(icon),name);
@@ -190,6 +213,125 @@
             if (focused) list.querySelector('[data-tool="' + focused + '"]')?.focus({preventScroll:true});
             const view = $('panels').dataset.screen;
             if (view === 'studio' || catalog.has(view)) workbenchMotion.select(view,this.selection(view));
+        }
+
+        bindPinOrder() {
+            const list = $('pinList');
+            let drag = null, frame = 0, suppressClick = false;
+            const index = button => Array.prototype.indexOf.call(list.children,button);
+            const save = () => {
+                this.pins = Array.from(list.children,button => button.dataset.tool);
+                this.pinKey = this.pins.join(',');
+                this.post('options',{pins:this.pins});
+            };
+            // 只移动相邻项，保留被拖动按钮的指针捕获、焦点和当前页面。
+            const move = (button,to,animate = true) => {
+                const from = index(button);
+                if (to === from || to < 0 || to >= list.childElementCount) return false;
+                const down = from < to, count = Math.abs(to-from);
+                for (let i=0;i<count;++i) {
+                    const neighbor = down ? button.nextElementSibling : button.previousElementSibling;
+                    const before = neighbor.offsetTop;
+                    if (down) button.before(neighbor);
+                    else button.after(neighbor);
+                    if (animate && !document.documentElement.classList.contains('still'))
+                        neighbor.animate([{translate:'0 '+(before-neighbor.offsetTop)+'px'},{translate:'none'}],
+                            {id:'pin-shift',duration:155,easing:'cubic-bezier(.22,.8,.27,1)'});
+                }
+                return true;
+            };
+            const preview = () => {
+                const {button,y,grab} = drag;
+                const box = list.getBoundingClientRect();
+                const top = y-box.top+list.scrollTop-grab;
+                const step = list.children[1].offsetTop-list.children[0].offsetTop;
+                const limit = list.childElementCount-1;
+                move(button,Math.max(0,Math.min(limit,Math.round(top/step))));
+                const bounded = Math.max(0,Math.min(top,limit*step));
+                button.style.setProperty('--pin-dy',(bounded-button.offsetTop)+'px');
+            };
+            const scroll = () => {
+                frame = 0;
+                const box = list.getBoundingClientRect();
+                const delta = drag.y < box.top+28 ? drag.y-box.top-28 :
+                    drag.y > box.bottom-28 ? drag.y-box.bottom+28 : 0;
+                const old = list.scrollTop;
+                list.scrollTop += Math.sign(delta)*Math.min(10,Math.ceil(Math.abs(delta)/4));
+                if (old === list.scrollTop) return;
+                preview();
+                frame = requestAnimationFrame(scroll);
+            };
+            const finish = commit => {
+                if (!drag) return;
+                const {button,from,active,pointerId,scrollTop} = drag;
+                drag = null;
+                cancelAnimationFrame(frame);
+                frame = 0;
+                if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+                if (!active) return;
+                button.classList.remove('pin-drag');
+                button.style.removeProperty('--pin-dy');
+                if (!commit) {
+                    for (const animation of list.getAnimations({subtree:true}))
+                        if (animation.id === 'pin-shift') animation.cancel();
+                    move(button,from,false);
+                    list.scrollTop = scrollTop;
+                } else if (index(button) !== from) save();
+            };
+            this.cancelPinDrag = () => finish(false);
+            list.onpointerdown = e => {
+                if (!e.isPrimary || e.button !== 0 || drag) return;
+                suppressClick = false;
+                const button = e.target.closest('button[data-tool]');
+                if (!button || list.childElementCount < 2) return;
+                button.setPointerCapture(e.pointerId);
+                drag = {button,from:index(button),pointerId:e.pointerId,scrollTop:list.scrollTop,
+                    start:e.clientY,grab:e.clientY-button.getBoundingClientRect().top};
+            };
+            list.onpointermove = e => {
+                if (drag?.pointerId !== e.pointerId) return;
+                if (!drag.active) {
+                    if (Math.abs(e.clientY-drag.start)<6) return;
+                    drag.active = suppressClick = true;
+                    drag.button.classList.add('pin-drag');
+                }
+                drag.y = e.clientY;
+                preview();
+                if (!frame) frame = requestAnimationFrame(scroll);
+            };
+            list.onpointerup = e => {
+                if (drag?.pointerId !== e.pointerId) return;
+                const box = list.getBoundingClientRect();
+                finish(e.clientX >= box.left && e.clientX <= box.right);
+            };
+            list.onlostpointercapture = list.onpointercancel = e => {
+                if (drag?.pointerId === e.pointerId) finish(false);
+            };
+            list.addEventListener('click',e => {
+                if (suppressClick && e.detail) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            },true);
+            list.onkeydown = e => {
+                const button = e.target.closest('button[data-tool]');
+                if (!button || drag || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey ||
+                    !['ArrowUp','ArrowDown'].includes(e.key)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (move(button,index(button)+(e.key==='ArrowUp'?-1:1))) {
+                    button.scrollIntoView({block:'nearest'});
+                    save();
+                }
+            };
+            window.addEventListener('keydown',e => {
+                if (e.key !== 'Escape' || !drag?.active) return;
+                e.preventDefault();
+                e.stopPropagation();
+                finish(false);
+            },true);
+            window.addEventListener('blur',this.cancelPinDrag);
+            window.addEventListener('resize',this.cancelPinDrag);
         }
 
         selection(view = 'studio') {
@@ -215,6 +357,7 @@
         }
 
         state(s) {
+            if (typeof s.railCollapsed === 'boolean') this.setRail(s.railCollapsed);
             if (Array.isArray(s.pins)) this.setPins(s.pins);
             this.split = s.split;
             $('linkLog').classList.toggle('on', s.split);

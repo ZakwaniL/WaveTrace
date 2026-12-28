@@ -240,8 +240,11 @@ static DecodedFrame justFloat(const Bytes &raw) {
     return f;
 }
 
-Frames Stream::feed(const Bytes &data) {
+Frames Stream::feed(const Bytes &data, bool messageBoundary) {
     Frames frames;
+    // 一条 MQTT 消息、UDP 数据报或设备报告不能和下一来源的内容拼接。
+    if (messageBoundary)
+        pending.clear();
     if (data.isEmpty())
         return frames;
     if (!invalid.isEmpty())
@@ -369,12 +372,16 @@ Frames Stream::feed(const Bytes &data) {
                     frames << textFrame(line, mode == "template" ? &tmpl : nullptr);
             } else if (end >= 0) {
                 frames << justFloat(pop(end + 4));
+            } else if (messageBoundary && mode != "justfloat" && pending.size() <= 8192) {
+                frames << textFrame(pop(int(pending.size())), mode == "template" ? &tmpl : nullptr);
             } else if (pending.size() > 8192) {
                 lost(int(pending.size()) - 36, "未找到帧尾，缓冲超过 8192 字节");
             } else
                 break;
         }
     }
+    if (messageBoundary && !pending.isEmpty())
+        lost(int(pending.size()), "报文结束时帧不完整");
     return frames;
 }
 } // namespace WaveProtocol

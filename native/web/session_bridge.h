@@ -1,6 +1,7 @@
 #pragma once
 
 #include "form_model.h"
+#include "operation_events.h"
 #include <QDialog>
 #include <QByteArray>
 #include <QJsonObject>
@@ -11,6 +12,8 @@
 #include <deque>
 
 class Workbench;
+class EdaService;
+class MqttBroker;
 struct Event;
 namespace WaveUpdate {
 class Updater;
@@ -35,6 +38,14 @@ signals:
     void message(const QJsonObject &object);
 
 private:
+    friend class LocalControl;
+    void diagnostics(const QJsonObject &request);
+    void publishDiagnostics();
+    QJsonObject lastDiagnostics;
+    QJsonObject shareRequest(const QJsonObject &request);
+    QJsonObject shareStatus(bool includeUrls) const;
+    QJsonObject lastShare;
+    int statusTicks = 0;
     void initialize();
     void publish();
     void publishState();
@@ -64,8 +75,12 @@ private:
     bool modal = false;
 
     Workbench *const owner;
+    OperationEvents operations;
+    bool cliAction = false;
+    EdaService *eda = nullptr;
     QString terminalLayout = "log";
     bool timestamps = true, spectrumVisible = true;
+    bool railCollapsed = false;
     int splitY = 60;
     QStringList temporaryPins;
     QTimer timer;
@@ -101,6 +116,9 @@ private:
     PacketQueue mqttMessages, channelMessages;
     void publishPackets(PacketQueue &queue, bool mqtt);
     void mqttAction(const QJsonObject &request);
+    void brokerAction(const QJsonObject &request);
+    void publishBroker();
+    MqttBroker *broker = nullptr;
     void channelAction(const QJsonObject &request);
     void channelSend(const QJsonObject &request);
     qint64 droppedSamples = 0, droppedEvents = 0;

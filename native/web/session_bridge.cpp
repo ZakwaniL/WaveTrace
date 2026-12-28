@@ -1,10 +1,15 @@
 #include "session_bridge.h"
 #include "app/widgets_p.h"
 #include "app/window.h"
+#include "eda/service.h"
 #include "protocol/checksum.h"
 #include "transport/baud.h"
+#include "transport/mqtt_broker.h"
 #include "web_dialog.h"
 
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QtSerialPort/QSerialPortInfo>
 #include <cmath>
@@ -39,8 +44,15 @@ bool isChannel(const QString &source) {
 }
 } // namespace
 
-SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner) {
+SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner), operations(owner->temporary) {
     restoreLayout();
+    connect(owner->link, &LinkPanel::stateChanged, this, [this, owner] {
+        const auto *link = owner->link;
+        operations.connection(link->type(), link->active(), link->ready());
+    });
+    connect(owner->link, &LinkPanel::message, this, [this](const QString &, bool error) {
+        if (error) operations.failure(true);
+    });
     // 按原始收发批次保留来源、对端或主题。终端切帧后无法还原这些信息。
     const auto capture = [this](const QString &dir, const QByteArray &bytes, const QString &peer,
                                 const QString &explicitSource = QString()) {
@@ -84,6 +96,12 @@ SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner) {
     connect(&timer, &QTimer::timeout, this, [this] {
         requests = 0;
         publish();
+        if (++statusTicks % 5 == 0 && this->owner->dataShare.status(false) != lastShare)
+            shareRequest({{"action", "status"}});
+        if (statusTicks >= 10) {
+            statusTicks = 0;
+            publishDiagnostics();
+        }
     });
 }
 
@@ -91,6 +109,8 @@ void SessionBridge::setActive(bool shown) {
     if (active == shown)
         return;
     active = shown;
+    if (!active && eda)
+        eda->deactivate();
     if (!active)
         timer.stop();
     else if (ready) {
@@ -106,10 +126,40 @@ void SessionBridge::initialize() {
     timer.start();
     publish();
     publishPorts();
+    publishBroker();
+    shareRequest({{"action", "status"}});
+    diagnostics({{"action", "status"}});
     initializeUpdates();
 }
 
+QJsonObject SessionBridge::shareStatus(bool includeUrls) const {
+    return owner->dataShare.status(includeUrls);
+}
+
+QJsonObject SessionBridge::shareRequest(const QJsonObject &request) {
+    const auto op = request["action"].toString();
+    QString error;
+    if (op == "start") {
+        const auto port = request.value("port").toInt(-1);
+        error = owner->dataShare.start(port, request["mode"].toString());
+    } else if (op == "stop") {
+        owner->dataShare.stop();
+        owner->traceStream = {};
+    } else if (op != "status") {
+        error = "未知共享操作";
+    }
+    lastShare = shareStatus(false);
+    auto result = shareStatus(true);
+    result["type"] = "share";
+    result["ok"] = error.isEmpty();
+    result["error"] = error;
+    if (active && ready)
+        emit message(result);
+    return result;
+}
+
 void SessionBridge::notice(const QString &text, bool error) {
+    if (error && !cliAction) operations.failure(false);
     emit message({{"type", "notice"}, {"text", text}, {"error", error}});
 }
 
@@ -148,6 +198,7 @@ void SessionBridge::publishState() {
         {"timestamps", timestamps},
         {"splitY", splitY},
         {"pins", QJsonArray::fromStringList(pinnedTools())},
+        {"railCollapsed", railCollapsed},
         {"split", owner->split},
         {"sidebar", owner->sidebar},
         {"raw", owner->showRaw->isChecked()},
@@ -181,6 +232,7 @@ void SessionBridge::publishState() {
     }
     if (state != lastState || sendSpectrum) {
         const bool initial = lastState.isEmpty();
+        operations.state(lastState, state);
         lastState = state;
         if (sendSpectrum)
             state["spectrum"] = lastSpectrum;
@@ -464,6 +516,51 @@ void SessionBridge::channelSend(const QJsonObject &request) {
     owner->dispatch(bytes);
 }
 
+void SessionBridge::publishBroker() {
+    if (!broker || !active || !ready) return;
+    auto data = broker->state();
+    operations.broker(data["status"].toString());
+    data["type"] = "mqttBroker";
+    emit message(data);
+}
+
+void SessionBridge::brokerAction(const QJsonObject &request) {
+    // 服务器独立于调试数据源，切页和客户端断开均不影响监听。
+    const auto action = request["action"].toString();
+    if ((action == "start" || action == "connect") && (owner->replay || owner->temporary))
+        return notice("请在非回放的本机窗口启动或连接服务器");
+    if (!broker) {
+        broker = new MqttBroker(this);
+        connect(broker, &MqttBroker::changed, this, &SessionBridge::publishBroker);
+    }
+    if (action == "connect" || action == "copy") {
+        const auto config = broker->clientConfig();
+        if (config.isEmpty()) return notice("请先启动本机服务器");
+        if (action == "copy") {
+            const auto uri = QString("mqtt://%1:%2").arg(config["broker"].toString()).arg(config["port"].toInt());
+            QGuiApplication::clipboard()->setText(uri);
+            return notice("已复制服务器地址", false);
+        }
+        // 连接参数直接交给本机客户端，密码不经过页面状态消息。
+        return mqttAction({{"action", "connect"}, {"config", config}});
+    }
+    if (action != "start" && action != "stop" && action != "clear" && action != "refresh")
+        return notice("未知本机服务器操作");
+    // 主动停止服务时，先断开本窗口连接到该服务的客户端，避免误报网络故障。
+    auto *link = owner->link;
+    if (action == "stop" && link->active() && link->type() == "mqtt") {
+        const auto local = broker->clientConfig();
+        const auto client = link->mqttState();
+        const auto host = client["broker"].toString();
+        const bool loopback = local["broker"] == "127.0.0.1" &&
+                              host.compare("localhost", Qt::CaseInsensitive) == 0;
+        if (!local.isEmpty() && !client["tls"].toBool() && local["port"] == client["port"] &&
+            (host == local["broker"].toString() || loopback))
+            link->stop();
+    }
+    broker->handle(request);
+}
+
 void SessionBridge::mqttAction(const QJsonObject &request) {
     auto *link = owner->link;
     const auto op = request["action"].toString();
@@ -533,8 +630,39 @@ void SessionBridge::handle(const QJsonObject &request) {
     }
     if (!active || !ready)
         return;
+    if (type == "diagnostics")
+        return diagnostics(request);
+    if (type == "aboutGithub") {
+        if (!QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ZakwaniL/WaveTrace"))))
+            notice("无法打开浏览器，请访问 github.com/ZakwaniL/WaveTrace");
+        return;
+    }
+    if (type == "toolVisit")
+        return operations.webTool(request["tool"].toString());
+    if (!cliAction)
+        operations.request(request);
     if (type == "update")
         return updateAction(request);
+    if (type == "share") {
+        shareRequest(request);
+        return;
+    }
+    if (type == "mqttBroker")
+        return brokerAction(request);
+    if (type == "eda") {
+        const auto op = request["action"].toString();
+        if (page != -1 && op != "save" && op != "stopMetadata" &&
+            !(op == "watch" && !request["enabled"].toBool()))
+            return;
+        if (!eda) {
+            eda = new EdaService(owner, owner->temporary, this);
+            connect(eda, &EdaService::message, this, [this](const QJsonObject &result) {
+                operations.eda(result["action"].toString(), result["ok"].toBool(), result["canceled"].toBool());
+            });
+            connect(eda, &EdaService::message, this, &SessionBridge::message);
+        }
+        return eda->handle(request);
+    }
     if (type == "ports")
         return publishPorts();
     if (type == "crc")
@@ -567,6 +695,8 @@ void SessionBridge::handle(const QJsonObject &request) {
         }
         if (group == WorkbenchUi::Terminal)
             owner->senderOpen = true;
+        if (eda)
+            eda->deactivate();
         owner->navigate(group, tab);
         return;
     }

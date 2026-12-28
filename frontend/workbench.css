@@ -68,7 +68,10 @@ header { grid-column: 1/-1; padding: 0 20px 0 23px; gap: 11px; border-bottom: 1p
 .brand svg { width: 36px; height: 36px; }
 .brand::after { content: ""; height: 24px; width: 1px; background: #304056; margin-left: 10px; }
 .project span, #caption { overflow: hidden; text-overflow: ellipsis; max-width: 19vw; }
-#connect, #record { padding: 0 16px; height: 36px; }
+#connect, #record, #share { padding: 0 16px; height: 36px; }
+#share { min-width: 92px; padding-inline: 12px; }
+#share i, #shareForm code { color: var(--mint); }
+#share.on, #shareState.live { color: var(--mint); background: var(--chip); border-color: transparent; }
 #connect.live { color: #d0def1; border-color: #34455e; background: #192639; }
 #connect.live:hover { color: var(--red); background: #392534; border-color: #673540; }
 #record i, #record.on { color: var(--red); }
@@ -179,6 +182,55 @@ footer i[data-icon] { width: 14px; }
 #skip { color: #e8ba76; }
 dialog { width: min(500px,90vw); padding: 0; color: var(--text); background: var(--panel); border: 1px solid #33465f; border-radius: 14px; box-shadow: 0 24px 100px #000a; }
 dialog::backdrop { background: #03081499; backdrop-filter: blur(4px); }
+#shareDialog { width: min(560px, 94vw); max-height: calc(100vh - 32px); }
+#shareDialog p, #shareDialog label { text-wrap: pretty; }
+#shareDialog :is(button,input):focus-visible, #shareMode label:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+#shareForm { padding: 18px 22px 20px; display: grid; gap: 16px; }
+#shareForm p { font-size: 13px; line-height: 1.65; margin: 0; }
+#shareForm code { font: 13px var(--mono); }
+#shareConfig { display: grid; grid-template-columns: 1fr 110px; gap: 18px; font-size: 13px; }
+#shareMode legend { padding: 0; }
+#shareMode > div, #sharePort { width: 100%; height: 36px; margin-top: 7px; }
+#shareMode > div { display: flex; background: var(--soft); border-radius: 8px; padding: 3px; }
+#shareMode label {
+    position: relative; display: grid; place-items: center; flex: 1;
+    border-radius: 6px; cursor: pointer; color: var(--hint);
+}
+#shareMode input { position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+#shareMode:enabled label:hover { color: var(--text); }
+#shareMode label:has(:checked) {
+    color: var(--mint); background: var(--panel); box-shadow: 0 1px 3px #152b4520; font-weight: 600;
+}
+#shareMode:disabled, #sharePort:disabled { opacity: 1; }
+#shareMode:disabled label { cursor: default; }
+#sharePort { display: block; font: 14px var(--mono); }
+#sharePort[aria-invalid="true"] { border-color: var(--red); }
+#shareFormat, #shareStreams { display: grid; gap: 10px; }
+#shareFormat { padding: 12px 14px; border-radius: 8px; background: var(--field); border: 1px solid var(--edge); }
+#shareFormat b { font-weight: 600; margin-right: 9px; }
+.share-stats, .share-actions { display: flex; align-items: center; }
+.share-stats { margin-bottom: 7px; font-size: 13px; }
+.share-stats strong { font-weight: 600; }
+.share-stats span, .share-actions p { color: var(--hint); }
+#shareStreams button, #shareManual { width: 100%; height: 36px; }
+#shareStreams button { font-size: 13px; color: var(--mint); }
+#shareStreams code { margin-right: auto; color: var(--text); }
+#shareStreams button span { min-width: 52px; }
+#shareManual { font: 13px var(--mono); }
+#shareDropped { color: var(--amber); }
+#shareError { color: var(--red); overflow-wrap: anywhere; user-select: text; }
+.share-actions { justify-content: space-between; gap: 24px; border-top: 1px solid var(--edge); padding-top: 15px; }
+#shareRun { min-width: 108px; height: 36px; }
+#shareRun.stop { color: var(--red); border-color: color-mix(in srgb,var(--red) 32%,var(--edge)); }
+#shareRun.stop:hover { background: color-mix(in srgb,var(--red) 9%,var(--panel)); }
+@media (max-height: 700px) {
+    #shareForm { padding: 14px 18px; gap: 12px; }
+    #shareFormat { padding: 9px 12px; gap: 6px; }
+    .share-actions { padding-top: 12px; }
+}
 .connection-body, #detailBody { padding: 18px 22px; }
 fieldset { border: none; padding: 0; margin: 0; }
 fieldset:disabled { opacity: .55; }

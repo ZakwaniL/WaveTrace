@@ -20,6 +20,8 @@
     <file alias="baud.js">../frontend/baud.js</file>
     <file alias="serial-rate.js">../frontend/serial-rate.js</file>
     <file alias="serial-rate.css">../frontend/serial-rate.css</file>
+    <file alias="eda.js">../frontend/eda.js</file>
+    <file alias="eda.css">../frontend/eda.css</file>
     <file alias="glyph.js">../frontend/glyph.js</file>
     <file alias="controls.css">../frontend/controls.css</file>
     <file alias="forms.js">../frontend/forms.js</file>
@@ -37,6 +39,7 @@
     <file alias="scope-guides.css">../frontend/scope-guides.css</file>
     <file alias="angle-guides.js">../frontend/angle-guides.js</file>
     <file alias="angle-guides.css">../frontend/angle-guides.css</file>
+    <file alias="cli.js">../frontend/cli.js</file>
     <file alias="app.js">../frontend/app.js</file>
   </qresource>
 </RCC>

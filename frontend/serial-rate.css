@@ -5,11 +5,14 @@
     --pad:clamp(16px,2vw,34px);
     --space:clamp(16px,2.7vh,32px);
 }
-.rate-scroll { min-height:0; flex:1; overflow:auto; }
+.rate-scroll { min-height:0; flex:1; }
 .rate-layout {
-    display:grid; min-height:100%; grid-template-columns:clamp(304px,27vw,402px) minmax(0,1fr);
+    display:grid; height:100%; grid-template-rows:minmax(0,1fr);
+    grid-template-columns:clamp(304px,27vw,402px) minmax(0,1fr);
     font-size:13px; line-height:1.55;
 }
+/* 展开走线说明或输入校验失败时，两栏各自滚动，另一侧保持当前位置。 */
+.rate-inputs, .rate-output { min-width:0; overflow:auto; }
 .rate-inputs { padding:var(--pad); border-right:1px solid var(--edge); }
 .rate-layout h3 { font-size:15px; margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-weight:600; }
 .rate-layout h3 small { margin-left:auto; color:var(--hint); font-size:13px; font-weight:400; }
@@ -28,8 +31,10 @@
 .rate-local { display:flex; align-items:center; gap:6px; font-size:12px; }
 .rate-local i { color:var(--mint); }
 #rateError { color:var(--red); }
-.rate-output { min-width:0; padding:var(--pad) clamp(18px,3vw,54px); user-select:text; }
-#rateResults, #rateWire { max-width:1040px; margin-inline:auto; }
+.rate-output { display:flex; flex-direction:column; padding:var(--pad) clamp(18px,3vw,54px); user-select:text; }
+#rateResults, #rateWire { width:100%; max-width:1040px; margin-inline:auto; }
+#rateResults { display:flex; flex-direction:column; flex:1 0 auto; }
+#rateWire { flex:none; }
 #rateEmpty { text-align:center; margin-block:var(--pad); }
 .rate-stats { display:grid; grid-template-columns:1fr 1.12fr 1fr; margin-bottom:18px; }
 .rate-stats div { min-width:0; color:var(--hint); }
@@ -47,17 +52,18 @@
 #rateVerdict b { font-weight:600; color:var(--mint); }
 #rateVerdict.shortfall { background:color-mix(in srgb,var(--amber) 10%,var(--panel)); }
 #rateVerdict.shortfall b { color:var(--amber); }
-.rate-section { margin-top:var(--space); }
+.rate-section { display:flex; flex-direction:column; flex:1 0 auto; margin-top:var(--space); }
+#rateWave, .rate-section table { flex:1 0 auto; }
 #rateFrame { font:600 13px var(--mono); color:var(--mint); }
 #rateWave {
     display:flex; margin-top:12px; overflow:hidden; border:1px solid var(--edge); border-radius:8px;
     background:var(--chart-bg); color:var(--hint); font:12px var(--mono); text-align:center;
 }
-#rateWave > div { flex-basis:0; min-width:0; padding:11px 0 14px; }
+#rateWave > div { display:flex; flex-direction:column; flex-basis:0; min-width:0; padding:11px 0 14px; }
 #rateWave > div + div { box-shadow:inset 1px 0 var(--chart-line); }
 #rateWave > div:is(:first-child,:last-child) { background:var(--soft); }
 #rateWave span {
-    display:block; position:relative; margin-top:9px; height:40px; line-height:36px; color:var(--mint);
+    display:grid; place-items:center; flex:auto; position:relative; margin-top:9px; height:40px; color:var(--mint);
     border-block:2px solid transparent; font-size:13px; font-weight:600;
 }
 #rateWave span.high { border-top-color:currentColor; }
@@ -96,10 +102,25 @@
     .rate-stats div + div { padding-left:12px; }
     .rate-fields { gap:8px; }
 }
-@media (max-height:780px) {
+@media (min-height:900px) {
+    #serialRate { --space:clamp(25px,8vh - 47px,52px); }
+    .rate-inputs > label, .rate-fields, #rateMode { margin-top:clamp(15px,6vh - 39px,28px); }
+    .rate-stats { margin-bottom:clamp(18px,5vh - 27px,32px); }
+    .rate-section th { padding-block:clamp(9px,4vh - 27px,18px); }
+}
+@media (max-height:845px) {
     #serialRate { --space:15px; --pad:16px; }
     .rate-inputs > label, .rate-fields, #rateMode { margin-top:10px; }
     #rateWave > div { padding:8px 0 11px; }
-    #rateWave span { height:32px; line-height:28px; }
+    #rateWave span { height:32px; }
     .rate-stats { margin-bottom:12px; }
+}
+@media (max-height:720px) {
+    #serialRate { --space:10px; --pad:12px; }
+    .rate-inputs > label, .rate-fields, #rateMode { margin-top:7px; }
+    .rate-layout label { gap:4px; }
+    .rate-fields :is(input,select) { height:32px; }
+    .rate-inputs p { margin-top:7px; line-height:1.5; }
+    .rate-output { padding-block:var(--pad); }
+    .rate-section :is(th,td) { padding-block:7px; }
 }

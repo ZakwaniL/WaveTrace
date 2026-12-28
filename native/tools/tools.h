@@ -16,6 +16,7 @@ public:
 signals:
     // 只请求填入待发送区，实际发送始终由主工作台决定。
     void prepareSend(const QByteArray &data);
+    void traceData(quint16 port, const QByteArray &data);
 
 private:
     QStackedWidget *pages;

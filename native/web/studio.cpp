@@ -15,7 +15,7 @@ int splitPercent(int value, int fallback) {
 }
 
 QStringList validatedPins(const QJsonArray &items) {
-    static const QStringList allowed{"mqtt", "tcp", "udp", "ble", "serialRate", "2-1", "2-2", "4-0", "5-0",
+    static const QStringList allowed{"mqtt", "tcp", "udp", "ble", "serialRate", "eda", "2-1", "2-2", "4-0", "5-0",
                                      "5-1", "5-2", "5-3", "5-4", "5-5", "6-0", "7-can", "7-hid"};
     QStringList pins;
     for (const auto item : items) {
@@ -41,6 +41,7 @@ void SessionBridge::restoreLayout() {
     QSettings settings;
     // 图表每次展开时均分宽度，只恢复上下高度比例和时间戳偏好。
     timestamps = settings.value("timestamps", true).toBool();
+    railCollapsed = settings.value("railCollapsed", false).toBool();
     splitY = splitPercent(settings.value("splitY").toString().toInt(), splitY);
 }
 
@@ -58,6 +59,8 @@ QStringList &SessionBridge::pinnedTools() {
 }
 
 void SessionBridge::showPage(int group, int tab) {
+    if (group >= 0)
+        operations.nativeTool(group, tab, owner->link->type());
     if (page == Terminal && group != Terminal)
         owner->senderOpen = false;
     page = group;
@@ -141,8 +144,14 @@ void SessionBridge::formAction(const QJsonObject &action) {
         return;
     if (action["type"] == "dismiss")
         WebDialog::cancel(owner);
-    else if (!forms.apply(action))
-        lastPage = {};
+    else {
+        // 点击可能销毁控件或打开嵌套对话框，在交给 Qt 前记录动作类型。
+        const auto op = action["op"].toString();
+        if (op == "click" || op == "select" || op == "activate" || (op == "set" && action["value"].isBool()))
+            operations.form(forms.lookup(action["id"].toInt(-1)), op, modal);
+        if (!forms.apply(action))
+            lastPage = {};
+    }
     publishPage();
     publishState();
 }
@@ -184,6 +193,10 @@ void SessionBridge::options(const QJsonObject &obj) {
     if (nextHeight != splitY) {
         splitY = nextHeight;
         savePreference(owner->temporary, "splitY", splitY);
+    }
+    if (obj["railCollapsed"].isBool() && obj["railCollapsed"].toBool() != railCollapsed) {
+        railCollapsed = obj["railCollapsed"].toBool();
+        savePreference(owner->temporary, "railCollapsed", railCollapsed);
     }
     if (obj["pins"].isArray()) {
         const auto pins = validatedPins(obj["pins"].toArray());

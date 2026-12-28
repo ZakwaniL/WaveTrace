@@ -74,7 +74,82 @@
 .mq-fields :is(input,select) { width: 100%; font-size: 14px; }
 #mqSubscription p { color: var(--hint); font-size: 13px; margin: 14px 0 22px; }
 #mqSetup button[type="submit"], #mqSubscription button[type="submit"] { height: 40px; width: 100%; }
+
+/* 在同一套分栏中切换客户端和服务器，保留另一侧的编辑内容。 */
+.mq-stack { display:flex; flex:1; min-height:0; flex-direction:column; }
+#mqtt .mq-sidebar > .mq-heading { flex:none; gap:6px; }
+.mq-switch {
+    display:grid; grid-template-columns:1fr 1fr; padding:3px; background:var(--soft);
+    position:relative; isolation:isolate; border-radius:9px;
+}
+.mq-switch::before {
+    content:""; position:absolute; inset:3px auto 3px 3px; width:calc(50% - 3px);
+    border-radius:7px; background:var(--panel); box-shadow:0 1px 4px #0002;
+    transition:transform 185ms var(--move-ease); z-index:-1;
+}
+.mq-switch:has(button:last-child[aria-pressed=true])::before { transform:translateX(100%); }
+#mqMode { flex:1; max-width:310px; }
+#mqtt .mq-switch button {
+    position:relative; height:30px; padding:0 5px; font-size:13px;
+    color:var(--hint); border:0; background:none; gap:4px;
+}
+#mqtt .mq-switch button:is([aria-pressed=true],:hover) { color:var(--mint); }
+#mqtt .mq-switch button[aria-pressed=true] { font-weight:600; }
+#mqServerMode b { width:6px; height:6px; background:var(--mint); border-radius:50%; }
+#mqServerOptions { flex:1; min-height:0; padding:17px 3px 10px; overflow:auto; scrollbar-width:thin; }
+#mqServerOptions h2 { font-size:14px; }
+.mq-field { display:grid; gap:6px; color:var(--hint); font-size:13px; margin:12px 0 0; }
+.mq-field :is(select,input) { width:100%; font-size:13px; height:35px; }
+#mqServerForm :is(input,select):disabled { opacity:.72; }
+.mq-auth { display:flex; justify-content:space-between; align-items:center; font-size:14px; margin-top:19px; }
+#mqAuth { appearance:none; width:31px; height:18px; border:none; background:var(--hairline); border-radius:10px; margin:0; padding:3px; }
+#mqAuth::before { content:""; display:block; width:12px; height:12px; border-radius:50%; background:white; transition:transform .16s; }
+#mqAuth:checked { background:var(--mint); }
+#mqAuth:checked::before { transform:translateX(13px); }
+#mqAuth:not(:disabled) { cursor:pointer; }
+#mqServerOptions p { margin:16px 0 0; font-size:12px; line-height:1.7; color:var(--hint); overflow-wrap:anywhere; }
+#mqServerOptions #mqServerError { color:var(--red); }
+#mqRun { flex:none; height:40px; margin-top:13px; }
+#mqRun.live { color:var(--red); background:var(--soft); }
+#mqRun.live:hover { border-color:var(--red); }
+.mq-server-heading { padding:20px 22px 14px; flex:none; }
+.mq-server-heading h2 { font-size:17px; }
+#mqServerStatus { color:var(--hint); font-size:12px; display:flex; align-items:center; gap:6px; }
+#mqServerStatus::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+#mqServerStatus[data-state=running] { color:var(--mint); }
+#mqServerStatus[data-state=error] { color:var(--red); }
+.mq-uri { margin-top:5px; color:var(--hint); gap:3px; }
+.mq-uri code { font:13px var(--mono); user-select:text; }
+#mqCopyURI { height:26px; width:26px; }
+#mqCopyURI i { width:15px; height:15px; }
+#mqUseLocal { font-size:13px; color:var(--mint); }
+.mq-metrics {
+    display:grid; grid-template-columns:repeat(3,1fr); background:var(--soft);
+    margin:0 20px 13px; padding:14px 0; border-radius:10px; flex:none;
+}
+.mq-metrics div { color:var(--hint); font-size:13px; padding-left:clamp(14px,3cqw,32px); }
+.mq-metrics strong { display:block; margin-top:4px; font:600 21px var(--mono); color:var(--text); }
+#mqMonitor { flex:none; min-width:158px; }
+#mqMonitor button { height:26px; }
+#mqServerSearch { width:clamp(105px,24cqw,240px); height:30px; font-size:13px; }
+#mqServerFeed { flex:1; overflow:auto; min-height:0; user-select:text; overflow-wrap:anywhere; }
+#mqServerFeed .mq-empty { min-height:135px; padding:12px 20px; font-size:13px; text-align:center; }
+.mq-event,.mq-peer { display:grid; gap:15px; padding:9px 20px; line-height:1.6; font-size:13px; }
+.mq-event { grid-template-columns:65px minmax(0,1fr); }
+.mq-event time,.mq-peer span { color:var(--hint); font-family:var(--mono); }
+.mq-peer { grid-template-columns:1fr 1fr; padding-block:13px; }
+.mq-peer strong { font-weight:600; }
+.mq-event:hover,.mq-peer:hover { background:var(--soft); }
+.mq-server-footer { flex:none; border-top:1px solid var(--edge); padding:11px 20px; color:var(--hint); font-size:12px; gap:7px; }
+@container (max-width:685px) {
+    #mqServerSearch { margin-left:auto; }
+}
 @media (max-height:720px) {
+    .mq-server-heading { padding:13px 17px 10px; }
+    .mq-metrics { padding:10px 0; margin:0 14px 6px; }
+    #mqServerOptions { padding-top:9px; }
+    .mq-field { margin-top:8px; }
+    .mq-auth, #mqServerOptions p { margin-top:12px; }
     .mq-composer { padding: 12px; }
     .mq-endpoint { padding: 12px; margin: 8px 0; }
     .mq-sidebar { padding: 13px; }

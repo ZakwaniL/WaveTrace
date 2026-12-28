@@ -88,13 +88,13 @@ Function ValidateFolder
     SetErrorLevel 0
 FunctionEnd
 
-!macro RequireClosed
-    ${If} ${FileExists} "$INSTDIR\WaveTrace.exe"
-        retry_open:
+!macro RequireClosed program
+    ${If} ${FileExists} "$INSTDIR\${program}.exe"
+        retry_${program}:
         ClearErrors
-        FileOpen $0 "$INSTDIR\WaveTrace.exe" a
+        FileOpen $0 "$INSTDIR\${program}.exe" a
         ${If} ${Errors}
-            MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "无法更新程序文件。请关闭 WaveTrace，并确认此目录可写。" /SD IDCANCEL IDRETRY retry_open
+            MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "无法更新 ${program}.exe。请停止本机 MQTT 服务，退出 WaveTrace，并确认此目录可写。" /SD IDCANCEL IDRETRY retry_${program}
             SetErrorLevel 2
             Abort
         ${EndIf}
@@ -104,7 +104,9 @@ FunctionEnd
 
 Section "WaveTrace"
     Call ValidateFolder
-    !insertmacro RequireClosed
+    !insertmacro RequireClosed WaveTrace
+    !insertmacro RequireClosed WaveTrace-cli
+    !insertmacro RequireClosed mosquitto
     SetOverwrite on
     !include /CHARSET=UTF8 "${GENERATED}\install.nsh"
     SetOutPath "$INSTDIR"
@@ -141,7 +143,9 @@ Section "Uninstall"
         SetErrorLevel 2
         Abort
     ${EndIf}
-    !insertmacro RequireClosed
+    !insertmacro RequireClosed WaveTrace
+    !insertmacro RequireClosed WaveTrace-cli
+    !insertmacro RequireClosed mosquitto
     ReadRegDWORD $0 HKCU "${REGKEY}" "DesktopLink"
     ${If} $0 == 1
         Delete "$DESKTOP\WaveTrace.lnk"

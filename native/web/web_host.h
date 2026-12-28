@@ -8,6 +8,7 @@
 class WebHost final : public QWidget {
     Q_OBJECT
 public:
+    static constexpr QSize compactSize{1088, 660};
     explicit WebHost(QWidget *parent = nullptr);
     ~WebHost() override;
     void start(const QString &html);

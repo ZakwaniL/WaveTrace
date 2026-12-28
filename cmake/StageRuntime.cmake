@@ -11,14 +11,19 @@ if(NOT EXISTS "${BIN}/objdump.exe" OR NOT EXISTS "${BIN}/Qt6Widgets.dll")
     message(FATAL_ERROR "BIN 必须指向完整的 UCRT64 Qt 工具链：${BIN}")
 endif()
 file(REAL_PATH "${BIN}" BIN)
+if(NOT EXISTS "${BIN}/mosquitto.exe" OR IS_SYMLINK "${BIN}/mosquitto.exe")
+    message(FATAL_ERROR "请在 MSYS2 UCRT64 安装 mingw-w64-ucrt-x86_64-mosquitto：${BIN}/mosquitto.exe")
+endif()
 get_filename_component(sdk "${BIN}" DIRECTORY)
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(web "${root}/third_party/webview2")
 set(plugins "${sdk}/share/qt6/plugins")
 
-# 按相同顺序登记源文件和包内路径。Qt 动态加载的插件不会列在主程序的导入表中。
-set(sources "${APP}" "${web}/WebView2Loader.dll")
-set(targets WaveTrace.exe WebView2Loader.dll)
+# 本机 MQTT 服务独立运行，和主程序一起作为递归依赖收集的入口。
+get_filename_component(app_dir "${APP}" DIRECTORY)
+set(sources "${APP}" "${app_dir}/WaveTrace-cli.exe" "${web}/WebView2Loader.dll" "${BIN}/mosquitto.exe")
+set(targets WaveTrace.exe WaveTrace-cli.exe WebView2Loader.dll mosquitto.exe)
+# Qt 动态加载的插件不会列在主程序的导入表中。
 set(plugin_files platforms/qwindows.dll platforms/qoffscreen.dll
     networkinformation/qnetworklistmanager.dll tls/qschannelbackend.dll tls/qcertonlybackend.dll)
 foreach(group IN ITEMS imageformats canbus styles)
@@ -72,15 +77,16 @@ while(pending)
         message(FATAL_ERROR "主程序未导入 Qt6Widgets.dll，请使用工作台的 Release 版本")
     endif()
 endwhile()
-set(dll_names ${targets})
-list(REMOVE_ITEM dll_names WaveTrace.exe)
-list(SORT dll_names CASE INSENSITIVE)
-list(JOIN dll_names "\r\n" dll_list)
-string(REPLACE "/" "\\" dll_list "${dll_list}")
+set(runtime_names ${targets})
+list(REMOVE_ITEM runtime_names WaveTrace.exe)
+list(SORT runtime_names CASE INSENSITIVE)
+list(JOIN runtime_names "\n" runtime_list)
+string(REPLACE "/" "\\" runtime_list "${runtime_list}")
 
 # 按 SDK 原有目录保存许可证。ICU 在独立的版本号目录中提供许可文本。
 set(licenses "${sdk}/share/licenses")
-foreach(package IN ITEMS qt6-base qt6-serialport qt6-serialbus qt6-connectivity qt6-mqtt
+foreach(package IN ITEMS qt6-base qt6-serialport qt6-serialbus qt6-connectivity qt6-mqtt qt6-websockets
+        mosquitto cjson openssl
         hidapi libgcc libstdc++ libwinpthread libb2 double-conversion pcre2 zlib zstd brotli
         bzip2 freetype harfbuzz graphite2 libpng libjpeg-turbo md4c glib2 gettext-runtime libiconv)
     file(GLOB_RECURSE files RELATIVE "${licenses}" "${licenses}/${package}/*")
@@ -101,6 +107,10 @@ foreach(path IN LISTS icu_licenses)
     list(APPEND sources "${path}")
     list(APPEND targets "licenses/${name}")
 endforeach()
+# SDK 的 LICENSE.txt 只声明双重授权。随包附上所选 EDL 1.0 的完整原文。
+# https://github.com/eclipse-mosquitto/mosquitto/blob/v2.1.4/edl-v10
+list(APPEND sources "${root}/installer/licenses/mosquitto/edl-v10.txt")
+list(APPEND targets licenses/mosquitto/edl-v10.txt)
 list(APPEND sources "${web}/LICENSE.txt" "${web}/NOTICE.txt" "${root}/docs/quickstart.txt")
 list(APPEND targets licenses/webview2/LICENSE.txt licenses/webview2/NOTICE.txt README.txt)
 
@@ -116,18 +126,43 @@ foreach(source target IN ZIP_LISTS sources targets)
     file(COPY_FILE "${source}" "${STAGE}/${target}" ONLY_IF_DIFFERENT)
 endforeach()
 
+# 只显示帮助，不监听端口。使用安装目录和系统 DLL 验证，防止 PATH 掩盖漏打包的依赖。
+set(saved_path "$ENV{PATH}")
+set(ENV{PATH} "$ENV{SystemRoot}/System32")
+execute_process(COMMAND "${STAGE}/mosquitto.exe" -h WORKING_DIRECTORY "${STAGE}"
+    OUTPUT_VARIABLE broker_help ERROR_QUIET RESULT_VARIABLE broker_result TIMEOUT 10)
+execute_process(COMMAND "${STAGE}/WaveTrace-cli.exe" --version WORKING_DIRECTORY "${STAGE}"
+    OUTPUT_VARIABLE cli_version ERROR_QUIET RESULT_VARIABLE cli_result TIMEOUT 10)
+set(ENV{PATH} "${saved_path}")
+if(NOT cli_result STREQUAL "0" OR NOT cli_version MATCHES "WaveTrace-cli [0-9]+[.][0-9]+[.][0-9]+")
+    message(FATAL_ERROR "运行目录中的命令行工具无法独立启动，返回值：${cli_result}")
+endif()
+if(NOT broker_result STREQUAL "0" OR NOT broker_help MATCHES "mosquitto version ([0-9]+[.][0-9]+[.][0-9]+)")
+    message(FATAL_ERROR "运行目录中的 Mosquitto 无法独立启动，返回值：${broker_result}")
+endif()
+set(broker_version "${CMAKE_MATCH_1}")
+
 file(CONFIGURE OUTPUT "${STAGE}/qt.conf" CONTENT "[Paths]\nPrefix=.\nPlugins=plugins\n" NEWLINE_STYLE CRLF)
 file(STRINGS "${root}/native/release.h" version REGEX "^#define WAVETRACE_VERSION ")
 string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*" "\\1" version "${version}")
 file(CONFIGURE OUTPUT "${STAGE}/THIRD-PARTY-NOTICES.txt" CONTENT [=[WaveTrace @version@ for Windows x64
-Keep the executable, adjacent DLLs, qt.conf, plugins and licenses together.
-The licenses directory contains third-party notices from the MSYS2 UCRT64 SDK.
-Qt runtime modules include Qt Base, Qt Serial Port, Qt Serial Bus, Qt Bluetooth and Qt MQTT.
+Keep the executables, adjacent DLLs, qt.conf, plugins and licenses together.
+The licenses directory includes third-party notices from the MSYS2 UCRT64 SDK.
+Qt runtime modules include Qt Base, Qt Serial Port, Qt Serial Bus, Qt Bluetooth, Qt MQTT and Qt WebSockets.
 Qt TLS uses Windows Schannel. Hardware adapters may require their own vendor drivers.
 The HTML dashboard uses the Windows WebView2 Runtime and the Microsoft WebView2 loader.
 
+Local MQTT broker
+Eclipse Mosquitto @broker_version@ (mosquitto.exe and libmosquitto_common.dll)
+Copyright (c) 2009-2021 Roger Light and contributors.
+Distributed under the Eclipse Distribution License 1.0 (EDL-1.0).
+See licenses/mosquitto/LICENSE.txt and licenses/mosquitto/edl-v10.txt.
+Source: https://github.com/eclipse-mosquitto/mosquitto/tree/v@broker_version@
+cJSON (MIT) - licenses/cjson/LICENSE
+OpenSSL (Apache-2.0) - licenses/openssl/LICENSE
+
 Bundled runtime files
-@dll_list@
+@runtime_list@
 ]=] @ONLY NEWLINE_STYLE CRLF)
 list(LENGTH targets count)
 math(EXPR count "${count} + 2")

@@ -511,7 +511,9 @@ class GlyphPage final : public QWidget {
                              .arg(sz.height())
                              .arg(data.size())
                              .arg(data.size() > 4096 ? "    预览前 4096 B" : ""));
-        code->setPlainText(formatted(data.left(4096), output->currentIndex()));
+        // C 预览每行 8 个字节，紧凑窗口内仍能整行显示。导出和复制保持原格式。
+        const auto format = output->currentIndex();
+        code->setPlainText(formatted(data.left(4096), format, format == 0 ? 8 : 16));
     }
     void snapshot() {
         resizeBase = {};

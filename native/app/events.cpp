@@ -18,6 +18,9 @@ void Workbench::ingest(Event e) {
         finishRecord();
     // 自动应答可能同步触发 TX，需在回调前为本批次及其第一帧占用 ID。
     e.id = ++nextId;
+    const auto source = replay ? replayTransport : link->type();
+    if (!replay && (e.dir == "RX" || e.dir == "TX"))
+        dataShare.publishRaw(source, e);
     if (rawQueue.size() >= 5000)
         rawQueue.remove(0, 1000);
     rawQueue.append(e);
@@ -49,12 +52,16 @@ void Workbench::ingest(Event e) {
     }
     if (!replay)
         automation->feed(e.data);
-    const auto decoded = protocol->feed(e.data);
+    const auto mode = protocol->mode();
+    const bool messageBoundary = source == "mqtt" || source == "udp" || source == "can" || source == "hid";
+    const auto decoded = protocol->feed(e.data, messageBoundary);
     const bool framed = protocol->mode() == "power" || protocol->mode() == "binary" ||
                         protocol->mode() == "justfloat" || protocol->mode().startsWith("modbus");
     for (qsizetype i = 0; i < decoded.size(); ++i) {
         const auto &f = decoded.at(i);
         const auto id = i == 0 ? e.id : ++nextId;
+        if (!replay)
+            dataShare.publishParsed(source, e, id, mode, f);
         auto text = f.error.isEmpty() ? f.description : f.error;
         Event item{e.time, f.error.isEmpty() ? "RX" : "ERR", f.raw, (e.note + "  " + text).trimmed(), id,
                    e.traceIndex};
@@ -79,6 +86,27 @@ void Workbench::ingest(Event e) {
     if (!framed && decoded.size() < 2)
         log(e);
 }
+// GATT 主动读取及调试探针输出不进入终端连续流，也不触发自动发送。
+void Workbench::shareAuxiliary(const QString &source, const QString &peer, const QByteArray &data) {
+    if (replay || (!dataShare.wantsRaw() && !dataShare.wantsParsed())) {
+        if (source == "rtt")
+            traceStream.pending.clear();
+        return;
+    }
+    const Event e{QDateTime::currentMSecsSinceEpoch(), "RX", data, peer, ++nextId};
+    dataShare.publishRaw(source, e);
+    if (!dataShare.wantsParsed())
+        return;
+    auto decoder = protocol->independentStream();
+    if (source == "rtt" && traceStream.mode == decoder.mode)
+        decoder.pending.swap(traceStream.pending);
+    const auto frames = decoder.feed(data, source != "rtt");
+    if (source == "rtt")
+        traceStream = std::move(decoder);
+    for (qsizetype i = 0; i < frames.size(); ++i)
+        dataShare.publishParsed(source, e, i ? ++nextId : e.id, protocol->mode(), frames.at(i));
+}
+
 // 定时批量刷新显示缓存。暂停仅冻结视图，采集和录制仍由 ingest 继续处理。
 void Workbench::flush() {
     if (!queue.isEmpty() || !rawQueue.isEmpty()) {

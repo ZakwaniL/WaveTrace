@@ -1,5 +1,8 @@
 #include "window.h"
 #include "web/session_bridge.h"
+#ifdef WAVETRACE_CLI
+#include "cli/control.h"
+#endif
 
 #ifdef Q_OS_WIN
 #include "web/web_host.h"
@@ -20,13 +23,13 @@ QString dashboardHtml() {
                                         resource("motion.css") + resource("channels.css") +
                                         resource("panes.css") + resource("scope-guides.css") +
                                         resource("angle-guides.css") + resource("spectrum.css") +
-                                        resource("serial-rate.css") + "</style>");
+                                        resource("serial-rate.css") + resource("eda.css") + "</style>");
     QString scripts;
     for (const auto *name : {"icons.js", "scope-guides.js", "angle-guides.js", "scope.js",
                              "attitude.js", "terminal.js", "canvas.js", "baud.js",
                              "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js",
                              "update.js", "motion.js", "mqtt.js", "channels.js", "spectrum.js",
-                             "panes.js", "serial-rate.js", "app.js"}) {
+                             "panes.js", "serial-rate.js", "eda.js", "cli.js", "app.js"}) {
         scripts += "<script>" + resource(name) + "</script>\n";
     }
     html.replace("<!-- scripts -->", scripts);
@@ -40,7 +43,12 @@ void Workbench::setupDashboard() {
     auto host = new WebHost(this);
     setCentralWidget(host);
     webSession = new SessionBridge(this);
+#ifdef WAVETRACE_CLI
+    auto control = new LocalControl(this, webSession);
+    connect(host, &WebHost::message, control, &LocalControl::fromView);
+#else
     connect(host, &WebHost::message, webSession, &SessionBridge::handle);
+#endif
     connect(webSession, &SessionBridge::message, host, &WebHost::send);
     connect(host, &WebHost::failed, this, [this](const QString &reason) {
         webSession->setActive(false);

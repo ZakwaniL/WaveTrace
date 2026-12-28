@@ -8,7 +8,7 @@ if(CMAKE_HOST_WIN32)
     endforeach()
 endif()
 
-project(WaveTrace VERSION 1.0.0 LANGUAGES C CXX)
+project(WaveTrace VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network SerialPort SerialBus Bluetooth Mqtt)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets SerialPort SerialBus Bluetooth Mqtt)
 find_path(HID_INCLUDE hidapi/hidapi.h REQUIRED)
 find_library(HID_LIB NAMES hidapi hidapi-hidraw REQUIRED)
 
@@ -25,12 +25,22 @@ add_executable(WaveTrace WIN32)
 add_subdirectory(native)
 target_include_directories(WaveTrace PRIVATE native ${HID_INCLUDE})
 target_link_libraries(WaveTrace PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::WebSockets
     Qt6::SerialPort Qt6::SerialBus Qt6::Bluetooth Qt6::Mqtt ${HID_LIB}
 )
 target_compile_definitions(WaveTrace PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 if(WIN32)
+    add_executable(WaveTrace-cli native/cli/main.cpp native/cli/ipc.cpp native/cli/ipc.h)
+    target_include_directories(WaveTrace-cli PRIVATE native)
+    target_link_libraries(WaveTrace-cli PRIVATE Qt6::Core Qt6::Network Qt6::Mqtt)
+    target_compile_definitions(WaveTrace-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(WaveTrace-cli PRIVATE /utf-8)
+    elseif(MINGW)
+        target_link_options(WaveTrace-cli PRIVATE "$<$<CONFIG:Release>:-Wl,-s>")
+    endif()
+    add_dependencies(WaveTrace WaveTrace-cli)
     target_link_libraries(WaveTrace PRIVATE setupapi bluetoothapis)
     add_custom_command(TARGET WaveTrace POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

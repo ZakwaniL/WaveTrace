@@ -131,6 +131,7 @@ void Workbench::record() {
     if (QFileInfo(path).suffix().isEmpty())
         path += ".wtr";
     QJsonObject snapshot{{"protocol", protocol->settings()},
+                         {"source", link->type()},
                          {"encoding", encoding->currentText()},
                          {"display", viewMode->currentText()}};
     auto err = recorder.start(path, snapshot);
@@ -176,6 +177,8 @@ void Workbench::loadTrace(const QString &path) {
     automation->stop();
     loop->setChecked(false);
     savedProject = project();
+    // 分帧规则来自录制时的通信方式。CSV、BIN 和样例按连续字节流回放。
+    replayTransport = cfg.value("source").toString();
     if (cfg.contains("protocol"))
         protocol->setSettings(cfg["protocol"].toObject());
     if (cfg["example"].toBool())

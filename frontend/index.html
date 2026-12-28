@@ -11,8 +11,22 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.0.0</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.1.0</span><span id="versionFlag" hidden></span>
     </button>
+  </div>
+  <div class="about-menu">
+    <button class="quiet" id="about" aria-haspopup="dialog" aria-expanded="false" aria-controls="aboutPanel">关于<i data-icon="down"></i></button>
+    <section id="aboutPanel" role="dialog" aria-labelledby="aboutTitle" hidden>
+      <h2 id="aboutTitle">WaveTrace 波迹</h2>
+      <p>面向嵌入式开发的桌面工具箱，用于设备通信、协议解析、波形分析和元件库管理。</p>
+      <button id="aboutGithub" class="quiet" title="在浏览器打开 GitHub 项目主页">github.com/ZakwaniL/WaveTrace<span aria-hidden="true">↗</span></button>
+      <label class="log-choice">本地操作日志<input type="checkbox" role="switch" id="logEnabled" disabled></label>
+      <p id="logHint">仅在本机保留最近 7 天的记录，不会自动上传。</p>
+      <div class="log-actions">
+        <button type="button" id="openLogDir" disabled><i data-icon="folder"></i>打开日志目录</button>
+        <button type="button" id="exportLogs" disabled><i data-icon="save"></i>导出日志…</button>
+      </div>
+    </section>
   </div>
   <section id="updatePanel" role="dialog" aria-labelledby="updateTitle" hidden>
     <div class="update-heading">
@@ -55,15 +69,17 @@
   </div>
   <button id="help" class="icon" title="使用指南与快捷键 · F1" aria-label="使用指南"><i data-icon="help"></i></button>
   <span class="divider"></span>
+  <button id="share" title="本机数据共享 · WebSocket" aria-haspopup="dialog" aria-controls="shareDialog"><i data-icon="share"></i><span id="shareLabel">共享</span></button>
   <button id="record" disabled><i data-icon="record"></i><span>录制</span></button>
 </header>
-<nav aria-label="工作区">
-  <button data-screen="terminal" class="chosen" aria-current="page"><i data-icon="terminal"></i>终端</button>
-  <div id="pinTitle" hidden>已固定</div>
+<nav id="rail" aria-label="工作区">
+  <button data-screen="terminal" class="chosen" aria-current="page" aria-label="终端" title="终端"><i data-icon="terminal"></i><span>终端</span></button>
+  <div id="pinTitle" hidden><span>已固定</span></div>
   <div id="pinList" role="group" aria-labelledby="pinTitle" hidden></div>
   <div class="spacer"></div>
+  <button id="railToggle" type="button" aria-controls="rail" aria-expanded="true" aria-label="收起侧栏" title="收起侧栏"><i data-icon="railFold"></i><span>收起侧栏</span></button>
   <hr>
-  <button data-screen="tools"><i data-icon="toolbox"></i>工具箱</button>
+  <button data-screen="tools" aria-label="工具箱" title="工具箱"><i data-icon="toolbox"></i><span>工具箱</span></button>
 </nav>
 <template id="channelView">
   <div class="mq-main">
@@ -204,9 +220,15 @@
       <div id="bleNote" class="ch-note"></div>
     </aside>
   </section>
-  <section id="mqtt" aria-label="MQTT 客户端">
+  <section id="mqtt" aria-label="MQTT 调试">
     <aside class="mq-sidebar">
-      <div class="mq-heading"><h2>MQTT 客户端</h2></div>
+      <div class="mq-heading">
+        <div class="mq-switch" id="mqMode" role="group" aria-label="MQTT 模式">
+          <button id="mqClientMode" aria-pressed="true">MQTT 客户端</button>
+          <button id="mqServerMode" aria-pressed="false">本机服务器<b hidden></b></button>
+        </div>
+      </div>
+      <div class="mq-stack" id="mqClientOptions">
       <div class="mq-endpoint">
         <strong id="mqAddress"></strong>
         <div><b class="led"></b><span id="mqStatus">未连接</span><span id="mqVersion"></span></div>
@@ -215,8 +237,31 @@
       <button id="mqConnect" class="primary">配置并连接</button>
       <div class="mq-heading"><h2>订阅主题</h2><button id="mqAdd" class="icon" title="添加订阅" aria-label="添加订阅"><i data-icon="plus"></i></button></div>
       <div id="mqTopics"></div>
+      </div>
+      <form class="mq-stack" id="mqServerForm" hidden autocomplete="off">
+        <div id="mqServerOptions">
+          <div class="mq-heading"><h2>监听设置</h2>
+            <button type="button" class="icon" id="mqRefreshIP" title="刷新本机地址" aria-label="刷新本机地址"><i data-icon="refresh"></i></button>
+          </div>
+          <label class="mq-field">监听地址
+            <select id="mqListen"><option value="127.0.0.1">127.0.0.1 · 仅本机</option></select>
+          </label>
+          <label class="mq-field">TCP 端口
+            <input type="number" id="mqListenPort" min="1" max="65535" value="1883" required>
+          </label>
+          <label class="mq-auth">账号认证<input type="checkbox" id="mqAuth" role="switch"></label>
+          <div id="mqAuthFields" hidden>
+            <label class="mq-field">用户名<input type="text" id="mqLogin" maxlength="64" spellcheck="false" autocomplete="off" required></label>
+            <label class="mq-field">密码<input type="password" id="mqSecret" maxlength="128" autocomplete="new-password" required></label>
+          </div>
+          <p id="mqScopeInfo"></p>
+          <p id="mqServerError" role="alert" hidden></p>
+        </div>
+        <button class="primary" type="submit" id="mqRun"><i data-icon="radio"></i><span>启动服务器</span></button>
+      </form>
     </aside>
-    <div class="mq-main">
+    <div class="mq-main" id="mqWork">
+    <div class="mq-stack" id="mqClientMain">
       <div class="bar">
         <h2>消息</h2><span class="tag" id="mqCount"></span><div class="spacer"></div>
         <input type="search" id="mqSearch" placeholder="搜索主题或内容" aria-label="搜索主题或内容">
@@ -239,6 +284,37 @@
           <button class="primary" id="mqPublish" disabled><i data-icon="send"></i>发布</button>
         </div>
       </div>
+    </div>
+    <div class="mq-stack" id="mqServerMain" hidden>
+      <div class="mq-row mq-server-heading">
+        <div>
+          <div class="mq-row"><h2>本机服务器</h2><span id="mqServerStatus" role="status">未启动</span></div>
+          <div class="mq-row mq-uri">
+            <code id="mqServerAddress">mqtt://127.0.0.1:1883</code>
+            <button class="icon" id="mqCopyURI" aria-label="复制服务器地址" title="复制服务器地址" disabled><i data-icon="copy"></i></button>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <button id="mqUseLocal" disabled><i data-icon="plug"></i><span>连接本机</span></button>
+      </div>
+      <div class="mq-metrics">
+        <div>在线客户端<strong id="mqOnline">0</strong></div>
+        <div>收到消息<strong id="mqReceived">0</strong></div>
+        <div>转发消息<strong id="mqSent">0</strong></div>
+      </div>
+      <div class="bar">
+        <div class="mq-switch" id="mqMonitor" role="group" aria-label="服务器监控">
+          <button id="mqLogTab" aria-pressed="true">运行日志</button>
+          <button id="mqPeersTab" aria-pressed="false">客户端</button>
+        </div>
+        <div class="spacer"></div>
+        <input type="search" id="mqServerSearch" aria-label="筛选服务器记录" placeholder="筛选日志">
+        <button class="icon on" id="mqLogFollow" aria-label="自动滚动日志" title="自动滚动日志" aria-pressed="true"><i data-icon="follow"></i></button>
+        <button class="icon" id="mqLogClear" title="清空日志并重置消息计数" aria-label="清空日志并重置消息计数"><i data-icon="trash"></i></button>
+      </div>
+      <div id="mqServerFeed" tabindex="0" aria-label="运行日志"></div>
+      <div class="mq-row mq-server-footer"><i data-icon="net"></i>MQTT 3.1.1 / 5.0 · TCP<div class="spacer"></div>关闭本窗口后停止</div>
+    </div>
     </div>
   </section>
   <section id="studio" class="panel">
@@ -330,6 +406,7 @@
       <button id="send" class="primary" disabled><i data-icon="send"></i>发送</button>
     </div>
   </section>
+  <section id="eda" class="panel" aria-label="元件库"></section>
   <section id="serialRate" class="panel" aria-label="串口速率">
     <div class="bar">
       <h2><i data-icon="speed"></i>串口速率</h2>
@@ -431,6 +508,51 @@
   <span class="spacer"></span><span id="skip"></span>
   <span id="caption"></span>
 </footer>
+<dialog id="shareDialog" aria-labelledby="shareTitle" aria-describedby="shareIntro">
+  <div class="bar">
+    <h2 id="shareTitle"><i data-icon="share"></i>本机数据共享</h2>
+    <span id="shareState" class="tag" role="status">未启动</span>
+    <div class="spacer"></div>
+    <button class="icon close" title="关闭" aria-label="关闭共享设置"><i data-icon="close"></i></button>
+  </div>
+  <form id="shareForm" novalidate autocomplete="off">
+    <p id="shareIntro">通过 WebSocket 共享当前窗口的数据。仅限本机连接，切换页面不影响共享。</p>
+    <div id="shareConfig">
+      <fieldset id="shareMode">
+        <legend>共享内容</legend>
+        <div>
+          <label><input type="radio" name="stream" value="raw" checked>原始收发</label>
+          <label><input type="radio" name="stream" value="parsed">解析结果</label>
+          <label><input type="radio" name="stream" value="both">同时共享</label>
+        </div>
+      </fieldset>
+      <label for="sharePort">本机端口
+        <input id="sharePort" type="number" min="1" max="65535" step="1" required value="8765" aria-describedby="shareError">
+      </label>
+    </div>
+    <div id="shareFormat">
+      <p id="shareRawHint"><b>原始收发</b><code>hex</code> 为无空格十六进制，<code>text</code> 仅在收发内容为 UTF-8 时提供。</p>
+      <p id="shareParsedHint" hidden><b>解析结果</b>沿用终端当前的解析器，仅推送完整接收帧。未选中的对端不参与解析。<code>values</code> 提供字段与数值，<code>error</code> 说明解析错误。</p>
+    </div>
+    <div id="shareStreams" hidden>
+      <div id="shareRaw" hidden>
+        <div class="share-stats"><strong>原始收发</strong><span class="spacer"></span><span id="shareRawStats"></span></div>
+        <button type="button" aria-label="复制原始收发地址"><code></code><i data-icon="copy"></i><span aria-live="polite">复制地址</span></button>
+      </div>
+      <div id="shareParsed" hidden>
+        <div class="share-stats"><strong>解析结果</strong><span class="spacer"></span><span id="shareParsedStats"></span></div>
+        <button type="button" aria-label="复制解析结果地址"><code></code><i data-icon="copy"></i><span aria-live="polite">复制地址</span></button>
+      </div>
+      <input id="shareManual" hidden readonly spellcheck="false" aria-label="按 Ctrl+C 复制完整地址">
+      <p id="shareDropped" hidden></p>
+    </div>
+    <p id="shareError" role="alert" hidden></p>
+    <div class="share-actions">
+      <p>每条消息为一个 JSON 文本帧。每次启动时更换地址。<br>地址含密钥，请只交给可信程序。</p>
+      <button id="shareRun" type="submit" class="primary">启动共享</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="mqSetup">
   <form id="mqForm" autocomplete="off">
     <div class="mq-heading"><h2>MQTT 连接</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
@@ -450,7 +572,7 @@
 <dialog id="mqSubscription">
   <form id="mqSubForm">
     <div class="mq-heading"><h2>添加订阅</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
-    <div class="mq-row"><input id="mqFilter" placeholder="例如 board/+/temperature" aria-label="主题过滤器" required maxlength="1024">
+    <div class="mq-row"><input id="mqFilter" placeholder="例如 wavetrace/+/temperature" aria-label="主题过滤器" required maxlength="1024">
       <select id="mqSubQos" aria-label="订阅 QoS"><option value="0">QoS 0</option><option value="1">QoS 1</option><option value="2">QoS 2</option></select>
     </div>
     <p>+ 匹配一层主题，# 匹配其余层级。连接后自动订阅。</p>
@@ -487,9 +609,28 @@
   <div class="bar"><h2 id="sheetTitle"></h2><div class="spacer"></div><button class="icon" id="dismiss" title="关闭"><i data-icon="close"></i></button></div>
   <div id="sheetBody"></div>
 </dialog>
+<dialog id="logConsent" aria-labelledby="logConsentTitle" aria-describedby="logConsentDetails">
+  <div class="bar">
+    <h2 id="logConsentTitle">是否在本机保留 7 天操作日志？</h2>
+    <div class="spacer"></div>
+    <button class="icon close" type="button" aria-label="关闭，暂不开启"><i data-icon="close"></i></button>
+  </div>
+  <div id="logConsentDetails">
+    <p>遇到问题时，你可以回看出错前的操作，也可以自行导出日志交给开发者，帮助定位问题、改进软件。</p>
+    <p>日志记录主要操作和异常信息，不含密码、报文正文或剪贴板内容。只保留最近 7 天，不会自动上传。</p>
+    <p>随时可在顶栏「关于」中更改选择。</p>
+  </div>
+  <div class="log-actions">
+    <button id="declineLogs" autofocus>暂不开启</button>
+    <button id="acceptLogs" class="primary">同意并开启</button>
+  </div>
+</dialog>
 <dialog id="guide">
   <div class="bar"><h2><i data-icon="help"></i>使用指南</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
   <div class="connection-body">
+    <h3>本机数据共享与操作日志</h3>
+    <p>点击顶栏「共享」，选择原始数据、解析结果或同时提供两者。把连接地址复制给可信的本机程序即可实时订阅，停止后地址失效。</p>
+    <p>点击版本号旁的「关于」可开启或关闭本地操作日志、打开目录或导出最近 7 天的日志。</p>
     <h3>第一次调试</h3>
     <p>在终端点击「串口设置」选择端口和波特率。连接后，在「解析」中选择协议，旁边的设置按钮可编辑解析规则。</p>
     <p>增减图表时，已展开的图表自动等宽。拖动分隔线调整大小，双击竖向分隔线恢复等宽。双击面板标题或点放大图标单独查看，再点一次或按 Esc 还原。点减号收起面板，点解析设置旁的面板名展开。</p>
@@ -501,6 +642,14 @@
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>
     <p>在「工具箱 → 点阵字库」中，右侧的「取模演示」会连续扫完整张 16 × 16 点阵。点击「序号」可同时查看 32 个字节的位置和组内走向。</p>
+    <h3>本机命令行</h3>
+    <label class="mq-row">当前窗口
+      <select id="cliAccess" aria-label="命令行访问权限" disabled>
+        <option value="off">关闭</option><option value="read">只读</option><option value="control" selected>允许操作</option>
+      </select>
+      <code id="cliWindow" style="user-select:text; overflow-wrap:anywhere"></code>
+    </label>
+    <p>新窗口默认允许本机命令行切换工具、连接设备和发送数据。可将当前窗口改为只读或关闭访问。在程序目录运行 WaveTrace-cli.exe list 查看窗口，使用 settings 查询各工具设置。</p>
     <h3>快捷键</h3>
     <div id="shortcuts"></div>
   </div>

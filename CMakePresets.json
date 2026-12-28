@@ -3,7 +3,7 @@
   "configurePresets": [
     {
       "name": "native-windows",
-      "displayName": "WaveTrace 1.0.0 - Qt 6 UCRT64",
+      "displayName": "WaveTrace 1.1.0 - Qt 6 UCRT64",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/$env{WT_BUILD}",
       "environment": {
@@ -22,7 +22,7 @@
     },
     {
       "name": "native-windows-debug",
-      "displayName": "WaveTrace 1.0.0 - Debug (UCRT64)",
+      "displayName": "WaveTrace 1.1.0 - Debug (UCRT64)",
       "inherits": "native-windows",
       "environment": { "WT_BUILD": "debug" },
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }

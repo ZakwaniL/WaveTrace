@@ -2,6 +2,7 @@
 #include <QtWidgets>
 #include "session/session.h"
 #include "transport/link.h"
+#include "transport/data_share.h"
 #include "analysis/analysis.h"
 #include "protocol/protocol.h"
 #include "tools/tools.h"
@@ -21,7 +22,10 @@ protected:
 
 private:
     friend class SessionBridge;
+    friend class LocalControl;
     void setupDashboard();
+    void followScreen(QScreen *target);
+    QMetaObject::Connection screenAreaConnection;
     SessionBridge *webSession = nullptr;
     QWidget *models = nullptr;
 
@@ -39,6 +43,9 @@ private:
     // 实时采集与离线回放共用同一条事件处理路径
     void log(Event event);
     void ingest(Event event);
+    void shareAuxiliary(const QString &source, const QString &peer, const QByteArray &data);
+    DataShare dataShare;
+    WaveProtocol::Stream traceStream;
     void flush();
     void reveal(quint64 frame);
     void clearSession();
@@ -91,7 +98,7 @@ private:
     // 采集和录制与控件刷新解耦，回放时禁止访问真实设备。
     QTimer tick, cycle, playerTimer;
     QElapsedTimer elapsed, rateClock;
-    QString replaySource;
+    QString replaySource, replayTransport;
     Recorder recorder;
     QVector<Event> visible, queue, rawCache, rawQueue, trace;
     QHash<quint64, Event> references;

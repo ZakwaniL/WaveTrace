@@ -173,9 +173,9 @@ LinkPanel::LinkPanel(QWidget *p) : QWidget(p) {
     choice("协议版本", "mqttVersion", {"3.1.1", "5.0"});
     field("用户", "user", "");
     field("密码", "password", "")->setEchoMode(QLineEdit::Password);
-    field("首个订阅", "sub", "board/rx");
+    field("首个订阅", "sub", "wavetrace/rx");
     choice("订阅 QoS", "subQos", {"0", "1", "2"});
-    field("发布", "pub", "board/tx");
+    field("发布", "pub", "wavetrace/tx");
     choice("发布 QoS", "qos", {"0", "1", "2"});
     f = page("can", "CAN / CAN FD");
     auto plugins = QCanBus::instance()->plugins();

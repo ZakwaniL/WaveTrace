@@ -320,7 +320,7 @@ public:
 };
 class TracePage final : public QWidget {
 public:
-    TracePage() {
+    explicit TracePage(ToolsPanel *tools) {
         auto *box = new QVBoxLayout(this);
         auto *socket = new QTcpSocket(this);
         auto *port = integer(1, 65535, 19021);
@@ -348,11 +348,13 @@ public:
                          })},
                  true));
         connect(socket, &QTcpSocket::connected, this, [=] { state->setText("已连接"); });
+        connect(socket, &QTcpSocket::connected, tools, [=] { emit tools->traceData(socket->peerPort(), {}); });
         connect(socket, &QTcpSocket::disconnected, this, [=] { state->setText("已断开"); });
         connect(socket, &QTcpSocket::errorOccurred, this,
                 [=] { log->appendPlainText(socket->errorString()); });
         connect(socket, &QTcpSocket::readyRead, this, [=] {
             const auto bytes = socket->readAll();
+            emit tools->traceData(socket->peerPort(), bytes);
             log->moveCursor(QTextCursor::End);
             if (mode->currentIndex())
                 log->appendPlainText(bytes.toHex(' ').toUpper());
@@ -368,8 +370,8 @@ QWidget *makeSymbolPage() {
 QWidget *makeFlashPage() {
     return new FlashPage;
 }
-QWidget *makeTracePage() {
-    return new TracePage;
+QWidget *makeTracePage(ToolsPanel *tools) {
+    return new TracePage(tools);
 }
 
 } // namespace wt::tools_private

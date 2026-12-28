@@ -6,6 +6,8 @@ target_sources(WaveTrace PRIVATE
 
     app/window.h
     app/window.cpp
+    app/operation_log.h
+    app/operation_log.cpp
     app/widgets_p.h
     app/widgets.cpp
     app/project.cpp
@@ -13,6 +15,30 @@ target_sources(WaveTrace PRIVATE
     app/events.cpp
     app/playback.cpp
     app/dashboard.cpp
+    eda/library.h
+    eda/library.cpp
+    eda/service.h
+    eda/service.cpp
+    eda/engine.cpp
+    eda/metadata.h
+    eda/metadata.cpp
+    eda/cpp/append.h
+    eda/cpp/append.cpp
+    eda/cpp/types.h
+    eda/cpp/geometry.cpp
+    eda/cpp/source.h
+    eda/cpp/source.cpp
+    eda/cpp/shop.h
+    eda/cpp/shop.cpp
+    eda/cpp/worker.h
+    eda/cpp/worker.cpp
+    eda/cpp/kicad.cpp
+    eda/cpp/kicad_reader.cpp
+    eda/cpp/kicad_io.h
+    eda/cpp/altium.cpp
+    eda/cpp/cadence.cpp
+    eda/cpp/cadence_capture.h
+    eda/cpp/cadence_allegro.h
     web/studio.cpp
     web/web_dialog.h
     web/web_dialog.cpp
@@ -23,11 +49,18 @@ target_sources(WaveTrace PRIVATE
     web/canvas_model.cpp
     web/session_bridge.h
     web/session_bridge.cpp
+    web/operation_events.h
+    web/operation_events.cpp
+    web/diagnostics.cpp
     web/update_actions.cpp
     update/updater.h
     update/updater.cpp
 
     transport/baud.h
+    transport/data_share.h
+    transport/data_share.cpp
+    transport/mqtt_broker.h
+    transport/mqtt_broker.cpp
     transport/bluetooth.cpp
     transport/link.h
     transport/link.cpp
@@ -75,7 +108,15 @@ target_sources(WaveTrace PRIVATE
     automation/automation.cpp
 )
 
+if(MINGW)
+    # 仅开发构建可从同一套 UCRT64 工具链启动服务，发布版仅使用随附程序。
+    set_property(SOURCE transport/mqtt_broker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        "$<$<NOT:$<CONFIG:Release>>:WAVETRACE_MQTT_BIN=\"$<TARGET_FILE_DIR:Qt6::Core>\">")
+endif()
+
 if(WIN32)
+    target_compile_definitions(WaveTrace PRIVATE WAVETRACE_CLI)
+    target_sources(WaveTrace PRIVATE cli/ipc.h cli/ipc.cpp cli/control.h cli/control.cpp)
     target_sources(WaveTrace PRIVATE windows.rc transport/winble.h transport/winble.cpp
                    web/web_host.h web/web_host.cpp)
     # Ninja 增量构建时显式跟踪 windres 引用的文件，确保 EXE 属性与发布版本一致。

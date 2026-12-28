@@ -327,10 +327,13 @@
         if (canvas.height !== py) canvas.height = py;
         const g = canvas.getContext('2d');
         const w = Math.max(360, width);
-        g.setTransform(px / w, 0, 0, py / 260, 0, 0);
-        g.lineJoin = 'round';
+        // 多参数页的画布更高，保留示意图比例并在面板内居中。
+        const scale = Math.min(py / 260, px / w);
+        g.setTransform(1, 0, 0, 1, 0, 0);
         g.fillStyle = bg;
-        g.fillRect(0, 0, w, 260);
+        g.fillRect(0, 0, px, py);
+        g.setTransform(px / w, 0, 0, scale, 0, (py - 260 * scale) / 2);
+        g.lineJoin = 'round';
         const {which, values} = state;
         if (!validInput(which, values)) {
             label(g, '请填写有效参数', w / 2, 130, dim, 'center', 14);

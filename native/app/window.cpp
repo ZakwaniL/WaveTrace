@@ -2,16 +2,33 @@
 #include "widgets_p.h"
 #include "web/session_bridge.h"
 #include "web/web_dialog.h"
+#include "web/web_host.h"
 
 using namespace WorkbenchUi;
 
+namespace {
+QSize workbenchSize(const QRect &area) {
+    // Qt 工作区为逻辑像素，已扣除任务栏。为原生标题栏、边框和桌面边距留出空间。
+    const auto room = (area.size() - QSize(24, 52)).expandedTo(QSize(1, 1));
+    for (const auto &size : {QSize(1440, 900), QSize(1280, 800), QSize(1184, 720), WebHost::compactSize})
+        if (room.width() >= size.width() && room.height() >= size.height())
+            return size;
+    return WebHost::compactSize.scaled(room, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
+}
+} // namespace
+
 Workbench::Workbench(bool temp) : temporary(temp) {
-    setWindowTitle(QStringLiteral("WaveTrace"));
+    setWindowTitle(qApp->property("cliSession").toBool() ? QStringLiteral("WaveTrace · CLI 独立调试")
+                                                       : QStringLiteral("WaveTrace"));
     setAttribute(Qt::WA_DeleteOnClose, !temp);
     setWindowIcon(QIcon(":/logo.png"));
-    setMinimumSize(1000, 660);
-    resize(qMin(1450, screen()->availableGeometry().width() - 36),
-           qMin(900, screen()->availableGeometry().height() - 65));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, false);
+    setWindowFlag(Qt::WindowMinimizeButtonHint, true);
+#ifdef Q_OS_WIN
+    // 单独锁定 Qt 尺寸仍会保留 Windows 的可拖动粗边框。
+    setWindowFlag(Qt::MSWindowsFixedSizeDialogHint, true);
+#endif
+    setFixedSize(workbenchSize(screen()->availableGeometry()));
     setup();
     navigate(Terminal);
     defaults = project();
@@ -26,8 +43,21 @@ Workbench::Workbench(bool temp) : temporary(temp) {
                 history->addItem(hexBytes(b.left(18)) + (b.size() > 18 ? " …" : ""), b);
         }
         recent->addItems(s.value("recent").toStringList());
-        if (s.contains("geometry"))
-            restoreGeometry(s.value("geometry").toByteArray());
+        // 只记住位置，旧窗口的自由尺寸和最大化状态不再影响新窗口。
+        const auto saved = s.value("windowPosition");
+        if (saved.isValid()) {
+            if (auto *target = QGuiApplication::screenAt(saved.toPoint()))
+                setScreen(target);
+        }
+        winId();
+        followScreen(screen());
+        connect(windowHandle(), &QWindow::screenChanged, this, &Workbench::followScreen);
+        const auto area = screen()->availableGeometry();
+        if (saved.isValid() && area.contains(QRect(saved.toPoint(), frameSize())))
+            move(saved.toPoint());
+        else
+            move(area.topLeft() + QPoint((area.width() - frameSize().width()) / 2,
+                                          (area.height() - frameSize().height()) / 2));
         const auto savedDesign = s.value("dashboardDesign").toString();
         if (designs.contains(savedDesign))
             design = savedDesign;
@@ -38,6 +68,23 @@ Workbench::Workbench(bool temp) : temporary(temp) {
     playerTimer.setInterval(15);
     if (!temporary)
         setupDashboard();
+}
+void Workbench::followScreen(QScreen *target) {
+    disconnect(screenAreaConnection);
+    if (!target)
+        return;
+    auto fit = [this](const QRect &area) {
+        const auto next = workbenchSize(area);
+        if (size() != next)
+            setFixedSize(next);
+        if (isVisible() && !isMinimized() && !area.contains(frameGeometry())) {
+            const auto space = (area.size() - frameSize()).expandedTo(QSize(0, 0));
+            move(qBound(area.left(), x(), area.left() + space.width()),
+                 qBound(area.top(), y(), area.top() + space.height()));
+        }
+    };
+    screenAreaConnection = connect(target, &QScreen::availableGeometryChanged, this, fit);
+    fit(target->availableGeometry());
 }
 Workbench::~Workbench() {
     link->stop();
@@ -56,7 +103,8 @@ void Workbench::closeEvent(QCloseEvent *e) {
     finishRecord();
     if (!temporary) {
         QSettings s;
-        s.setValue("geometry", saveGeometry());
+        if (!isMinimized())
+            s.setValue("windowPosition", pos());
         s.setValue("workbench", QJsonDocument(project()).toJson(QJsonDocument::Compact));
         QStringList localHistory;
         for (int i = 0; i < history->count(); ++i)
@@ -105,6 +153,16 @@ void Workbench::bindSession() {
     connect(link, &LinkPanel::transmitted, this, [this](auto b, auto meta) {
         if (!replay)
             ingest({QDateTime::currentMSecsSinceEpoch(), "TX", b, meta});
+    });
+    connect(link, &LinkPanel::bluetoothValue, this,
+            [this](const QString &id, const QString &service, const QString &characteristic, const QByteArray &bytes) {
+                shareAuxiliary("ble", id + "/" + service + "/" + characteristic, bytes);
+            });
+    connect(tools, &ToolsPanel::traceData, this, [this](quint16 port, const QByteArray &bytes) {
+        if (bytes.isEmpty())
+            traceStream.pending.clear();
+        else
+            shareAuxiliary("rtt", QString("127.0.0.1:%1").arg(port), bytes);
     });
     connect(&tick, &QTimer::timeout, this, &Workbench::flush);
     connect(&cycle, &QTimer::timeout, this, [this] {

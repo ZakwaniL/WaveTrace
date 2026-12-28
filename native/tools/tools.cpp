@@ -26,7 +26,7 @@ ToolsPanel::ToolsPanel(QWidget *parent) : QWidget(parent), pages(new QStackedWid
     auto *debug = new QTabWidget;
     debug->addTab(scrolled(makeFlashPage()), "STM32 烧录");
     debug->addTab(scrolled(makeSymbolPage()), "ELF / MAP 分析");
-    debug->addTab(scrolled(makeTracePage()), "RTT / SWO 日志");
+    debug->addTab(scrolled(makeTracePage(this)), "RTT / SWO 日志");
     pages->addWidget(debug);
     auto *bus = new QTabWidget;
     bus->addTab(scrolled(makeLogicPage()), "I²C / SPI 逻辑分析");
