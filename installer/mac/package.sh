@@ -30,8 +30,8 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$resources/WaveTrace.icns"
 
-# Do not let the deploy tool sign files before all install names are final.
-"$qt/bin/macdeployqt" "$app" "-executable=$bin/WaveTrace-cli" -no-codesign -no-strip
+# Re-sign the entire bundle after fixing the install names, including the CLI.
+"$qt/bin/macdeployqt" "$app" "-executable=$bin/WaveTrace-cli" -no-strip
 broker="${WT_DEPS:-$(brew --prefix mosquitto)}"
 if [[ -x "$broker/sbin/mosquitto" ]]; then
     broker="$broker/sbin/mosquitto"
