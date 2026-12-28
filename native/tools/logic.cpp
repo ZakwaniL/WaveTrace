@@ -168,43 +168,6 @@ QString decodeLogic(const QByteArray &file, const LogicOptions &cfg, BusResult &
     return {};
 }
 
-QByteArray exampleCsv(const LogicOptions &cfg) {
-    QByteArray data = cfg.spi ? "Time(us),SCK,MOSI,MISO,CS\n" : "Time(us),SCL,SDA\n";
-    int t = 0;
-    auto sample = [&](int clock, int wire, int other = 0, bool selected = true) {
-        data += QByteArray::number(t++) + "," + QByteArray::number(clock) + "," + QByteArray::number(wire);
-        if (cfg.spi)
-            data += "," + QByteArray::number(other) + "," + QByteArray::number(selected == cfg.highCs);
-        data += "\n";
-    };
-    if (cfg.spi) {
-        int idle = cfg.mode >= 2;
-        sample(idle, 0, 0, false);
-        sample(idle, 0);
-        for (int b = 0; b < 16; ++b) {
-            int k = cfg.lsb ? 8 * (1 - b / 8) + b % 8 : 15 - b;
-            int a = (0x9f00 >> k) & 1, m = (0x00ef >> k) & 1;
-            sample(idle, a, m);
-            sample(!idle, a, m);
-            sample(idle, a, m);
-        }
-        sample(idle, 0, 0, false);
-    } else {
-        sample(1, 1);
-        sample(1, 0);
-        for (int byte : {0x90, 0x1c, 0x0a})
-            for (int j = 7; j >= -1; --j) {
-                int bit = j >= 0 ? (byte >> j) & 1 : 0;
-                sample(0, bit);
-                sample(1, bit);
-                sample(0, bit);
-            }
-        sample(0, 0);
-        sample(1, 0);
-        sample(1, 1);
-    }
-    return data;
-}
 class WirePreview final : public QWidget, public WebCanvas::Source {
 public:
     QVector<WireState> samples;
@@ -254,11 +217,13 @@ class LogicPage final : public QWidget {
     }
     void decode() {
         auto config = options();
-        QString error = decodeLogic(file, config, result);
+        const auto error = file.isEmpty() ? QString("请导入 CSV 采样记录") : decodeLogic(file, config, result);
         report->clear();
         preview->samples.clear();
         if (!error.isEmpty()) {
             result = {};
+            preview->labels.clear();
+            position->hide();
             status->setText(error);
             return;
         }
@@ -283,13 +248,6 @@ class LogicPage final : public QWidget {
         if (lines.isEmpty())
             lines << "未解出完整事件，请检查协议、采样边沿与信号列。";
         report->setPlainText(lines.join('\n').replace(",", "     "));
-    }
-    void example() {
-        for (int i = 0; i < 5; ++i)
-            columns[i]->setValue(i + 1);
-        file = exampleCsv(options());
-        origin = "示例采样 (µs)";
-        decode();
     }
 
 public:
@@ -320,8 +278,7 @@ public:
                       "\xEF\xBB\xBF" + QString("时间,事件,数据,详情\n").toUtf8() +
                           result.events.join('\n').toUtf8());
         });
-        box->addLayout(
-            line({protocol, mode, lsb, high, open, action("示例", [this] { example(); }), exportBtn}, true));
+        box->addLayout(line({protocol, mode, lsb, high, open, exportBtn}, true));
         auto *row = new QHBoxLayout;
         QStringList labels = {"时间", "SCL", "SDA", "MISO", "CS"};
         for (int i = 0; i < 5; ++i) {
@@ -349,10 +306,7 @@ public:
                 names[k]->setVisible(spi);
                 columns[k]->setVisible(spi);
             }
-            if (file.isEmpty() || origin == "示例采样 (µs)")
-                example();
-            else
-                decode();
+            decode();
         };
         connect(protocol, &QComboBox::currentIndexChanged, this, change);
         connect(position, &QSlider::valueChanged, this, [this](int n) { preview->start = n; });

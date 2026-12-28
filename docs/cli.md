@@ -1,12 +1,20 @@
 # WaveTrace CLI 接口参考
 
-适用于 Windows x64 的 **WaveTrace 1.1.0**，需要同一程序目录下的 `WaveTrace.exe` 和 `WaveTrace-cli.exe`。
+适用于 **WaveTrace 1.1.1**。Windows 使用程序目录内的 `WaveTrace-cli.exe`，macOS 使用应用包里的 `WaveTrace-cli`。命令行工具和图形界面应来自同一份安装。
 
 [快速上手](#快速上手) · [命令速查](#命令速查) · [工具名](#工具名) · [MQTT](#mqtt-本机联调) · [WebSocket](#实时数据共享) · [JSON 接口](#json-接口) · [故障排查](#故障排查)
 
 ## 快速上手
 
-在程序目录打开 PowerShell。以下命令只查询状态，适合先确认窗口和设备。
+macOS 在终端运行以下命令。后文的 PowerShell 调用中，`& $cli` 对应这里的 `"$cli"`，命令参数和 JSON 结构相同。
+
+```sh
+cli="/Applications/WaveTrace.app/Contents/MacOS/WaveTrace-cli"
+"$cli" --version
+"$cli" list
+```
+
+Windows 在程序目录打开 PowerShell。以下命令只查询状态，适合先确认窗口和设备。
 
 ```powershell
 $cli = '.\WaveTrace-cli.exe'
@@ -25,7 +33,7 @@ $w = Read-Host '输入 list 中目标窗口的 window 值'
 
 ### 访问权限
 
-CLI 通过本机命名管道访问同一 Windows 用户、同一登录会话、同一程序目录下的窗口。每个窗口的权限可在 **F1 → 本机命令行** 中调整。
+Windows 通过本机命名管道通信，macOS 使用 Unix 域套接字。CLI 只访问同一用户、同一登录会话和同一安装目录下的窗口。每个窗口的权限可在 **F1 → 本机命令行** 中调整。
 
 | 模式 | 允许的操作 |
 | --- | --- |

@@ -38,13 +38,13 @@ struct ProtocolPanel::Impl {
     QStackedWidget *pages = new QStackedWidget;
     QComboBox *selection =
         WaveProtocol::combo({"自动识别", "文本 / CSV / JSON", "文本模板", "JustFloat", "自定义二进制",
-                             "电源监测板", "Modbus RTU", "Modbus ASCII", "Modbus TCP"});
-    QLineEdit *pattern = new QLineEdit("A:{A} B:{B}"), *sync = new QLineEdit("AA 55");
+                             "Modbus RTU", "Modbus ASCII", "Modbus TCP"});
+    QLineEdit *pattern = new QLineEdit, *sync = new QLineEdit;
     QComboBox *order = WaveProtocol::combo({"小端 LE", "大端 BE"});
     QComboBox *lengthType = WaveProtocol::combo({"定长", "长度 u8", "长度 u16"});
     QComboBox *check = WaveProtocol::combo(WaveProtocol::checksumLabels);
-    QSpinBox *lengthAt = WaveProtocol::spin(0, 8191, 2), *fixed = WaveProtocol::spin(1, 8192, 9);
-    QSpinBox *extra = WaveProtocol::spin(-8191, 8192, 5), *checkAt = WaveProtocol::spin(0, 8191, 0);
+    QSpinBox *lengthAt = WaveProtocol::spin(0, 8191, 0), *fixed = WaveProtocol::spin(1, 8192, 1);
+    QSpinBox *extra = WaveProtocol::spin(-8191, 8192, 0), *checkAt = WaveProtocol::spin(0, 8191, 0);
     QWidget *binaryPane = new QWidget, *templatePane = new QWidget;
     QLabel *helper = WaveProtocol::note(""), *fieldHint = WaveProtocol::note("");
     QTableWidget *fields =

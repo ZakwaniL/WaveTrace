@@ -112,7 +112,6 @@ void ProtocolPanel::Impl::setupModbus() {
             send();
     });
     resetParams();
-    inspect->setText(hex(wrap(Bytes::fromHex("0304000afff6"), RTU, 1, 1)));
     info->setPlainText("请求将发往当前连接。轮询仅适用于 01–04 读取命令。可在上方粘贴报文进行离线解析。");
 }
 
@@ -125,6 +124,7 @@ void ProtocolPanel::Impl::resetParams() {
     const auto &op = functions[function->currentIndex()];
     for (int i = 0; i < op.labels.size(); ++i) {
         auto edit = new QLineEdit(op.defaults[i]);
+        edit->setPlaceholderText(op.labels[i]);
         inputs << edit;
         int r = i / 3;
         int c = (i % 3) * 2;
@@ -179,8 +179,9 @@ void ProtocolPanel::Impl::build() {
             hint = "广播写入将影响总线上全部从站，不会收到响应。";
         mbHint->setText(QString("%1 字节   ·   %2").arg(outgoing.size()).arg(hint));
     } catch (const QString &reason) {
-        mbHint->setObjectName("warning");
-        mbHint->setText(reason);
+        const bool unfilled = args == op.defaults && args.contains(QString());
+        mbHint->setObjectName(unfilled ? "secondary" : "warning");
+        mbHint->setText(unfilled ? "请填写请求参数，或在下方粘贴报文解析。" : reason);
     }
     stream.mbAddress = startAddress;
     bool allow = !outgoing.isEmpty();
@@ -257,6 +258,7 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
         return;
     if (!item.error.isEmpty() && !item.error.startsWith("异常 0x")) {
         info->setPlainText(item.error);
+        showRegisters({});
         return;
     }
     auto m = decodeModbus(item.raw, transport, stream.mbAddress, waiting.isEmpty() ? 0 : 2);
@@ -273,6 +275,7 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
                     item.values.clear();
                     item.error = "响应数量与请求不匹配";
                     info->setPlainText(item.error);
+                    showRegisters({});
                     return;
                 }
                 m.registers.resize(qty);
@@ -297,12 +300,13 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
 
 void ProtocolPanel::Impl::showPacket(const ModbusPacket &m) {
     info->setPlainText(m.frame.description + (m.frame.error.isEmpty() ? QString() : "\n" + m.frame.error));
-    if (!m.registers.isEmpty())
-        showRegisters(m.registers);
+    // 无数据或校验失败时同步清空旧值，避免将上一帧读数误认为当前结果。
+    showRegisters(m.registers);
     // 收到新报文时保留用户正在手工输入的样例。
-    if (!inspect->hasFocus() && !inspect->property("webFocus").toBool())
-        inspect->setText(m.frame.raw.startsWith(':') ? QString::fromLatin1(m.frame.raw.trimmed())
-                                                     : hex(m.frame.raw));
+    if (!inspect->hasFocus() && !inspect->property("webFocus").toBool()) {
+        const bool ascii = link->currentIndex() == ASCII && m.frame.raw.startsWith(':');
+        inspect->setText(ascii ? QString::fromLatin1(m.frame.raw.trimmed()) : hex(m.frame.raw));
+    }
 }
 
 void ProtocolPanel::Impl::showRegisters(const QVector<int> &values) {

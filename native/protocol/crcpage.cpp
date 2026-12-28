@@ -25,11 +25,9 @@ void ProtocolPanel::Impl::setupCrc() {
     auto third = row(layout);
     labeled(third, "校验输入", crcInputMode);
     third->addStretch();
-    auto sampleBtn = action(third, "标准测试向量");
-    auto modbusBtn = action(third, "Modbus 样例");
     auto clear = action(third, "清空");
     layout->addWidget(crcInput, 1);
-    crcInput->setPlaceholderText("例如 01 03 00 00 00 02");
+    crcInput->setPlaceholderText("输入待校验的 HEX 字节或 UTF-8 文本");
     crcResult->setObjectName("checksum");
     crcResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
     crcResult->setWordWrap(true);
@@ -49,15 +47,6 @@ void ProtocolPanel::Impl::setupCrc() {
             emit q->prepareSend(crcMessage);
     });
     connect(clear, &QPushButton::clicked, crcInput, &QPlainTextEdit::clear);
-    connect(sampleBtn, &QPushButton::clicked, q, [this] {
-        crcInputMode->setCurrentIndex(1);
-        crcInput->setPlainText("123456789");
-    });
-    connect(modbusBtn, &QPushButton::clicked, q, [this] {
-        preset->setCurrentIndex(0);
-        crcInputMode->setCurrentIndex(0);
-        crcInput->setPlainText("01 03 00 00 00 02");
-    });
     auto choose = [this] {
         const auto i = size_t(preset->currentIndex());
         const bool custom = i > wt_crc_count;
@@ -94,7 +83,6 @@ void ProtocolPanel::Impl::setupCrc() {
         connect(toggle, &QCheckBox::toggled, q, [this] { calculate(); });
     connect(width, &QSpinBox::valueChanged, q, [this] { calculate(); });
     connect(crcInput, &QPlainTextEdit::textChanged, q, [this] { calculate(); });
-    crcInput->setPlainText("01 03 00 00 00 02");
     choose();
 }
 

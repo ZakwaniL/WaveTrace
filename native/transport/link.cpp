@@ -173,9 +173,9 @@ LinkPanel::LinkPanel(QWidget *p) : QWidget(p) {
     choice("协议版本", "mqttVersion", {"3.1.1", "5.0"});
     field("用户", "user", "");
     field("密码", "password", "")->setEchoMode(QLineEdit::Password);
-    field("首个订阅", "sub", "wavetrace/rx");
+    field("首个订阅", "sub", "");
     choice("订阅 QoS", "subQos", {"0", "1", "2"});
-    field("发布", "pub", "wavetrace/tx");
+    field("发布", "pub", "");
     choice("发布 QoS", "qos", {"0", "1", "2"});
     f = page("can", "CAN / CAN FD");
     auto plugins = QCanBus::instance()->plugins();
@@ -189,7 +189,9 @@ LinkPanel::LinkPanel(QWidget *p) : QWidget(p) {
     choice("位速率", "bitrate", {"500000", "250000", "125000", "1000000"}, true);
     choice("帧格式", "fd", {"CAN", "CAN FD"});
     field("数据速率", "datarate", "2000000");
-    field("发送 ID", "id", "123")->setToolTip("十六进制，超过 7FF 使用扩展帧");
+    auto *sendId = field("发送 ID", "id", "");
+    sendId->setPlaceholderText("HEX，留空仅读取");
+    sendId->setToolTip("十六进制，超过 7FF 使用扩展帧");
     field("接收 ID", "filter", "")->setPlaceholderText("HEX，空为全部");
     f = page("hid", "USB HID");
     devices = choice("设备", "hid", {});
@@ -746,7 +748,7 @@ void LinkPanel::scan() {
         if (!error.isEmpty())
             emit message(error, true);
     } else if (type() == "ble") {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
         const auto error = refreshBluetooth();
         if (!error.isEmpty())
             emit message(error, true);
@@ -812,6 +814,7 @@ void LinkPanel::stop() {
     tcpRemote.clear();
     old->deleteLater();
     online = false;
+    bleWriteLimit = 512;
     label.clear();
     txMeta.clear();
     setEnabled(true);
@@ -824,6 +827,10 @@ bool LinkPanel::send(const QByteArray &data) {
         return false;
     }
     auto sendCopy = write;
+    if (type() == "can" && get("id").trimmed().isEmpty()) {
+        emit message("请在 CAN 设置里填写发送 ID 后重新连接", true);
+        return false;
+    }
     const auto destination = mqttTopic.isEmpty() ? txMeta : mqttTopic;
     if (!sendCopy(data)) {
         emit message("发送未完成，请检查连接、目标和长度", true);
@@ -981,8 +988,9 @@ bool LinkPanel::open() {
             return fail(why);
         c->setParent(context);
         bool ok;
-        uint id = get("id").toUInt(&ok, 16);
-        if (!ok || id > 0x1fffffff)
+        const auto sendId = get("id").trimmed();
+        const uint id = sendId.toUInt(&ok, 16);
+        if (!sendId.isEmpty() && (!ok || id > 0x1fffffff))
             return fail("CAN ID 无效");
         const bool fd = get("fd") == "CAN FD";
         c->setConfigurationParameter(QCanBusDevice::BitRateKey, get("bitrate").toInt());
@@ -1003,8 +1011,8 @@ bool LinkPanel::open() {
             if (e != QCanBusDevice::NoError)
                 emit message(c->errorString(), true);
         });
-        write = [id, fd, c](const auto &b) {
-            if (b.size() > (fd ? 64 : 8))
+        write = [id, fd, c, sendId](const auto &b) {
+            if (sendId.isEmpty() || b.size() > (fd ? 64 : 8))
                 return false;
             QCanBusFrame f(id, b);
             f.setExtendedFrameFormat(id > 0x7ff);
@@ -1012,7 +1020,7 @@ bool LinkPanel::open() {
             f.setBitrateSwitch(fd);
             return f.isValid() && c->writeFrame(f);
         };
-        txMeta = "CAN " + get("id");
+        txMeta = "CAN " + sendId;
         cleanup = [c] { c->disconnectDevice(); };
         connected("CAN · " + get("interface"));
     } else if (k == "hid") {
@@ -1072,59 +1080,99 @@ bool LinkPanel::openBle() {
 #else
     if (scanner)
         scanner->stop();
-    if (ble->currentIndex() < 0) {
+    if (ble->currentIndex() < 0 || ble->currentIndex() >= bleList.size()) {
         failure("请先扫描 BLE 设备");
         return false;
     }
     auto c = QLowEnergyController::createCentral(bleList.at(ble->currentIndex()), context);
+    if (!c) {
+        failure("无法创建蓝牙连接");
+        return false;
+    }
     auto uuid = [this](QString k) {
         auto s = get(k);
         return s.size() == 4 ? QBluetoothUuid(s.toUShort(nullptr, 16)) : QBluetoothUuid(QUuid(s));
     };
     const auto service = uuid("service"), rx = uuid("notify"), tx = uuid("writable");
+    const auto setLimit = [this](int mtu) {
+        // No automatic splitting: the device protocol may require one atomic write.
+        bleWriteLimit = qBound(20, mtu - 3, 512);
+        emit stateChanged();
+    };
+    connect(c, &QLowEnergyController::mtuChanged, context, setLimit);
+    QTimer::singleShot(30000, context, [this, owner = context] {
+        if (context == owner && !ready())
+            failure("BLE 连接或订阅通知超时，请检查设备和特征权限");
+    });
     connect(c, &QLowEnergyController::errorOccurred, context, [this, c] { failure(c->errorString()); });
     connect(c, &QLowEnergyController::disconnected, context, [this] { failure("BLE 已断开"); });
     connect(c, &QLowEnergyController::connected, context, [c] { c->discoverServices(); });
-    connect(c, &QLowEnergyController::discoveryFinished, context, [this, c, service, rx, tx] {
+    connect(c, &QLowEnergyController::discoveryFinished, context, [this, c, service, rx, tx, setLimit] {
         auto s = c->createServiceObject(service, context);
         if (!s) {
             failure("没有找到 BLE 服务");
             return;
         }
-        connect(s, &QLowEnergyService::errorOccurred, context,
-                [this](auto e) { emit message(QString("BLE 服务错误 %1").arg(int(e)), true); });
-        connect(s, &QLowEnergyService::stateChanged, context, [this, s, rx, tx, c](auto state) {
-            if (state != QLowEnergyService::RemoteServiceDiscovered)
-                return;
+        connect(s, &QLowEnergyService::errorOccurred, context, [this](auto error) {
+            if (!ready())
+                failure("无法启用 BLE 服务，请检查配对状态和特征权限");
+            else
+                emit message(QString("BLE 服务错误 %1").arg(int(error)), true);
+        });
+        const auto subscribe = [this, s, rx, tx, c, setLimit] {
             auto in = s->characteristic(rx), out = s->characteristic(tx);
             if (!in.isValid() || !out.isValid()) {
                 failure("请核对 BLE 特征 UUID");
                 return;
             }
+            using C = QLowEnergyCharacteristic;
+            const bool notify = in.properties().testFlag(C::Notify);
+            const bool response = out.properties().testFlag(C::Write);
+            if (!response && !out.properties().testFlag(C::WriteNoResponse)) {
+                failure("所选 BLE 特征不支持写入");
+                return;
+            }
             auto d = in.clientCharacteristicConfiguration();
-            if (!d.isValid()) {
+            if (!d.isValid() || (!notify && !in.properties().testFlag(C::Indicate))) {
                 failure("该特征不支持通知");
                 return;
             }
-            s->writeDescriptor(
-                d, QByteArray::fromHex(in.properties().testFlag(QLowEnergyCharacteristic::Notify) ? "0100"
-                                                                                                  : "0200"));
-            write = [s, out, c](const QByteArray &b) {
-                if (b.size() > qMax(20, c->mtu() - 3))
-                    return false;
-                s->writeCharacteristic(out, b,
-                                       out.properties().testFlag(QLowEnergyCharacteristic::Write)
-                                           ? QLowEnergyService::WriteWithResponse
-                                           : QLowEnergyService::WriteWithoutResponse);
-                return true;
-            };
-            connected("BLE · " + c->remoteName());
-        });
+            const auto enable = notify ? C::CCCDEnableNotification : C::CCCDEnableIndication;
+            connect(s, &QLowEnergyService::descriptorWritten, context,
+                    [this, s, c, d, out, response, setLimit](const QLowEnergyDescriptor &descriptor,
+                                                           const QByteArray &value) {
+                if (descriptor != d || ready())
+                    return;
+                if (value != C::CCCDEnableNotification && value != C::CCCDEnableIndication) {
+                    failure("BLE 设备未启用通知");
+                    return;
+                }
+                setLimit(c->mtu());
+                txMeta = "BLE · " + get("writable");
+                write = [this, s, out, response](const QByteArray &b) {
+                    if (b.size() > bleWriteLimit || !out.isValid())
+                        return false;
+                    s->writeCharacteristic(out, b, response ? QLowEnergyService::WriteWithResponse
+                                                           : QLowEnergyService::WriteWithoutResponse);
+                    return true;
+                };
+                connected("BLE · " + ble->currentText());
+            });
+            s->writeDescriptor(d, enable);
+        };
         connect(s, &QLowEnergyService::characteristicChanged, context, [this, rx](auto ch, QByteArray b) {
             if (ch.uuid() == rx)
-                emit received(b, "BLE");
+                emit received(b, "BLE · " + get("notify"));
         });
-        s->discoverDetails();
+        if (s->state() == QLowEnergyService::RemoteServiceDiscovered)
+            return subscribe();
+        connect(s, &QLowEnergyService::stateChanged, context, [this, subscribe](auto state) {
+            if (state == QLowEnergyService::RemoteServiceDiscovered)
+                subscribe();
+            else if (state == QLowEnergyService::InvalidService)
+                failure("BLE 服务已失效");
+        });
+        s->discoverDetails(QLowEnergyService::SkipValueDiscovery);
     });
     cleanup = [c] { c->disconnectFromDevice(); };
     c->connectToDevice();

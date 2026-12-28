@@ -136,15 +136,6 @@ struct BusTrend final : public QWidget, public WebCanvas::Source {
     }
 };
 
-const QString demoDbc = QStringLiteral("BO_ 291 Power: 8 ECU\n"
-                                       " SG_ Voltage : 0|16@1+ (0.001,0) [0|65.535] \"V\" PC\n"
-                                       " SG_ Temp : 23|16@0- (0.1,0) [-50|200] \"degC\" PC");
-const QString demoCandump = QStringLiteral("(0.0) can0 123#E40C00FC00000000\n"
-                                           "(0.1) can0 123#E30C00FF00000000\n"
-                                           "(0.2) can0 123#DC0A010200000000\n"
-                                           "(0.3) can0 123#1C0C010900000000\n"
-                                           "(0.4) can0 123#E40C010100000000");
-
 static QString decodeFileText(const QByteArray &bytes) {
     return bytes.isValidUtf8() ? QString::fromUtf8(bytes) : QString::fromLatin1(bytes);
 }
@@ -298,8 +289,6 @@ class DbcPage final : public QWidget {
             preview << "仅预览前 500 帧，CSV 包含全部结果。";
         output->setPlainText(preview.join('\n'));
         series->addItems(values.keys());
-        series->setCurrentIndex(series->findText("123 · Voltage V") >= 0 ? series->findText("123 · Voltage V")
-                                                                         : 0);
     }
 
 public:
@@ -307,12 +296,6 @@ public:
         auto *box = new QVBoxLayout(this);
         box->addLayout(
             line({action("导入 DBC", [this] { load(true); }), action("导入记录", [this] { load(false); }),
-                  action("示例",
-                         [this] {
-                             spec->setPlainText(demoDbc);
-                             trace->setPlainText(demoCandump);
-                             decode();
-                         }),
                   action("解码", [this] { decode(); }),
                   action("导出 CSV",
                          [this] {
@@ -335,9 +318,9 @@ public:
                 [this](QString key) { trend->y = values.value(key); });
         for (auto *e : {spec, trace})
             connect(e, &QPlainTextEdit::textChanged, this, &DbcPage::reset);
-        spec->setPlainText(demoDbc);
-        trace->setPlainText(demoCandump);
-        decode();
+        spec->setPlaceholderText("导入或粘贴 DBC 信号定义");
+        trace->setPlaceholderText("导入或粘贴 CAN 记录");
+        status->setText("请提供 DBC 定义和 CAN 记录");
     }
 };
 

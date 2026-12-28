@@ -79,7 +79,7 @@ public:
         connect(mode, &QComboBox::currentIndexChanged, this, &BytePage::decode);
         connect(endian, &QComboBox::currentIndexChanged, this, &BytePage::decode);
         connect(offset, &QSpinBox::valueChanged, this, &BytePage::refresh);
-        replace(QByteArray::fromHex("DC0A00000000803F"));
+        decode();
     }
     void replace(QByteArray bytes) {
         QSignalBlocker guard(mode);

@@ -13,16 +13,21 @@ void ProtocolPanel::Impl::setupEditor() {
     top->addWidget(helper, 1);
     helper->setWordWrap(true);
     helper->setMinimumWidth(80);
-    auto example = action(top, "载入样例");
     auto tpl = new QHBoxLayout(templatePane);
     tpl->setContentsMargins(0, 0, 0, 0);
     tpl->addWidget(note("解析模板"));
     tpl->addWidget(pattern);
-    auto suggest = action(tpl, "从样例提取");
+    auto suggest = action(tpl, "从指令提取");
     layout->addWidget(templatePane);
     connect(suggest, &QPushButton::clicked, q, [this] {
-        auto s = sampleType->currentIndex() ? sample->text() : QString::fromUtf8(parseHex(sample->text()));
-        static const Regex token("(?<![\\p{L}0-9_.])(" + numberPattern + ")(?![\\p{L}0-9_.])");
+        const auto s = (sampleType->currentIndex() ? sample->text() : QString::fromUtf8(parseHex(sample->text()))).trimmed();
+        if (s.isEmpty() || s.contains('\n') || s.contains(QChar::ReplacementCharacter)) {
+            preview->setPlainText("请先输入一条完整的文本指令，或从收发记录打开协议预览。");
+            return;
+        }
+        // 数值后允许紧接单位，保留单位原文。跳过通道名内的数字和 0x 前缀的十六进制值。
+        static const Regex token("(?<![\\p{L}0-9_.])(?![-+]?0[xX][0-9A-Fa-f])(" + numberPattern +
+                                 ")(?![0-9_.])");
         static const Regex label("(" + namePattern + ")\\s*[:=]\\s*$");
         auto it = token.globalMatch(s);
         QString result;
@@ -33,8 +38,14 @@ void ProtocolPanel::Impl::setupEditor() {
             QString prefix = s.mid(at, m.capturedStart() - at);
             auto l = label.match(prefix);
             QString name = l.hasMatch() ? l.captured(1) : QString("CH%1").arg(names.size() + 1);
-            while (names.contains(name))
-                name += '_';
+            if (names.size() == 32) {
+                preview->setPlainText("最多可提取 32 个字段，请缩短指令或手动设置模板。");
+                return;
+            }
+            for (int n = 2; names.contains(name); ++n) {
+                const auto suffix = QString("_%1").arg(n);
+                name = l.captured(1).left(32 - suffix.size()) + suffix;
+            }
             result += prefix + "{" + name + "}";
             names << name;
             at = int(m.capturedEnd());
@@ -42,14 +53,14 @@ void ProtocolPanel::Impl::setupEditor() {
         if (!names.isEmpty())
             pattern->setText(result + s.mid(at));
         else
-            preview->setPlainText("样例中没有可提取的数值。");
+            preview->setPlainText("指令中没有可提取的数值。");
     });
     auto options = new QVBoxLayout(binaryPane);
     options->setContentsMargins(0, 0, 0, 0);
     options->setSpacing(6);
     auto first = row(options);
     labeled(first, "帧头", sync, 1);
-    sync->setPlaceholderText("HEX");
+    sync->setPlaceholderText("HEX，可留空");
     first->addWidget(order);
     first->addWidget(lengthType);
     labeled(first, "帧长", fixed);
@@ -61,7 +72,7 @@ void ProtocolPanel::Impl::setupEditor() {
     second->addStretch();
     auto add = action(second, "＋ 字段");
     auto del = action(second, "删除行");
-    auto reset = action(second, "电源板模板");
+    auto infer = action(second, "按指令分字节");
     fields->setMinimumHeight(100);
     fields->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
     fields->setColumnWidth(0, 135);
@@ -71,30 +82,34 @@ void ProtocolPanel::Impl::setupEditor() {
     options->addWidget(fieldHint);
     layout->addWidget(binaryPane, 3);
     auto test = row(layout);
-    labeled(test, "离线样例", sampleType);
+    labeled(test, "收到的指令", sampleType);
+    sample->setPlaceholderText("粘贴一条接收指令，或从收发记录打开协议预览");
+    sample->setMaxLength(5 * 8192);
     sample->setProperty("webTrackFocus", true);
     test->addWidget(sample, 1);
     auto prepareTest = action(test, "填入发送区");
     layout->addWidget(preview, 2);
     preview->setMinimumHeight(56);
-    auto populate = [this] {
+    connect(infer, &QPushButton::clicked, q, [this] {
+        const auto raw = sampleType->currentIndex() ? sample->text().toUtf8() : parseHex(sample->text());
+        if (raw.isEmpty() || raw.size() > 8192) {
+            preview->setPlainText("请先输入一条有效指令，最长 8192 字节。");
+            return;
+        }
+        // 单帧只能确定字节数和每个字节的值，语义、校验和字节序由用户指定。
         loading = true;
-        sync->setText("AA 55");
-        order->setCurrentIndex(0);
-        fixed->setValue(9);
-        lengthAt->setValue(2);
-        lengthType->setCurrentIndex(1);
-        extra->setValue(5);
-        check->setCurrentIndex(1);
-        checkAt->setValue(0);
+        sync->clear();
+        lengthType->setCurrentIndex(0);
+        fixed->setValue(int(raw.size()));
+        check->setCurrentIndex(0);
         fields->setRowCount(0);
-        for (auto &f : BinaryFormat().fields)
-            addField({f.name, QString::number(f.start), f.type, QString::number(f.scale), "0", f.unit});
-        sampleType->setCurrentIndex(0);
-        sample->setText(hex(powerFrame));
+        for (int i = 0; i < qMin(32, int(raw.size())); ++i)
+            addField({QString("B%1").arg(i), QString::number(i), "u8", "1", "0", ""});
         loading = false;
-    };
-    populate();
+        compile();
+        fieldHint->setText(QString("按 %1 字节定长解析，已列出前 %2 字节。请按设备协议调整字段类型、倍率和校验。")
+                               .arg(raw.size()).arg(fields->rowCount()));
+    });
     connect(add, &QPushButton::clicked, q, [this] {
         if (fields->rowCount() >= 32) {
             fieldHint->setText("最多可添加 32 个字段");
@@ -110,11 +125,6 @@ void ProtocolPanel::Impl::setupEditor() {
         fields->removeRow(fields->currentRow());
         compile();
     });
-    connect(reset, &QPushButton::clicked, q, [this, populate] {
-        populate();
-        compile();
-    });
-    connect(example, &QPushButton::clicked, q, [this] { chooseMode(false); });
     connect(sample, &QLineEdit::textChanged, q, [this] { showSample(); });
     connect(sampleType, &QComboBox::currentIndexChanged, q, [this] { showSample(); });
     connect(prepareTest, &QPushButton::clicked, q, [this] {
@@ -131,7 +141,9 @@ void ProtocolPanel::Impl::setupEditor() {
         if (loading || q->mode() != "binary" || sampleType->currentIndex() != 0 ||
             (!sample->hasFocus() && !sample->property("webFocus").toBool()))
             return;
-        int offset = int(sample->text().left(at).remove(Regex("[^0-9A-Fa-f]")).size()) / 2;
+        auto prefix = sample->text().left(at);
+        prefix.remove("0x", Qt::CaseInsensitive).remove(Regex("[^0-9A-Fa-f]"));
+        const int offset = int(prefix.size()) / 2;
         const auto &list = stream.binary.fields;
         for (int i = 0; i < list.size(); ++i) {
             if (offset >= list[i].start && offset < list[i].start + list[i].bytes()) {
@@ -170,7 +182,6 @@ void ProtocolPanel::Impl::chooseMode(bool notify) {
                          "用 {名称} 匹配数值。其他字符按原样匹配，空格可变。",
                          "每帧 1–8 个小端 float32，帧尾 00 00 80 7F。",
                          "从 0 计数。变长帧的总长等于长度字段值加上加数。",
-                         "AA 55 · 4 字节载荷 · CRC16 MODBUS。自定义二进制可编辑同款模板。",
                          "RTU 按功能码和 CRC 分帧。发送与轮询请使用 Modbus 工具。",
                          "ASCII 以冒号起始，以 CRLF 结束。校验使用 LRC。",
                          "TCP 按 MBAP 长度分帧。发送与轮询请使用 Modbus 工具。"};
@@ -178,18 +189,12 @@ void ProtocolPanel::Impl::chooseMode(bool notify) {
     binaryPane->setVisible(index == 4);
     templatePane->setVisible(index == 2);
     loading = true;
-    sampleType->setCurrentIndex(index < 3 ? 1 : 0);
-    if (index < 3)
-        sample->setText(index == 2 ? "A:15 B:16" : "Temperature=23.65,Humidity=42.1,Pressure=100.2");
-    else if (index == 3)
-        sample->setText("00 00 80 3F 00 00 20 40 00 00 80 7F");
-    else if (index < 6)
-        sample->setText(hex(powerFrame));
-    else {
-        if (link->currentIndex() != index - 6)
-            link->setCurrentIndex(index - 6);
-        sample->setText(hex(wrap(Bytes::fromHex("0304000afff6"), index - 6, 1, 1)));
-    }
+    // 切换解析方式时保留用户粘贴或从收发记录选取的原始指令。
+    if (sample->text().isEmpty())
+        sampleType->setCurrentIndex(index < 3 ? 1 : 0);
+    const int transport = int(mbModes.indexOf(q->mode()));
+    if (transport >= 0 && link->currentIndex() != transport)
+        link->setCurrentIndex(transport);
     loading = false;
     compile(notify);
 }
@@ -206,7 +211,7 @@ void ProtocolPanel::Impl::compile(bool notify) {
     stream.mode = q->mode();
     stream.binary = BinaryFormat();
     if (stream.mode == "template" && !stream.tmpl.compile(pattern->text().trimmed()))
-        stream.invalid = "请使用 1–32 个名称唯一的占位符，如 A:{A} B:{B}";
+        stream.invalid = "请从指令提取数值，或填写 1–32 个名称唯一的占位符";
     if (stream.mode == "binary") {
         auto &fmt = stream.binary;
         fmt.sync = parseHex(sync->text());
@@ -218,12 +223,13 @@ void ProtocolPanel::Impl::compile(bool notify) {
         fmt.check = check->currentIndex();
         fmt.checkFrom = checkAt->value();
         fmt.fields.clear();
-        if (fmt.sync.isEmpty() || fmt.sync.size() > 32)
-            stream.invalid = "帧头应为 1–32 个 HEX 字节";
+        if ((!sync->text().trimmed().isEmpty() && fmt.sync.isEmpty()) || fmt.sync.size() > 32 ||
+            (fmt.lengthWidth && fmt.sync.isEmpty()))
+            stream.invalid = "帧头应为 1–32 个 HEX 字节，定长帧可留空";
         if (fmt.lengthWidth && fmt.lengthAt + fmt.lengthWidth > 8192)
             stream.invalid = "长度字段超出 8192 字节边界";
         if (!fields->rowCount())
-            stream.invalid = "请先添加字段";
+            stream.invalid = "请点击“按指令分字节”或手动添加字段。";
         QStringList names;
         for (int i = 0; i < fields->rowCount(); ++i) {
             auto get = [&](int col) { return fields->item(i, col)->text().trimmed(); };
@@ -255,31 +261,54 @@ void ProtocolPanel::Impl::showSample() {
         return;
     const QString s = sample->text();
     sampleBytes = sampleType->currentIndex() ? s.toUtf8() : parseHex(s);
-    if (!sampleBytes.isEmpty() && sampleType->currentIndex() &&
-        (stream.mode == "auto" || stream.mode == "template" || stream.mode == "text"))
-        sampleBytes += '\n';
     // 预览使用独立副本，不消费串口尚未收齐的半帧。
     Stream test = stream;
     test.pending.clear();
-    auto result = test.feed(sampleBytes);
     QStringList text;
-    if (sampleBytes.isEmpty())
-        text << "请输入完整的样例数据。";
+    Frames result;
+    bool recognizedModbus = false;
+    if (sampleBytes.isEmpty()) {
+        text << (s.trimmed().isEmpty() ? "输入一条收到的指令即可预览解析结果。" : "请检查 HEX 字节格式和长度。");
+    } else if (sampleBytes.size() > 8192) {
+        text << "指令超过 8192 字节，请仅输入一帧。";
+        sampleBytes.clear();
+    } else if (stream.mode == "auto" && !sampleType->currentIndex()) {
+        // 尝试完整的标准帧。无法确定协议时只展示字节，不猜测物理量和单位。
+        for (int transport : {RTU, ASCII, TCP}) {
+            const auto frame = decodeModbus(sampleBytes, transport).frame;
+            if (frame.error.isEmpty() && !frame.description.isEmpty()) {
+                text << QString("识别为 %1，连续接收请选用对应的协议。").arg(mbModes.at(transport));
+                recognizedModbus = true;
+                result << frame;
+                break;
+            }
+        }
+        if (result.isEmpty()) {
+            const auto decoded = QString::fromUtf8(sampleBytes);
+            const bool printable = decoded.toUtf8() == sampleBytes &&
+                !decoded.contains(Regex("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]"));
+            if (printable || sampleBytes.endsWith(Bytes::fromHex("0000807f"))) {
+                result = test.feed(sampleBytes, true);
+            } else {
+                text << QString("收到 %1 字节。选择自定义二进制后可按指令分字节。").arg(sampleBytes.size());
+                for (int i = 0; i < qMin(32, int(sampleBytes.size())); ++i)
+                    text << QString("B%1    0x%2    %3").arg(i).arg(hnum(byte(sampleBytes, i))).arg(byte(sampleBytes, i));
+                if (sampleBytes.size() > 32)
+                    text << "仅预览前 32 字节。";
+            }
+        }
+    } else {
+        result = test.feed(sampleBytes, true);
+    }
     for (const auto &f : result) {
         if (!f.error.isEmpty())
             text << f.error;
         else {
             text << f.description;
-            if (stream.mode == "power")
-                text << QString("偏移 3   序号 %1\n偏移 4–5   %2   小端 u16 × 0.001 V\n偏移 6   bit0 = %3   "
-                                "欠压标志")
-                            .arg(byte(f.raw, 3))
-                            .arg(hex(f.raw.mid(4, 2)))
-                            .arg(byte(f.raw, 6) & 1);
-            if (stream.mode != "binary" && stream.mode != "power" && !stream.mode.startsWith("modbus")) {
+            if (stream.mode != "binary" && !stream.mode.startsWith("modbus")) {
                 for (auto it = f.values.begin(); it != f.values.end(); ++it)
                     text << QString("%1    %2").arg(it.key(), QString::number(it.value(), 'g', 10));
-                if (f.values.isEmpty())
+                if (f.values.isEmpty() && !recognizedModbus)
                     text << "未提取到数值字段。";
             }
         }
@@ -288,8 +317,6 @@ void ProtocolPanel::Impl::showSample() {
             break;
         }
     }
-    if (!test.pending.isEmpty())
-        text << QString("帧尚未完整 · 等待后续字节（已缓冲 %1 字节）").arg(test.pending.size());
     if (stream.mode == "binary") {
         QSignalBlocker block(fields);
         DecodedFrame f = result.value(0);

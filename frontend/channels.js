@@ -82,7 +82,7 @@
             };
             q('send').onclick = () => this.send();
             this.draft.onkeydown = e => {
-                if (e.key === 'Enter' && e.ctrlKey && !e.isComposing) {
+                if (e.key === 'Enter' && wtKeys.pressed(e) && !e.isComposing) {
                     e.preventDefault();
                     e.stopPropagation();
                     if (!e.repeat) q('send').click();
@@ -222,8 +222,8 @@
                 select.value = list.includes(field.value) ? field.value : '';
             }
             $('blePreset').value = bleKeys.every(k => this.inputs[k].value.toLowerCase() === nus(k)) ? 'nus' : 'custom';
-            $('bleNote').textContent = cfg.busy ? '正在读取 Windows 设备信息…' :
-                !device.value ? '先在 Windows 中配对低功耗蓝牙设备，再点击刷新。' :
+            $('bleNote').textContent = cfg.busy ? '正在查找蓝牙设备…' :
+                !device.value ? '打开设备蓝牙后点击刷新。Windows 上请先在系统中配对。' :
                 all.length ? '发现 ' + all.length + ' 个服务 · 当前服务有 ' + options.notify.length + ' 个通知特征、' +
                     options.writable.length + ' 个写入特征。' : '可发现服务后选择特征，也可手动输入 UUID。';
             this.connect.disabled = this.blocked || !!cfg.busy ||
@@ -319,7 +319,7 @@
                 this.ready ? '收到和发出的数据会显示在这里' :
                 live ? (server ? '在左侧选择发送目标' : '请稍候') :
                 ({tcp:'在左侧填写远程主机和端口',server:'在左侧设置监听地址和端口',
-                  udp:'设置本地与目标地址，绑定后即可收发',ble:'刷新已配对设备，选择服务和特征'})[this.source];
+                  udp:'设置本地与目标地址，绑定后即可收发',ble:'刷新蓝牙设备，选择服务和特征'})[this.source];
             this.validate();
         }
 
@@ -424,7 +424,7 @@
             q('bytes').textContent = error || (exact ? n + ' B' : text.length + ' 字符');
             q('bytes').classList.toggle('invalid',!!error);
             this.draft.setAttribute('aria-invalid',String(!!error));
-            this.draft.placeholder = ({hex:'AA 55 01 02',dec:'170 85 1 2',json:'{"cmd":"read"}',text:'输入内容'})[format] + '，按 Ctrl + Enter 发送';
+            this.draft.placeholder = ({hex:'输入 HEX 字节',dec:'输入十进制字节',json:'输入 JSON',text:'输入内容'})[format] + wtKeys.label('，按 Ctrl + Enter 发送');
             const allowed = this.ready && !this.pending && text && !error && this.visible;
             q('send').disabled = !allowed || !!this.timer;
             q('start').disabled = !allowed && !this.timer;
@@ -595,7 +595,7 @@
                 selection.addRange(range);
                 let ok = false;
                 try { ok = document.execCommand('copy'); } catch {}
-                this.toast(ok ? '已复制' : '内容已选中，按 Ctrl+C 复制');
+                this.toast(ok ? '已复制' : wtKeys.label('内容已选中，按 Ctrl+C 复制'));
                 if (ok) selection.removeAllRanges();
             }));
             row.append(meta,pre);

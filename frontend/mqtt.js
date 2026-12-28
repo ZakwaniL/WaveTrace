@@ -298,7 +298,7 @@
                     format:$('mqFormat').value, payload:$('mqPayload').value, retain:$('mqRetain').checked});
             };
             $('mqPayload').onkeydown = e => {
-                if (!e.ctrlKey || e.key !== 'Enter' || e.isComposing) return;
+                if (!wtKeys.pressed(e) || e.key !== 'Enter' || e.isComposing) return;
                 e.preventDefault();
                 if (!e.repeat) $('mqPublish').click();
             };

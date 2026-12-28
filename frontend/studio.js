@@ -199,7 +199,7 @@
                 const {label,icon} = catalog.get(id);
                 const button = document.createElement('button');
                 button.dataset.tool = id;
-                button.title = label + ' · 上下拖动排序，或按 Alt + ↑ / ↓';
+                button.title = label + wtKeys.label(' · 上下拖动排序，或按 Alt + ↑ / ↓');
                 button.setAttribute('aria-label', label);
                 button.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
                 const name = document.createElement('span');

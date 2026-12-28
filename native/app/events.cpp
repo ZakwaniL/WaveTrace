@@ -55,7 +55,7 @@ void Workbench::ingest(Event e) {
     const auto mode = protocol->mode();
     const bool messageBoundary = source == "mqtt" || source == "udp" || source == "can" || source == "hid";
     const auto decoded = protocol->feed(e.data, messageBoundary);
-    const bool framed = protocol->mode() == "power" || protocol->mode() == "binary" ||
+    const bool framed = protocol->mode() == "binary" ||
                         protocol->mode() == "justfloat" || protocol->mode().startsWith("modbus");
     for (qsizetype i = 0; i < decoded.size(); ++i) {
         const auto &f = decoded.at(i);

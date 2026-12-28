@@ -19,7 +19,6 @@ using Frames = QVector<DecodedFrame>;
 using Bytes = QByteArray;
 using Regex = QRegularExpression;
 
-extern const Bytes powerFrame;
 extern const QStringList modes;
 extern const QStringList mbModes;
 extern const QString numberPattern;
@@ -46,15 +45,13 @@ struct Field {
 
 // 定长帧直接使用 fixed。变长帧总长为长度字段值加 extra，包含帧头与校验。
 struct BinaryFormat {
-    Bytes sync = Bytes::fromHex("aa55");
-    int fixed = 9, lengthAt = 2, lengthWidth = 1, extra = 5;
+    Bytes sync;
+    int fixed = 1, lengthAt = 0, lengthWidth = 0, extra = 0;
     bool little = true;
-    int check = 1, checkFrom = 0;
-    QVector<Field> fields = {{"Seq", 3, "u8", 1, 0, ""},
-                             {"Voltage", 4, "u16", 0.001, 0, "V"},
-                             {"Undervoltage", 6, "bit0", 1, 0, ""}};
+    int check = 0, checkFrom = 0;
+    QVector<Field> fields;
     int length(const Bytes &data) const;
-    DecodedFrame decode(const Bytes &raw, bool power) const;
+    DecodedFrame decode(const Bytes &raw) const;
 };
 
 struct TemplateFormat {

@@ -118,7 +118,7 @@
                 }
             };
             this.command.onkeydown = e => {
-                if (e.key !== "Enter" || !e.ctrlKey || e.isComposing) return;
+                if (e.key !== "Enter" || !wtKeys.pressed(e) || e.isComposing) return;
                 e.preventDefault();
                 e.stopPropagation();
                 if (!e.repeat) this.send();
@@ -127,9 +127,9 @@
                 const mode = byId("format").value;
                 // 允许每个字节都带 0x 前缀和一个分隔符，与原生 decodeHex 的上限一致。
                 this.command.maxLength = maxBytes * (mode === "hex" ? 5 : mode === "dec" ? 4 : 3);
-                const example = mode === "hex" ? "示例 01 03 00 00 00 0A" :
-                    mode === "dec" ? "示例 1 3 0 0 0 10" : "输入要发送的内容";
-                this.command.placeholder = example + "，按 Ctrl + Enter 发送";
+                const hint = mode === "hex" ? "输入十六进制字节" :
+                    mode === "dec" ? "输入十进制字节" : "输入要发送的内容";
+                this.command.placeholder = hint + wtKeys.label("，按 Ctrl + Enter 发送");
             };
             byId("details").querySelector(".close").onclick = () => byId("details").close();
             this.setState({});

@@ -7,9 +7,9 @@ enum Page { Projects, Terminal, Protocol, Analysis, Playback, Toolbox, Automatio
 
 inline const QStringList names = {"本机配置", "调试", "协议", "分析", "回放", "工具箱", "测试", "连接设置"};
 inline const QStringList designs = {"mist", "night"};
-inline const QStringList modes = {"auto",   "text",       "template",     "justfloat", "power",
+inline const QStringList modes = {"auto",   "text",       "template",     "justfloat",
                                   "binary", "modbus-rtu", "modbus-ascii", "modbus-tcp"};
-inline const QStringList modeNames = {"自动解析",     "文本遥测",   "文本模板",     "JustFloat", "电源监测板",
+inline const QStringList modeNames = {"自动解析",     "文本遥测",   "文本模板",     "JustFloat",
                                       "自定义二进制", "Modbus RTU", "Modbus ASCII", "Modbus TCP"};
 inline const QList<QByteArray> tails = {"", "\r", "\n", "\r\n"};
 inline const QList<QStringList> sections = {

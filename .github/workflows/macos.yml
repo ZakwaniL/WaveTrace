@@ -2,7 +2,7 @@ name: macOS packages
 on:
   workflow_dispatch:
   push:
-    branches: [build/macos-1.1.0]
+    branches: ['build/macos-*']
 permissions:
   contents: read
 concurrency:
@@ -19,7 +19,7 @@ jobs:
           - runner: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 35
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -30,9 +30,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Native libraries
+        timeout-minutes: 6
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
-          brew install ninja hidapi mosquitto
+          brew install --force-bottle ninja hidapi mosquitto
       - name: Qt SDK
         uses: jurplel/install-qt-action@v4
         with:
@@ -52,13 +53,15 @@ jobs:
           qt-cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
             -DHID_INCLUDE="$(brew --prefix hidapi)/include" -DHID_LIB="$(brew --prefix hidapi)/lib/libhidapi.dylib"
-          cmake --build build/mac --parallel 3 -- -k 15
+          cmake --build build/mac --parallel 3
       - name: Deploy and sign app
         run: bash installer/mac/package.sh build/mac
       - uses: actions/upload-artifact@v4
         with:
           name: WaveTrace-macOS-${{ matrix.arch }}
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

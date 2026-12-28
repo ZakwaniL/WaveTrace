@@ -146,14 +146,15 @@ void ProtocolPanel::Impl::restore(const QJsonObject &obj) {
         box->setCurrentIndex(index >= 0 && index < box->count() ? index : 0);
     };
     const auto fmt = obj.value("binary").toObject();
-    pattern->setText(obj.value("template").toString("A:{A} B:{B}"));
-    sync->setText(fmt.value("sync").toString("AA 55"));
+    sample->clear();
+    pattern->setText(obj.value("template").toString());
+    sync->setText(fmt.value("sync").toString());
     select(order, fmt.value("order").toInt());
-    select(lengthType, fmt.value("lengthType").toInt(1));
-    fixed->setValue(fmt.value("fixed").toInt(9));
-    lengthAt->setValue(fmt.value("lengthAt").toInt(2));
-    extra->setValue(fmt.value("extra").toInt(5));
-    select(check, fmt.value("check").toInt(1));
+    select(lengthType, fmt.value("lengthType").toInt());
+    fixed->setValue(fmt.value("fixed").toInt(1));
+    lengthAt->setValue(fmt.value("lengthAt").toInt());
+    extra->setValue(fmt.value("extra").toInt());
+    select(check, fmt.value("check").toInt());
     checkAt->setValue(fmt.value("checkAt").toInt());
     fields->setRowCount(0);
     for (const auto &v : fmt.value("fields").toArray()) {
@@ -164,10 +165,6 @@ void ProtocolPanel::Impl::restore(const QJsonObject &obj) {
             a << item.toString();
         if (a.size() == 6)
             addField(a);
-    }
-    if (!fields->rowCount() && !fmt.contains("fields")) {
-        for (const auto &f : BinaryFormat().fields)
-            addField({f.name, QString::number(f.start), f.type, QString::number(f.scale), "0", f.unit});
     }
     const auto crc = obj.value("crc").toObject();
     select(preset, crc.value("preset").toInt());
@@ -181,7 +178,7 @@ void ProtocolPanel::Impl::restore(const QJsonObject &obj) {
         refout->setChecked(crc.value("refout").toBool(true));
     }
     crcInputMode->setCurrentIndex(0);
-    crcInput->setPlainText("01 03 00 00 00 02");
+    crcInput->clear();
     const auto mb = obj.value("modbus").toObject();
     select(link, mb.value("transport").toInt());
     unit->setMaximum(link->currentIndex() == TCP ? 255 : 247);
@@ -258,8 +255,6 @@ void ProtocolPanel::inspectBytes(const QByteArray &data) {
     if (d->pages->currentIndex() == 2)
         d->showPacket(
             decodeModbus(data, d->link->currentIndex(), d->startAddress, d->direction->currentIndex()));
-    if (mode() == "power" && data.size() >= 6)
-        d->sample->setSelection(12, 5);
 }
 QJsonObject ProtocolPanel::settings() const {
     return d->save();

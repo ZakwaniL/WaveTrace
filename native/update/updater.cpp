@@ -2,6 +2,8 @@
 #include "release.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -19,6 +21,15 @@ namespace WaveUpdate {
 namespace {
 const QString api = QStringLiteral("https://api.github.com/repos/ZakwaniL/WaveTrace/releases/");
 const QString releases = QStringLiteral("https://github.com/ZakwaniL/WaveTrace/releases/");
+const QRegularExpression versionPattern(
+    R"(\Av(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\z)");
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+const QString packageSuffix = QStringLiteral("-macos-arm64.dmg");
+#elif defined(Q_OS_MACOS)
+const QString packageSuffix = QStringLiteral("-macos-x86_64.dmg");
+#else
+const QString packageSuffix = QStringLiteral("-windows-x64-Setup.exe");
+#endif
 constexpr qint64 maxMetadata = 1024 * 1024;
 constexpr qint64 maxPackage = 256 * 1024 * 1024;
 
@@ -66,8 +77,6 @@ void Updater::setPhase(const QString &name, const QString &text) {
 QString Updater::parseRelease(const QJsonObject &json, Release &result) {
     result = {};
     const auto tag = json["tag_name"].toString();
-    static const QRegularExpression versionPattern(
-        R"(\Av(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\z)");
     if (json["draft"].toBool(true) || json["prerelease"].toBool(true) ||
         !versionPattern.match(tag).hasMatch())
         return "未找到有效的正式版本。";
@@ -80,7 +89,7 @@ QString Updater::parseRelease(const QJsonObject &json, Release &result) {
         return {};
     }
 
-    const auto name = "WaveTrace-" + tag + "-windows-x64-Setup.exe";
+    const auto name = "WaveTrace-" + tag + packageSuffix;
     const auto url = releases + "download/" + tag + "/" + name;
     QJsonObject asset;
     for (const auto &item : json["assets"].toArray()) {
@@ -95,7 +104,7 @@ QString Updater::parseRelease(const QJsonObject &json, Release &result) {
     const auto digest = asset["digest"].toString();
     static const QRegularExpression digestPattern(R"(\Asha256:[0-9a-fA-F]{64}\z)");
     if (asset["state"] != "uploaded" || asset["browser_download_url"] != url)
-        return "未找到对应的 Windows x64 正式更新包。";
+        return "未找到适用于当前系统的正式更新包。";
     if (size <= 0 || size > maxPackage || !digestPattern.match(digest).hasMatch())
         return "更新包缺少有效的大小或 SHA-256 校验信息。";
     result = {version, QUrl(url), QByteArray::fromHex(digest.mid(7).toLatin1()), size};
@@ -117,7 +126,8 @@ void Updater::check(bool automaticCheck) {
     executable.clear();
     progress = redirects = 0;
     deadline.start(20000);
-    request(QUrl(api + "latest"));
+    // 通常只需核对官方发布页的跳转目标，不消耗匿名 API 配额。
+    request(QUrl(releases + "latest"));
     setPhase("checking", "正在检查正式版本…");
 }
 
@@ -165,7 +175,12 @@ void Updater::request(const QUrl &url) {
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     req.setTransferTimeout(20000);
-    auto *reply = active = network->get(req);
+    const bool probe = !staging && url == QUrl(releases + "latest");
+    if (probe) {
+        req.setRawHeader("Accept", "text/html");
+        req.setTransferTimeout(6500);
+    }
+    auto *reply = active = probe ? network->head(req) : network->get(req);
     reply->setReadBufferSize(128 * 1024);
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { read(reply); });
     connect(reply, &QNetworkReply::finished, this, [this, reply] { finish(reply); });
@@ -203,9 +218,35 @@ void Updater::finish(QNetworkReply *reply) {
     active = nullptr;
     reply->deleteLater();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (!staging && reply->operation() == QNetworkAccessManager::HeadOperation) {
+        const auto target = reply->url().resolved(reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl());
+        const auto tag = target.fileName();
+        if (reply->error() == QNetworkReply::NoError && (status == 302 || status == 301 || status == 307 || status == 308) &&
+            versionPattern.match(tag).hasMatch() && target == QUrl(releases + "tag/" + tag)) {
+            release.version = tag.mid(1);
+            if (QVersionNumber::fromString(release.version) <= QVersionNumber::fromString(WaveTraceRelease::version)) {
+                deadline.stop();
+                return setPhase("current", "当前没有可用更新。");
+            }
+        }
+        // 仅信任固定仓库的 API 提供的资产和校验值，不跟随任意跳转下载。
+        metadata.clear();
+        return request(QUrl(api + "latest"));
+    }
+    if (status == 429 || (status == 403 && (reply->rawHeader("X-RateLimit-Remaining") == "0" ||
+                                           reply->hasRawHeader("Retry-After")))) {
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        const auto retry = reply->rawHeader("Retry-After").toLongLong();
+        const auto reset = retry > 0 && retry <= 86400 ? now + retry : reply->rawHeader("X-RateLimit-Reset").toLongLong();
+        if (reset > now && reset - now <= 86400)
+            return fail("GitHub 请求次数已达上限，请在 " +
+                        QDateTime::fromSecsSinceEpoch(reset).toString("HH:mm:ss") + " 后重试。");
+        return fail("GitHub 请求次数已达上限，请稍后重试。");
+    }
+    if (status == 403)
+        return fail("GitHub 拒绝了访问，请检查网络或打开发布页。");
     if (reply->error() != QNetworkReply::NoError)
-        return fail(status == 403 || status == 429 ? "GitHub 暂时限制了访问，请稍后重试。"
-                                                   : "无法获取更新，请检查网络连接或稍后重试。");
+        return fail("无法获取更新，请检查网络连接或稍后重试。");
     if (staging && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
         const auto next = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         if (++redirects > 3 || !allowedRedirect(next))
@@ -267,11 +308,14 @@ bool Updater::verified(QFile &file, const Release &release) {
 }
 
 void Updater::saveDownload() {
+    bool valid;
     {
         QFile file(partial.fileName());
-        if (!verified(file, release))
-            return fail("安装包大小或 SHA-256 校验失败，请重新下载。");
+        valid = verified(file, release);
     }
+    // Windows 需要先关闭校验文件，才能移除损坏的临时安装包。
+    if (!valid)
+        return fail("安装包大小或 SHA-256 校验失败，请重新下载。");
     // QFile::rename 不覆盖目标目录中下载期间出现的同名文件。
     if (!QFile::rename(partial.fileName(), destination))
         return fail("无法保存安装包，请检查目录权限或同名文件。");
@@ -299,8 +343,14 @@ void Updater::launchSetup() {
     QFile file(executable);
     if (!verified(file, release))
         return fail("安装包大小或 SHA-256 校验失败，已阻止启动。");
+#ifdef Q_OS_MACOS
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(executable)))
+        return setPhase("ready", "无法打开磁盘映像，请在下载目录中手动打开。");
+    setPhase("launched", "已打开磁盘映像。退出 WaveTrace 后，将应用拖入应用程序文件夹。");
+#else
     if (!QProcess::startDetached(executable, {}, fileInfo.absolutePath()))
         return setPhase("ready", "启动失败，可打开下载目录手动运行安装程序。");
     setPhase("launched", "安装程序已启动，请按安装向导提示完成更新。");
+#endif
 }
 } // namespace WaveUpdate

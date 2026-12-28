@@ -67,6 +67,7 @@ private:
     void scan();
     bool openBle();
     bool bleBusy = false;
+    int bleWriteLimit = 512;
     QJsonArray bleServices;
     QString bleServiceDevice;
     bool openTcp(bool server);

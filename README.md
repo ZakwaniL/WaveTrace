@@ -1,8 +1,8 @@
 # WaveTrace 波迹
 
-Windows x64 嵌入式开发工具箱。连接设备后，可以在同一窗口查看报文、波形、三轴姿态和频谱，也能把数据实时共享给本机程序。
+适用于 Windows 和 macOS 的嵌入式开发工具箱。连接设备后，可以在同一窗口查看报文、波形、三轴姿态和频谱，也能把数据实时共享给本机程序。
 
-**[下载 1.1.0 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.1.0/WaveTrace-v1.1.0-windows-x64-Setup.exe)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[下载 WaveTrace 1.1.1](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.1.1)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/web-night.png">
@@ -18,16 +18,20 @@ Windows x64 嵌入式开发工具箱。连接设备后，可以在同一窗口�
 
 ## 快速开始
 
-安装后按 `Ctrl+B` 连接串口，选择解析方式，展开需要的图表。也可在 **工具箱 → 录制与回放** 打开已有录制。
+Windows x64 下载 Setup 安装程序。macOS 15 及以上按芯片选择 arm64 或 x86_64，打开 DMG 后将 WaveTrace 拖到“应用程序”。Mac 版采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。
+
+进入 **终端 → 串口设置** 连接设备。双击一条报文选择 **协议预览**，也可在解析设置里粘贴指令，提取文本字段或按字节查看二进制数据。
 
 首次启动可选择是否在本机保存 7 天[操作日志](docs/guide.md#操作日志)，默认关闭，随时可在 **关于** 中更改。命令行默认允许本机操作，可按 `F1` 改为只读或关闭。
 
 ## 从源码构建
 
-在 MSYS2 的 UCRT64 终端安装依赖。
+**Windows**　在 MSYS2 的 UCRT64 终端安装依赖。
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,qt6-websockets,mosquitto,hidapi,nsis}
 ```
 
 在仓库根目录运行 `.\Build-UCRT64.cmd` 编译程序，或运行 `.\Build-Setup.cmd` 生成安装包。产物位于 `dist`，运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
+
+**macOS**　使用 Xcode、CMake、Qt 6.10.2 和同版本 Qt MQTT，通过 Homebrew 安装 Ninja、hidapi 和 Mosquitto。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。

@@ -20,6 +20,9 @@
     background: var(--base);
 }
 * { box-sizing: border-box; }
+:root[data-os="mac"] { font-family: -apple-system, "PingFang SC", sans-serif; --mono: "SF Mono", Menlo, monospace; }
+:root[data-os="mac"] :is(button, .bar, .splitter, nav) { -webkit-user-select: none; }
+:root[data-os="mac"] :is(input, textarea, code, #log, .ch-feed, #mqFeed, #mqServerFeed) { -webkit-user-select: text; }
 [hidden] { display: none !important; }
 body {
     display: grid;

@@ -69,7 +69,6 @@
                         </g>
                     </svg>
                     <h3 id="edaEmptyTitle"></h3><p id="edaEmptyText"></p>
-                    <button class="quiet" id="edaSample">填入示例料号<i data-icon="right"></i></button>
                 </div>
             </div>
             <div class="eda-row eda-foot">
@@ -162,8 +161,8 @@
         <div id="edaMergeInfo">
             <h3>源目录</h3>
             <p id="edaMergeRoot"></p>
-            <p>只合并该目录第一层的同类库，不受列表筛选影响。请分别选择 Altium 或 KiCad 的源目录，不要混放两种格式。</p>
-            <p>支持 Altium 的 .SchLib、.PcbLib，以及 KiCad 的 .kicad_sym、.pretty 和 .3dshapes。下一步会选择输出位置并创建新目录，原文件保持不变。</p>
+            <p>只合并该目录第一层的同类库，不受列表筛选影响。<span id="edaMergeFormats">请分别选择 Altium 或 KiCad 的源目录，不要混放两种格式。</span></p>
+            <p>支持 <span id="edaMergeAltium">Altium 的 .SchLib、.PcbLib，以及 </span>KiCad 的 .kicad_sym、.pretty 和 .3dshapes。下一步会选择输出位置并创建新目录，原文件保持不变。</p>
             <label for="edaMergeName">新库名称</label>
             <input id="edaMergeName" maxlength="64" required>
             <div class="eda-row"><button id="edaMergeCancel">取消</button><button class="primary" id="edaMergeConfirm">确认并选择输出位置</button></div>
@@ -216,6 +215,8 @@
             this.failedInfo = new Set();
             this.resolved = new Set();
             this.watchPreferred = true;
+            this.altiumAvailable = true;
+            this.cadenceSourceOnly = false;
             this.append = false;
             this.targets = [];
             this.targetIndex = -1;
@@ -258,11 +259,6 @@
                 const multi = /[\r\n\t]|https?:\/\/|C\d+[\s,;，；]+C\d+/i.test(query);
                 $('Search').disabled = !query || multi || query.length > 120 || !!this.job;
                 $('Search').title = multi ? '批量料号或链接请使用添加' : '联网检索单个型号或立创料号';
-            };
-            $('Sample').onclick = () => {
-                $('Input').value = 'C2040, C8734';
-                $('Input').oninput();
-                $('Input').select();
             };
             $('Add').onclick = () => {
                 this.parsing = $('Input').value;
@@ -336,7 +332,7 @@
             $('Dismiss').onclick = () => { $('Feedback').hidden = true; };
             $('Result').onclick = () => this.send('openOutput');
             document.addEventListener('keydown',e => {
-                if (!this.active || !e.ctrlKey || e.isComposing || e.shiftKey || e.altKey || $('Dialog').open ||
+                if (!this.active || !wtKeys.pressed(e) || e.isComposing || e.shiftKey || e.altKey || $('Dialog').open ||
                     document.querySelector('dialog[open]')) return;
                 if (e.code === 'KeyF') { $('Filter').focus(); $('Filter').select(); }
                 else if (e.code === 'KeyO') $(this.local?'Scan':'Import').click();
@@ -610,7 +606,8 @@
             cell(row,size < 1024 ? size+' B' : size < 1048576 ? Math.ceil(size/1024)+' KB' : (size/1048576).toFixed(1)+' MB');
             cell(row,p.modified);
             const actions = row.insertCell();
-            if (/\.(?:schlib|pcblib|kicad_sym|kicad_mod)$/i.test(p.path)) {
+            if (/\.(?:kicad_sym|kicad_mod)$/i.test(p.path) ||
+                (this.altiumAvailable && /\.(?:schlib|pcblib)$/i.test(p.path))) {
                 const inspect = iconButton('layers','查看元件',() => {
                     this.busy('inspect');
                     this.send('inspect',{path:p.path});
@@ -645,18 +642,19 @@
             }
             $('Table').hidden = !shown;
             $('Empty').hidden = !!shown;
-            $('Sample').hidden = this.local || total > 0;
             if (!shown) {
                 $('EmptyTitle').textContent = total ? '没有匹配的元件' : this.local ?
                     this.scanned ? '目录中没有可识别的库' : '浏览本地元件库' : '添加第一批元件';
                 $('EmptyText').textContent = total ? '换一个关键词或清除筛选条件' : this.local ?
-                    '选择 KiCad、Altium 或 Cadence 库目录进行扫描' : '复制立创料号，或导入 EDA 导出的 BOM';
+                    (this.altiumAvailable ? '选择 KiCad、Altium 或 Cadence 库目录进行扫描' : '选择本地库目录进行扫描，支持查看 KiCad 元件') :
+                    '复制立创料号，或导入 EDA 导出的 BOM';
             }
             this.update();
         }
 
         update() {
             const busy = !!this.job, selected = this.selected.size;
+            if (!this.altiumAvailable && $('Format').value === 'altium') $('Format').value = 'kicad';
             const {format,symbol,footprint,model,library,append} = this.settings();
             const ad = format === 'altium', cadence = format === 'cadence';
             const eda = ad || cadence || format === 'kicad';
@@ -676,10 +674,12 @@
             const content = target && [target.symbol && '符号',target.footprint && '封装',target.model && '3D 模型'];
             $('TargetInfo').textContent = target ?
                 [ad ? 'Altium Designer' : 'KiCad',target.library,content.filter(Boolean).join('、')].join(' · ') :
-                multiple ? '选择要追加的整套库' : '自动识别目录中的 KiCad 或 Altium 库';
-            $('CadenceField').hidden = !cadence;
+                multiple ? '选择要追加的整套库' :
+                this.altiumAvailable ? '自动识别目录中的 KiCad 或 Altium 库' : '自动识别目录中的 KiCad 库';
+            $('CadenceField').hidden = !cadence || this.cadenceSourceOnly;
             $('EnglishLabel').hidden = !eda || cadence;
-            $('FormatInfo').textContent = formats[format];
+            $('FormatInfo').textContent = cadence && this.cadenceSourceOnly ?
+                '生成 Capture 和 Allegro 导入文件，需在 Windows 中使用 SPB 导入' : formats[format];
             $('Watch').setAttribute('aria-checked',String(this.watch));
             $('Watch').disabled = !this.ready || !!this.temporary;
             $('Refresh').disabled = !this.parts.size || !!this.pending.size || !!this.temporary;
@@ -693,8 +693,10 @@
             $('RememberLibrary').disabled = !this.ready || !!this.temporary;
             $('Folder').disabled = !this.libraryPath;
             $('Rescan').disabled = busy || !this.libraryPath;
-            $('MergeStart').disabled = busy || !this.scanned || !this.files.length;
-            $('MergeStart').title = '将同一目录下的同类库合并为新库';
+            $('MergeStart').disabled = busy || !this.scanned || !this.files.length ||
+                (!this.altiumAvailable && !this.canMergeKiCad);
+            $('MergeStart').title = this.altiumAvailable ? '将同一目录下的同类库合并为新库' :
+                '仅支持合并同一目录下的 KiCad 库，请勿混放 Altium 库';
             for (const inspect of $('Rows').querySelectorAll('.eda-inspect')) inspect.disabled = busy;
             for (const key of ['Scan','Import','Output','Cadence','Format','Name','Target','LibraryChoice','New','Append',
                               'Symbol','Footprint','Model','Merge','Parallel','English'])
@@ -707,6 +709,7 @@
             const missingPart = !append && eda && !(symbol || footprint || (!ad && model));
             $('Hint').textContent = missingPart ? '请至少选择一种导出内容' :
                 append ? (target ? '直接更新原库，保留文件名和位置' : '选择后可核对库名和识别结果') :
+                cadence && this.cadenceSourceOnly && (symbol || footprint) ? '仅生成导入文件' :
                 cadence && !this.cadenceRoot && (symbol || footprint) ? '无 SPB 时保留导入文件' :
                 '导出后请核对引脚、封装与模型';
             $('Start').disabled = busy || !selected || invalid || missingPart || (append && multiple && !target);
@@ -869,6 +872,14 @@
             }
             switch (action) {
             case 'state':
+                this.altiumAvailable = msg.altiumAvailable !== false;
+                this.cadenceSourceOnly = msg.cadenceSourceOnly === true;
+                $('Format').querySelector('[value="altium"]').disabled = !this.altiumAvailable;
+                $('Format').querySelector('[value="altium"]').textContent =
+                    this.altiumAvailable ? 'Altium Designer' : 'Altium Designer（仅 Windows）';
+                $('MergeAltium').hidden = !this.altiumAvailable;
+                $('MergeFormats').textContent = this.altiumAvailable ? '请分别选择 Altium 或 KiCad 的源目录，不要混放两种格式。' :
+                    '请选择 KiCad 源目录，不要混放 Altium 库。';
                 if (!this.ready || msg.preview) {
                     this.preview = !!msg.preview;
                     this.add(items,'state');
@@ -944,6 +955,8 @@
                 break;
             case 'scan':
                 this.files = items;
+                this.canMergeKiCad = items.some(p => /^[^/\\]+\.(?:kicad_sym|kicad_mod|pretty[/\\][^/\\]+\.kicad_mod)$/i.test(p.path)) &&
+                    !items.some(p => /^[^/\\]+\.(?:schlib|pcblib)$/i.test(p.path));
                 this.libraryPath = msg.libraryPath || '';
                 this.scanned = true;
                 $('Kind').replaceChildren(new Option('全部类型',''));

@@ -27,7 +27,7 @@
                 show(false);
                 trigger.focus();
             };
-            for (const action of ['Check', 'Download', 'Cancel', 'Launch', 'Folder'])
+            for (const action of ['Check', 'Download', 'Cancel', 'Launch', 'Folder', 'Releases'])
                 $('update' + action).onclick = () => send(action.toLowerCase());
             $('updateAuto').onchange = event => post('update', {action: 'toggleAuto', enabled: event.target.checked});
             document.addEventListener('pointerdown', e => {
@@ -78,6 +78,7 @@
             $('updateCheck').classList.toggle('primary', !available);
             $('updateCancel').hidden = phase !== 'checking' && phase !== 'downloading';
             $('updateDownload').hidden = !available;
+            $('updateReleases').hidden = phase !== 'error';
             $('updateLaunch').hidden = !ready;
             $('updateFolder').hidden = !ready && phase !== 'launched';
         }

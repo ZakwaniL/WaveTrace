@@ -10,11 +10,10 @@
 #include <cstring>
 
 namespace WaveProtocol {
-const Bytes powerFrame = Bytes::fromHex("aa55042bdc0a01e3b1");
 const Bytes floatTail = Bytes::fromHex("0000807f");
 const QStringList modes = {"auto",  "text",       "template",     "justfloat", "binary",
-                           "power", "modbus-rtu", "modbus-ascii", "modbus-tcp"};
-const QStringList mbModes = modes.mid(6);
+                           "modbus-rtu", "modbus-ascii", "modbus-tcp"};
+const QStringList mbModes = modes.mid(5);
 const QString numberPattern = R"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)";
 const QString namePattern = R"([\p{L}_][\p{L}\d_.-]{0,31})";
 
@@ -96,7 +95,7 @@ int BinaryFormat::length(const Bytes &data) const {
     return value + extra;
 }
 
-DecodedFrame BinaryFormat::decode(const Bytes &raw, bool power) const {
+DecodedFrame BinaryFormat::decode(const Bytes &raw) const {
     DecodedFrame f;
     f.raw = raw;
     const int checkSize[] = {0, 2, 2, 4, 1, 1};
@@ -128,13 +127,7 @@ DecodedFrame BinaryFormat::decode(const Bytes &raw, bool power) const {
         f.values.insert(field.name, v);
         parts << field.name + "=" + QString::number(v, 'g', 9) + field.unit;
     }
-    if (power)
-        f.description = QString("电源板 #%1   %2 V   %3   [%4]   CRC ✓")
-                            .arg(byte(raw, 3))
-                            .arg(f.values.value("Voltage"), 0, 'f', 3)
-                            .arg(byte(raw, 6) & 1 ? "欠压" : "正常", hex(raw.mid(4, 2)));
-    else
-        f.description = parts.join("   ");
+    f.description = parts.join("   ");
     return f;
 }
 
@@ -262,11 +255,10 @@ Frames Stream::feed(const Bytes &data, bool messageBoundary) {
         else
             frames.push_back({raw, {}, QString(), why});
     };
-    const bool power = mode == "power";
     int link = int(mbModes.indexOf(mode));
     while (!pending.isEmpty()) {
-        if (mode == "binary" || power) {
-            int start = int(pending.indexOf(binary.sync));
+        if (mode == "binary") {
+            int start = binary.sync.isEmpty() ? 0 : int(pending.indexOf(binary.sync));
             if (start != 0) {
                 if (start < 0) {
                     int keep = qMin(int(binary.sync.size()) - 1, int(pending.size()));
@@ -282,32 +274,31 @@ Frames Stream::feed(const Bytes &data, bool messageBoundary) {
             int length = binary.length(pending);
             if (length == 0 && pending.size() < binary.lengthAt + binary.lengthWidth)
                 break;
-            if ((power && length != 9) ||
-                length < qMax(int(binary.sync.size()),
+            if (length < qMax(int(binary.sync.size()),
                               binary.lengthWidth ? binary.lengthAt + binary.lengthWidth : 1) ||
                 length > 8192) {
                 lost(1, "帧长度异常");
                 continue;
             }
-            int next = int(pending.indexOf(binary.sync, 1));
+            int next = binary.sync.isEmpty() ? -1 : int(pending.indexOf(binary.sync, 1));
             if (pending.size() < length) {
                 // 长度字段损坏时，只有下一个候选帧完整且校验通过才提前重新同步。
                 if (binary.check && next > 0) {
                     Bytes tail = pending.mid(next);
                     int n = binary.length(tail);
-                    if (n > 0 && n <= 8192 && n <= tail.size() && (!power || n == 9) &&
-                        binary.decode(tail.left(n), power).error.isEmpty()) {
+                    if (n > 0 && n <= 8192 && n <= tail.size() &&
+                        binary.decode(tail.left(n)).error.isEmpty()) {
                         lost(next, "截断帧 · 已重新同步");
                         continue;
                     }
                 }
                 break;
             }
-            auto frame = binary.decode(pending.left(length), power);
+            auto frame = binary.decode(pending.left(length));
             if (!frame.error.isEmpty()) {
                 if (next > 0 && next < length)
                     length = next;
-                else if (next < 0) {
+                else if (next < 0 && !binary.sync.isEmpty()) {
                     int keep = qMin(length - 1, int(binary.sync.size()) - 1);
                     while (keep > 0 && !frame.raw.endsWith(binary.sync.left(keep)))
                         --keep;

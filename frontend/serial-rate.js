@@ -5,10 +5,7 @@
     const text = (name, value) => { $(name).textContent = value; };
     const format = (n, digits = 3) => n.toLocaleString('en-US', n && n < 10 ** -digits ?
         {maximumSignificantDigits:3} : {maximumFractionDigits:digits});
-    const example = () => ({
-        round: {Tx:8, Rx:25, Wait:5, Target:100},
-        single: {Tx:100, Rx:0, Wait:0, Target:100}
-    });
+    const emptyPacket = () => ({Tx:'', Rx:'', Wait:0, Target:''});
 
     // 请求与应答依次占用线路。等待是整轮中不传输字符的总时间，只加一次。
     function calculate(baud, bits, tx, rx, wait) {
@@ -35,15 +32,12 @@
         el.replaceChildren(status, document.createTextNode(note));
     }
 
-    // 用 0x55 的低 dataBits 位展示 UART 逻辑电平，停止段宽度按位时间绘制。
+    // 仅标注帧格式规定的电平。数据位、奇偶校验位由实际报文决定。
     function drawFrame(dataBits, parity, stop, bits, baud) {
-        const data = Array.from({length:dataBits}, (_,i) => (0x55 >> i) & 1);
-        const odd = data.reduce((a,b) => a + b, 0) % 2;
-        const fields = [['起始', 0], ...data.map((bit,i) => ['D' + i, bit])];
-        if (parity !== 'N') fields.push(['校验', {E:odd, O:1-odd, M:1, S:0}[parity]]);
+        const fields = [['起始', 0], ...Array.from({length:dataBits}, (_,i) => ['D' + i, '0/1'])];
+        if (parity !== 'N') fields.push(['校验', {E:'偶', O:'奇', M:1, S:0}[parity]]);
         fields.push(['停止', 1, stop]);
-        const code = (0x55 & ((1 << dataBits) - 1)).toString(16).toUpperCase();
-        text('Frame', dataBits + parity + stop + ' · 0x' + code);
+        text('Frame', dataBits + parity + stop + ' · 低位先发');
         text('Timing', '每位 ' + format(1e6 / baud) + ' µs　每字符 ' + format(bits * 1e6 / baud) + ' µs');
         const wave = $('Wave');
         wave.setAttribute('aria-label', '低位先发，' + fields.map(([name,bit]) => name + ' ' + bit).join('，'));
@@ -51,8 +45,10 @@
             const cell = document.createElement('div');
             cell.style.flexGrow = width;
             const signal = document.createElement('span');
-            signal.className = bit ? 'high' : 'low';
-            if (bit !== (i ? fields[i-1][1] : 1)) signal.classList.add('edge');
+            if (typeof bit === 'number') {
+                signal.className = bit ? 'high' : 'low';
+                if (!i || fields[i-1][1] === 1-bit) signal.classList.add('edge');
+            }
             signal.textContent = bit;
             cell.append(name, signal);
             return cell;
@@ -63,15 +59,19 @@
 
     function compare(baud, bits, tx, rx, wait) {
         const rates = [...new Set([9600,115200,baud])].sort((a,b) => a-b);
-        const longest = calculate(rates[0], bits, tx, rx, wait).time;
+        const longest = tx ? calculate(rates[0], bits, tx, rx, wait).time : 0;
         const rows = $('Rows');
         rows.replaceChildren();
         for (const rate of rates) {
-            const result = calculate(rate, bits, tx, rx, wait);
             const row = rows.insertRow();
             row.classList.toggle('current', rate === baud);
             row.insertCell().textContent = rate;
-            row.insertCell().textContent = format(result.speed,2);
+            row.insertCell().textContent = format(rate / bits,2);
+            if (!tx) {
+                for (let i = 0; i < 3; ++i) row.insertCell().textContent = '—';
+                continue;
+            }
+            const result = calculate(rate, bits, tx, rx, wait);
             row.insertCell().textContent = format((tx + rx) * result.hz,2);
             const timing = row.insertCell();
             const bar = document.createElement('span');
@@ -83,7 +83,7 @@
 
     function measure() {
         const length = $('Length'), delay = $('Delay'), width = $('Width');
-        const line = length.validity.valid && delay.validity.valid ?
+        const line = !length.value && !delay.value ? '' : length.value && delay.value && length.validity.valid && delay.validity.valid ?
             '单程延迟 ' + format(length.valueAsNumber * delay.valueAsNumber / 1000, 4) + ' µs' : '请检查线长和单位延迟';
         const rate = !width.validity.valid ? '请输入 0.001 至 1,000,000 µs 的位宽' :
             width.value ? '实测约 ' + format(1e6 / width.valueAsNumber, 1) + ' bps' : '';
@@ -103,7 +103,7 @@
             $('Read').onclick = () => this.read(this.state());
             $('Reset').onclick = () => {
                 this.setMode('round', true);
-                this.read({baud:115200, bits:8, parity:'N', stop:1});
+                this.read(this.state());
                 for (const field of $('Wire').querySelectorAll('input')) field.value = field.defaultValue;
                 measure();
             };
@@ -128,7 +128,7 @@
         }
 
         setMode(mode, reset = false) {
-            if (reset) this.drafts = example();
+            if (reset) this.drafts = {round:emptyPacket(), single:emptyPacket()};
             else {
                 if (this.mode === mode) return;
                 for (const key of Object.keys(this.drafts[this.mode])) this.drafts[this.mode][key] = $(key).value;
@@ -152,7 +152,8 @@
             const unit = data === 8 ? 'B' : '字符';
             text('TxLabel', (round ? '请求' : '报文') + '长度 (' + unit + ')');
             text('RxLabel', '应答长度 (' + unit + ')');
-            const error = !$('Tx').validity.valid || (round && !$('Rx').validity.valid) ?
+            const missing = !$('Tx').value || (round && !$('Rx').value);
+            const error = ($('Tx').value && !$('Tx').validity.valid) || (round && $('Rx').value && !$('Rx').validity.valid) ?
                 '长度须为 1 至 1,000,000 的整数。' :
                 !$('Wait').validity.valid ? '总等待范围为 0 至 3,600,000 ms，最多三位小数。' :
                 !$('Target').validity.valid ? '目标范围为 0.001 至 1,000,000 Hz，最多三位小数。' :
@@ -164,20 +165,21 @@
             if ($('Results').hidden) return;
             const baud = Number(this.baud.input.value);
             const bits = 1 + data + Number(parity !== 'N') + stop;
-            const tx = $('Tx').valueAsNumber, rx = round ? $('Rx').valueAsNumber : 0;
+            const tx = missing ? 0 : $('Tx').valueAsNumber, rx = round && !missing ? $('Rx').valueAsNumber : 0;
             const wait = $('Wait').valueAsNumber, target = Number($('Target').value);
-            const result = calculate(baud,bits,tx,rx,wait);
-            text('Speed',format(result.speed,2));
+            const result = missing ? null : calculate(baud,bits,tx,rx,wait);
+            text('Speed',format(baud / bits,2));
             text('Unit',unit + '/s');
             text('TimeLabel', round ? '每轮耗时' : '每包周期');
             text('HzLabel', round ? '最高轮询频率' : '最高发送频率');
-            text('Time',format(result.time));
-            text('Hz',format(result.hz,2));
-            verdict(baud, (tx + rx) * bits, wait, target, this.baud.rates);
+            text('Time',result ? format(result.time) : '—');
+            text('Hz',result ? format(result.hz,2) : '—');
+            verdict(baud, (tx + rx) * bits, wait, result ? target : 0, this.baud.rates);
             drawFrame(data, parity, stop, bits, baud);
             text('Throughput','连续 (' + unit + '/s)');
             text('Average',(round ? '平均收发' : '平均发送') + ' (' + unit + '/s)');
-            text('Breakdown', (round ? '请求 ' : '发送 ') + format(result.tx) +
+            text('Breakdown', missing ? (round ? '请填写请求和应答长度' : '请填写报文长度') :
+                (round ? '请求 ' : '发送 ') + format(result.tx) +
                 (round ? ' + 应答 ' + format(result.rx) : '') + ' + 等待 ' + format(wait) + ' ms');
             compare(baud,bits,tx,rx,wait);
         }

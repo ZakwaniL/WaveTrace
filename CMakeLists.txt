@@ -8,7 +8,7 @@ if(CMAKE_HOST_WIN32)
     endforeach()
 endif()
 
-project(WaveTrace VERSION 1.1.0 LANGUAGES C CXX)
+project(WaveTrace VERSION 1.1.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 17)
@@ -26,7 +26,11 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets Ser
 find_path(HID_INCLUDE hidapi/hidapi.h REQUIRED)
 find_library(HID_LIB NAMES hidapi hidapi-hidraw REQUIRED)
 
-add_executable(WaveTrace WIN32)
+if(APPLE)
+    qt_add_executable(WaveTrace MACOSX_BUNDLE)
+else()
+    add_executable(WaveTrace WIN32)
+endif()
 add_subdirectory(native)
 target_include_directories(WaveTrace PRIVATE native ${HID_INCLUDE})
 target_link_libraries(WaveTrace PRIVATE
@@ -51,6 +55,9 @@ if(APPLE)
     target_sources(WaveTrace-cli PRIVATE native/cli/ipc_mac.cpp)
     target_link_libraries(WaveTrace-cli PRIVATE bsm)
     target_link_libraries(WaveTrace PRIVATE bsm "-framework Cocoa" "-framework WebKit")
+    if(TARGET Qt6::QDarwinBluetoothPermissionPlugin)
+        target_link_libraries(WaveTrace PRIVATE Qt6::QDarwinBluetoothPermissionPlugin)
+    endif()
     set_target_properties(WaveTrace PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/installer/mac/Info.plist.in")

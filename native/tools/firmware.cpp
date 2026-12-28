@@ -126,7 +126,7 @@ bool loadFirmware(const QString &name, QString base, Firmware &out, QString &why
     bool ok;
     quint32 address = base.trimmed().toUInt(&ok, 16);
     if (!ok) {
-        why = "请输入 BIN 起始地址，例如 08000000。";
+        why = "请输入十六进制的 BIN 起始地址。";
         return false;
     }
     out = {};
@@ -178,8 +178,7 @@ QString compareFirmware(const Firmware &a, const Firmware &b) {
 
 const QString firmwareFilter = "固件 (*.hex *.ihx *.bin)";
 class FirmwarePage final : public QWidget {
-    QLineEdit *a = new QLineEdit, *b = new QLineEdit, *addrA = new QLineEdit("08000000"),
-              *addrB = new QLineEdit("08004000");
+    QLineEdit *a = new QLineEdit, *b = new QLineEdit, *addrA = new QLineEdit, *addrB = new QLineEdit;
     QLineEdit *fill = new QLineEdit("FF"), *at = new QLineEdit;
     QPlainTextEdit *view = terminal();
     QLabel *status = hint("选择文件 A 可转换或查看地址。选择文件 B 后可比较或预览合并结果。");

@@ -101,7 +101,7 @@ struct Step {
             retries = 0;
         } else if (action == CheckField) {
             if (arg.trimmed().isEmpty() || !numeric.parse(expected))
-                return "请输入字段名和比较条件，例如 >=3 或 [3.1,3.5]";
+                return "请输入字段名和比较条件，支持比较运算符与闭区间";
         } else {
             const bool hex = action == SendHex || action == WaitHex;
             const bool send = action == SendText || action == SendHex;
@@ -226,12 +226,11 @@ struct AutomationPanel::Impl {
             "“发送”可在第三列填写同格式的预期回包。留空仅提交发送，不判定设备应答。超时重试会重复发送，请仅用"
             "于可重复执行的指令。\n"
             "• “等待”在第二列填写预期内容，按接收字节连续匹配，允许跨批次。等待和断言的重试只重新等待。\n"
-            "• “字段断言”对进入步骤后首个含指定字段的有效采样作比较。示例：Voltage 与 [3.0,3.6] 或 "
-            ">=3。使用正确的协议解析模式。\n"
+            "• “字段断言”对进入步骤后首个含指定字段的有效采样作比较。请填写解析后的字段名，"
+            "条件可使用比较运算符或 [下限,上限]。\n"
             "• “延时”在第二列输入毫秒数。每轮从第一步开始，可配置失败停止或继续执行。工位和序列号会写入 "
             "CSV。\n"
-            "• 回显测试需要目标设备支持原样返回数据。电源监测需要解析出 Voltage 与 Undervoltage 字段。"
-            "开始测试前请核对设备和发送内容。\n\n"
+            "• 开始测试前请核对设备和发送内容。\n\n"
             "自动应答\n"
             "• "
             "手动启用后，仅对收到且匹配的字节应答。每批最多一次，受间隔与总数限制。与序列运行互斥，断开连接后"
@@ -250,14 +249,13 @@ struct AutomationPanel::Impl {
             else
                 begin();
         });
-        setPreset(0);
         controls();
     }
     QWidget *makeEditor() {
         auto *page = new QWidget;
         auto *outer = new QVBoxLayout(page);
         auto *top = new QHBoxLayout;
-        station = new QLineEdit("A01");
+        station = new QLineEdit;
         station->setMaxLength(40);
         station->setMaximumWidth(98);
         serial = new QLineEdit;
@@ -283,7 +281,7 @@ struct AutomationPanel::Impl {
         actionButton(bar, "新增", [this] {
             if (steps->rowCount() >= stepLimit)
                 return;
-            addRow(SendText, "PING\\r\\n", "", 1000, 0);
+            addRow(SendText, {}, {}, 1000, 0);
             steps->setCurrentCell(steps->rowCount() - 1, 1);
         });
         actionButton(bar, "移除", [this] {
@@ -292,14 +290,6 @@ struct AutomationPanel::Impl {
         });
         actionButton(bar, "上移", [this] { move(-1); });
         actionButton(bar, "下移", [this] { move(1); });
-        auto *examples = new QComboBox;
-        examples->addItems({"加载示例…", "回显测试", "电源监测"});
-        QObject::connect(examples, &QComboBox::activated, q, [this, examples](int idx) {
-            if (idx && WebDialog::question(q, "加载示例", "替换当前编辑中的步骤？") == WebDialog::Yes)
-                setPreset(idx - 1);
-            examples->setCurrentIndex(0);
-        });
-        bar->addWidget(examples);
         bar->addStretch();
         keepGoing = new QCheckBox("失败后继续");
         bar->addWidget(keepGoing);
@@ -321,8 +311,10 @@ struct AutomationPanel::Impl {
     QWidget *makeResponder() {
         auto *page = new QWidget;
         auto *f = new QFormLayout(page);
-        pattern = new QLineEdit("PING");
-        reply = new QLineEdit("PONG\\r\\n");
+        pattern = new QLineEdit;
+        reply = new QLineEdit;
+        pattern->setPlaceholderText("输入要匹配的内容");
+        reply->setPlaceholderText("输入匹配后回复的内容");
         pattern->setMaxLength(4096);
         reply->setMaxLength(4096);
         hex = new QCheckBox("收发均使用 HEX");
@@ -352,18 +344,6 @@ struct AutomationPanel::Impl {
         steps->setItem(r, 2, new QTableWidgetItem(expected));
         steps->setItem(r, 3, new QTableWidgetItem(QString::number(timeout)));
         steps->setItem(r, 4, new QTableWidgetItem(QString::number(retries)));
-    }
-    void setPreset(int index) {
-        steps->setRowCount(0);
-        if (!index) {
-            addRow(SendText, "PING\\r\\n", "PING", 1000, 0);
-            addRow(Delay, "100", "", 1000, 0);
-            addRow(SendHex, "AA 55 20 01", "AA 55 20 01", 1000, 0);
-        } else {
-            addRow(CheckField, "Voltage", "[3,3.6]", 1000, 0);
-            addRow(CheckField, "Undervoltage", "==0", 1000, 0);
-        }
-        steps->setCurrentCell(0, 1);
     }
     QComboBox *typeAt(int i) const { return static_cast<QComboBox *>(steps->cellWidget(i, 0)); }
     void move(int delta) {
@@ -660,27 +640,24 @@ QJsonObject AutomationPanel::settings() const {
 }
 void AutomationPanel::setSettings(const QJsonObject &o) {
     stop();
-    d->station->setText(o["station"].toString("A01"));
+    d->station->setText(o["station"].toString());
     d->serial->clear();
     d->rounds->setValue(o["rounds"].toInt(1));
     d->interval->setValue(o["interval"].toInt(100));
     d->keepGoing->setChecked(o["continue"].toBool(false));
     d->steps->setRowCount(0);
-    if (!o["steps"].isArray())
-        d->setPreset(0);
-    else
-        for (const auto e : o["steps"].toArray()) {
-            auto row = e.toArray();
-            if (d->steps->rowCount() >= stepLimit)
-                break;
-            if (row.size() != 5 || row.at(0).toInt(-1) < 0 || row.at(0).toInt() > Delay)
-                continue;
-            d->addRow(row.at(0).toInt(), row.at(1).toString(), row.at(2).toString(), 1000, 0);
-            for (int col = 3; col <= 4; ++col)
-                d->steps->item(d->steps->rowCount() - 1, col)->setText(row.at(col).toVariant().toString());
-        }
-    d->pattern->setText(o["pattern"].toString("PING"));
-    d->reply->setText(o["reply"].toString("PONG\\r\\n"));
+    for (const auto e : o["steps"].toArray()) {
+        auto row = e.toArray();
+        if (d->steps->rowCount() >= stepLimit)
+            break;
+        if (row.size() != 5 || row.at(0).toInt(-1) < 0 || row.at(0).toInt() > Delay)
+            continue;
+        d->addRow(row.at(0).toInt(), row.at(1).toString(), row.at(2).toString(), 1000, 0);
+        for (int col = 3; col <= 4; ++col)
+            d->steps->item(d->steps->rowCount() - 1, col)->setText(row.at(col).toVariant().toString());
+    }
+    d->pattern->setText(o["pattern"].toString());
+    d->reply->setText(o["reply"].toString());
     d->hex->setChecked(o["hex"].toBool());
     d->replyLimit->setValue(o["limit"].toInt(10));
     d->replyGap->setValue(o["gap"].toInt(500));

@@ -120,7 +120,7 @@ if(WIN32 OR APPLE)
 endif()
 if(APPLE)
     target_sources(WaveTrace PRIVATE cli/ipc_mac.cpp cli/ipc_mac.h web/web_host.h web/web_host_mac.mm)
-    set_source_files_properties(web/web_host_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_compile_options(WaveTrace PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 endif()
 if(WIN32)
     target_sources(WaveTrace PRIVATE windows.rc transport/winble.h transport/winble.cpp

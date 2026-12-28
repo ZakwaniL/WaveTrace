@@ -148,7 +148,7 @@ struct ListBuilder {
         if (items.isEmpty()) {
             if (header.contains("ref") && !header.contains("id"))
                 return response(false, "表格只有位号，没有立创料号列，请添加 LCSC Part 或立创编号列");
-            return response(false, "未找到有效立创料号，请检查编号，例如 C2040");
+            return response(false, "未找到有效立创料号，请检查编号是否为 C 加数字");
         }
         QString message = QString("识别到 %1 种料号").arg(items.size());
         if (skipped)

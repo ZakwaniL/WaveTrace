@@ -1,0 +1,53 @@
+#!/bin/bash
+# Run from the source tree after a Release build with the matching Qt SDK.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ $(uname -s) == Darwin ]] || { echo "macOS is required" >&2; exit 1; }
+build=$(cd "${1:-build/mac}" && pwd -P)
+arch=$(uname -m)
+case "$arch" in arm64|x86_64) ;; *) exit 1 ;; esac
+src="$build/WaveTrace.app/Contents"
+version=$(plutil -extract CFBundleShortVersionString raw "$src/Info.plist")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version" >&2; exit 1; }
+qt="${QT_ROOT_DIR:-$(qmake -query QT_INSTALL_PREFIX)}"
+stage=$(mktemp -d "$build/wt-package.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+
+app="$stage/image/WaveTrace.app"
+bin="$app/Contents/MacOS"
+resources="$app/Contents/Resources"
+mkdir -p "$bin" "$resources" dist
+cp "$src/Info.plist" "$app/Contents/"
+install -m 755 "$src/MacOS/WaveTrace" "$bin/WaveTrace"
+install -m 755 "$build/WaveTrace-cli" "$bin/WaveTrace-cli"
+ln -s /Applications "$stage/image/Applications"
+
+icons="$stage/WaveTrace.iconset"
+mkdir "$icons"
+for n in 16 32 128 256 512; do
+    sips -z "$n" "$n" assets/wavetrace.png --out "$icons/icon_${n}x${n}.png" >/dev/null
+    sips -z "$((n*2))" "$((n*2))" assets/wavetrace.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$resources/WaveTrace.icns"
+
+# Do not let the deploy tool sign files before all install names are final.
+"$qt/bin/macdeployqt" "$app" "-executable=$bin/WaveTrace-cli" -no-codesign -no-strip
+broker=$(brew --prefix mosquitto)
+if [[ -x "$broker/sbin/mosquitto" ]]; then
+    broker="$broker/sbin/mosquitto"
+else
+    broker="$broker/bin/mosquitto"
+fi
+install -m 755 "$broker" "$bin/mosquitto"
+python3 installer/mac/bundle.py "$app" "$qt" "$broker" "$arch" "$version"
+
+name="WaveTrace-v$version-macos-$arch.dmg"
+hdiutil create -volname "WaveTrace $version" -srcfolder "$stage/image" -fs HFS+ -format UDZO "$stage/$name"
+hdiutil verify "$stage/$name"
+mv -f "$stage/$name" "dist/$name"
+(
+    cd dist
+    shasum -a 256 "$name" > "$name.sha256"
+    shasum -a 256 -c "$name.sha256"
+    cat "$name.sha256"
+)

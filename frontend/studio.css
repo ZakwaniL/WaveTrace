@@ -93,6 +93,8 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
 #sheetBody .f-label { max-width: 58ch; }
 #sheetBody .f-row:last-child { justify-content: flex-end; }
 #sheetBody .f-button { min-width: 76px; }
+#guide[open] { display: flex; flex-direction: column; max-height: calc(100vh - 48px); overflow: hidden; }
+#guide > .connection-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 #guide p { color: var(--hint); line-height: 1.8; font-size: 13px; }
 .about-menu { position:relative; flex:none; }
 #about { padding:0 7px; font-size:13px; }

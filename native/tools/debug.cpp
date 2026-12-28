@@ -98,7 +98,7 @@ QString elfReport(const QByteArray &bytes) {
 }
 
 class SymbolPage final : public QWidget {
-    QLineEdit *path = new QLineEdit, *pc = new QLineEdit("08000100"), *tool = new QLineEdit;
+    QLineEdit *path = new QLineEdit, *pc = new QLineEdit, *tool = new QLineEdit;
     QPlainTextEdit *output = terminal();
     QProcess *runner = new QProcess(this);
     void report() {

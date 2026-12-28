@@ -126,12 +126,10 @@
     function uart(g, w, [clockMHz, target, samples]) {
         const divider = Math.max(1, Math.round(clockMHz * 1e6 / (samples * target)));
         const bit = divider * samples / (clockMHz * 1e6);
-        // 固定展示 0x53 的 8N1 帧，数据从低位开始。空闲和停止位为高电平。
-        const bits = [0, ...Array.from({length: 8}, (_, i) => (0x53 >> i) & 1), 1];
-        const start = 49, right = w - 32, dx = (right - start) / bits.length, high = 92, low = 154;
-        heading(g, w, 'UART 8N1 示例', '0x53    低位先发');
-        signalGrid(g, start, right, high, low, bits.length);
-        for (let i = 0; i < bits.length; ++i) {
+        const start = 49, right = w - 32, dx = (right - start) / 10, high = 92, low = 154;
+        heading(g, w, 'UART 8N1 帧结构', '低位先发');
+        signalGrid(g, start, right, high, low, 10);
+        for (let i = 0; i < 10; ++i) {
             const x = start + i * dx, center = x + dx / 2;
             const tint = !i ? orange : i === 9 ? blue : dim;
             const title = !i ? '起始' : i === 9 ? '停止' : 'D' + (i - 1);
@@ -140,19 +138,13 @@
                 g.fillRect(x, 48, dx, 147);
             }
             label(g, title, center, 61, tint, 'center', 12, dx - 3);
-            label(g, String(bits[i]), center, 182, tint === dim ? ink : tint, 'center', 14, dx, true);
+            label(g, !i ? '0' : i === 9 ? '1' : '0/1', center, 182, tint === dim ? ink : tint, 'center', 13, dx - 3, true);
         }
-        pen(g, mint, 2.4);
-        g.moveTo(start - 12, high);
-        bits.forEach((value, i) => {
-            const x = start + i * dx, y = value ? high : low;
-            g.lineTo(x, y);
-            g.lineTo(x + dx, y);
-        });
-        g.lineTo(right + 12, high);
-        g.stroke();
-        bits.forEach((value, i) => dot(g, start + (i + .5) * dx, value ? high : low,
-            !i ? orange : i === 9 ? blue : mint, 3.3));
+        line(g, start - 12, high, start, high, orange, 2.4);
+        line(g, start, high, start, low, orange, 2.4);
+        line(g, start, low, start + dx, low, orange, 2.4);
+        line(g, right - dx, high, right + 12, high, blue, 2.4);
+        ruler(g, start + dx, right - dx, 133, '8 数据位    ' + duration(bit * 8), mint);
         foot(g, w, ['位时间    ' + duration(bit), mint], ['帧时间    ' + duration(bit * 10), blue]);
     }
 

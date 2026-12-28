@@ -3,6 +3,11 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const api = window.chrome.webview;
+    const mac = api.platform === 'mac';
+    window.wtKeys = {
+        pressed: event => event.ctrlKey || (mac && event.metaKey),
+        label: text => mac ? text.replace(/\bCtrl\b/g, '⌘').replace(/\bAlt\b/g, '⌥') : text
+    };
     const post = (type, props = {}) => api.postMessage({type, ...props});
     // 只记录内嵌脚本位置，不转发错误原文、堆栈或 Promise 的值。
     window.addEventListener('error', e => post('diagnostics', {
@@ -61,7 +66,7 @@
     const dialog = $('connection');
     const modes = {
         auto: '自动解析', text: '文本遥测', template: '文本模板', justfloat: 'JustFloat',
-        power: '电源监测板', binary: '自定义二进制', 'modbus-rtu': 'Modbus RTU',
+        binary: '自定义二进制', 'modbus-rtu': 'Modbus RTU',
         'modbus-ascii': 'Modbus ASCII', 'modbus-tcp': 'Modbus TCP'
     };
 
@@ -243,7 +248,7 @@
                     button.focus();
                 }
                 copied = button.querySelector('span');
-                copied.textContent = ok ? '已复制' : '已选中，按 Ctrl+C 复制';
+                copied.textContent = ok ? '已复制' : wtKeys.label('已选中，按 Ctrl+C 复制');
                 if (ok) copyTimer = setTimeout(resetCopy, 1800);
             };
         }
@@ -404,7 +409,7 @@
         if (connect.classList.contains('live') !== serial) {
             connect.classList.toggle('live', serial);
             connect.querySelector('span').textContent = serial ? '断开串口' : '串口设置';
-            connect.title = serial ? '断开当前串口 · F5' : '选择串口与通信参数 · Ctrl+B';
+            connect.title = serial ? '断开当前串口 · F5' : wtKeys.label('选择串口与通信参数 · Ctrl+B');
             setIcon(connect.firstElementChild, serial ? 'stop' : 'plug');
         }
         dialog.querySelector('fieldset').disabled = s.active || s.replay;
@@ -414,7 +419,7 @@
         if (hint.textContent !== waiting) hint.textContent = waiting;
         $('record').disabled = (!s.ready && !s.recording) || s.replay;
         $('record').classList.toggle('on', s.recording);
-        $('record').title = (s.recording ? '停止录制' : '录制') + ' · Ctrl + R';
+        $('record').title = (s.recording ? '停止录制' : '录制') + wtKeys.label(' · Ctrl + R');
         $('record').querySelector('span').textContent = s.recording ? '停止录制' : '录制';
         $('mode').value = s.mode;
         $('mode').disabled = $('editProtocol').disabled = s.replay;
@@ -428,6 +433,9 @@
 
     document.addEventListener('keydown', e => {
         if (e.defaultPrevented || e.repeat || e.isComposing || document.querySelector('dialog[open]')) return;
+        const command = wtKeys.pressed(e);
+        // Option + 数字在 macOS 上可能输入符号，优先采用数字键的物理位置。
+        const digit = mac && /^Digit[1-4]$/.test(e.code) ? e.code.slice(-1) : e.key;
         if (e.key === 'Escape') {
             if (!$('channelList').hidden) $('channelList').hidden = true;
             else if (!panes.escape()) {
@@ -436,24 +444,24 @@
                 else if (panes.view === 'serialRate') screen('tools');
                 else screen('terminal');
             }
-        } else if (e.ctrlKey && e.shiftKey && e.code === 'KeyL' && !state.replay) {
+        } else if (command && e.shiftKey && e.code === 'KeyL' && !state.replay) {
             $('clearAll').showModal();
-        } else if (e.ctrlKey && e.code === 'KeyO') post('open');
-        else if (e.ctrlKey && e.code === 'KeyN') post('newSession');
-        else if (e.ctrlKey && e.code === 'KeyJ') {
+        } else if (command && e.code === 'KeyO') post('open');
+        else if (command && e.code === 'KeyN') post('newSession');
+        else if (command && e.code === 'KeyJ') {
             if (studio.page === 1) screen('terminal');
             else page(1);
-        } else if (e.ctrlKey && e.key === 'Enter' && studio.page === 1 && !studio.leaving &&
+        } else if (command && e.key === 'Enter' && studio.page === 1 && !studio.leaving &&
                    $('panels').dataset.screen === 'studio' && state.ready && !state.replay &&
                    e.target.matches('#formContent textarea:not([readonly]):not(:disabled)')) post('transmit');
-        else if (e.ctrlKey && e.code === 'KeyB') {
+        else if (command && e.code === 'KeyB') {
             if (state.active) toast('请先断开当前连接，再配置串口');
             else openConnection();
         }
         else if (e.key === 'F1') $('help').click();
         else if (e.key === 'F5') toggleCurrent();
-        else if (e.ctrlKey && e.code === 'KeyR') $('record').click();
-        else if (e.ctrlKey && e.code === 'KeyF') {
+        else if (command && e.code === 'KeyR') $('record').click();
+        else if (command && e.code === 'KeyF') {
             const view = $('panels').dataset.screen;
             if (!channels.current && !['terminal','tools','mqtt'].includes(view)) screen('terminal');
             panes.revealSearch();
@@ -461,11 +469,11 @@
                 view === 'mqtt' ? (mqtt.broker.visible ? 'mqServerSearch' : 'mqSearch') : 'search');
             field.focus();
             field.select();
-        } else if (e.altKey && ['1','2','3','4'].includes(e.key)) {
-            if (e.key === '4') page(5,2);
+        } else if (e.altKey && ['1','2','3','4'].includes(digit)) {
+            if (digit === '4') page(5,2);
             else {
                 screen('terminal');
-                panes.set(['split','scope','axis'][Number(e.key)-1]);
+                panes.set(['split','scope','axis'][Number(digit)-1]);
             }
         } else return;
         e.preventDefault();
@@ -532,5 +540,14 @@
     });
     setInterval(updateAngles, 1000);
     screen('terminal', false);
+    if (mac) {
+        document.documentElement.dataset.os = 'mac';
+        for (const attr of ['title', 'placeholder', 'aria-label']) {
+            for (const node of all('[' + attr + '*="Ctrl"]'))
+                node.setAttribute(attr, wtKeys.label(node.getAttribute(attr)));
+        }
+        for (const node of all('kbd')) node.textContent = wtKeys.label(node.textContent);
+        text('cliExample', '应用包的 Contents/MacOS 目录运行 ./WaveTrace-cli list');
+    }
     post('ready');
 })();

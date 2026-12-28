@@ -11,7 +11,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.1.0</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.1.1</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <div class="about-menu">
@@ -50,6 +50,7 @@
     <div class="update-actions">
       <label><input type="checkbox" id="updateAuto">启动时检查更新</label>
       <button id="updateCheck">检查更新</button>
+      <button id="updateReleases" hidden>发布页</button>
       <button id="updateDownload" class="primary" hidden>下载安装包</button>
       <button id="updateCancel" hidden>取消</button>
       <button id="updateFolder" hidden>打开目录</button>
@@ -198,9 +199,9 @@
   <section id="ble" class="channel" aria-label="蓝牙 BLE 调试">
     <aside class="mq-sidebar">
       <div class="ch-title"><h2>蓝牙 BLE</h2></div>
-      <label class="ch-field">已配对设备
-        <span class="ch-row"><select id="bleDevice" aria-label="已配对设备"></select>
-          <button id="bleRefresh" class="icon" aria-label="刷新已配对设备" title="刷新已配对设备"><i data-icon="refresh"></i></button></span>
+      <label class="ch-field">蓝牙设备
+        <span class="ch-row"><select id="bleDevice" aria-label="蓝牙设备"></select>
+          <button id="bleRefresh" class="icon" aria-label="刷新蓝牙设备" title="刷新蓝牙设备"><i data-icon="refresh"></i></button></span>
       </label>
       <div class="ch-row ch-ble-actions">
         <select id="blePreset" aria-label="服务预设">
@@ -330,7 +331,7 @@
         <details id="quickCheck" hidden>
         <summary>快速核对 CRC-16、CRC-32 和 LRC</summary>
         <label for="bytes">HEX 字节流<span id="byteSize"></span></label>
-        <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840">01 03 00 00 00 0A</textarea>
+        <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840"></textarea>
         <button class="primary" id="calc">计算校验值</button>
         <dl class="checks">
           <dt>CRC-16 / Modbus <small>低字节在前</small></dt><dd id="crc16">—</dd>
@@ -412,7 +413,7 @@
       <h2><i data-icon="speed"></i>串口速率</h2>
       <span class="tag">RS-485 · RS-422 · RS-232 · UART</span>
       <div class="spacer"></div>
-      <button class="quiet" id="rateReset"><i data-icon="reset"></i>恢复示例</button>
+      <button class="quiet" id="rateReset"><i data-icon="reset"></i>重置参数</button>
       <button id="rateRead" title="只读取终端中的波特率和帧格式"><i data-icon="plug"></i>读取终端参数</button>
       <button class="icon" data-screen="tools" title="返回工具箱 · Esc" aria-label="返回工具箱"><i data-icon="close"></i></button>
     </div>
@@ -468,17 +469,17 @@
               </table>
             </div>
           </div>
-          <p id="rateEmpty" hidden>请检查左侧参数，修正后会自动计算。</p>
+          <p id="rateEmpty" hidden>填写报文长度和串口参数后自动计算。</p>
           <details id="rateWire">
             <summary>走线延迟与实测速率</summary>
             <div class="rate-fields">
-              <label>单程线长 (m)<input type="number" id="rateLength" min="0" max="100000" step="any" value="100" required></label>
-              <label>单位延迟 (ns/m)<input type="number" id="rateDelay" min="0.001" max="10000" step="any" value="5" required></label>
-              <label>实测位宽 (µs)<input type="number" id="rateWidth" min="0.001" max="1000000" step="any" placeholder="例如 104.17"></label>
+              <label>单程线长 (m)<input type="number" id="rateLength" min="0" max="100000" step="any" placeholder="选填" required></label>
+              <label>单位延迟 (ns/m)<input type="number" id="rateDelay" min="0.001" max="10000" step="any" placeholder="选填" required></label>
+              <label>实测位宽 (µs)<input type="number" id="rateWidth" min="0.001" max="1000000" step="any" placeholder="选填"></label>
             </div>
             <p id="rateMeasured" role="status"></p>
-            <p>单位延迟请查线缆或 PCB 资料，默认值仅作示例。单程延迟单独列出，未加到每轮耗时中。RS-485 能否稳定通信还取决于收发器、终端匹配、分支和干扰。</p>
-            <p>可让设备发送 0x55，用示波器量数据位内相邻翻转沿的间隔。1,000,000 ÷ 位宽 (µs) 就是估算的 bps。</p>
+            <p>单位延迟请查线缆或 PCB 资料。单程延迟单独列出，未加到每轮耗时中。RS-485 能否稳定通信还取决于收发器、终端匹配、分支和干扰。</p>
+            <p>用示波器测量单个数据位的宽度。1,000,000 ÷ 位宽 (µs) 就是估算的 bps。</p>
           </details>
         </div>
       </div>
@@ -572,7 +573,7 @@
 <dialog id="mqSubscription">
   <form id="mqSubForm">
     <div class="mq-heading"><h2>添加订阅</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
-    <div class="mq-row"><input id="mqFilter" placeholder="例如 wavetrace/+/temperature" aria-label="主题过滤器" required maxlength="1024">
+    <div class="mq-row"><input id="mqFilter" placeholder="输入订阅主题或过滤器" aria-label="主题过滤器" required maxlength="1024">
       <select id="mqSubQos" aria-label="订阅 QoS"><option value="0">QoS 0</option><option value="1">QoS 1</option><option value="2">QoS 2</option></select>
     </div>
     <p>+ 匹配一层主题，# 匹配其余层级。连接后自动订阅。</p>
@@ -625,9 +626,9 @@
     <button id="acceptLogs" class="primary">同意并开启</button>
   </div>
 </dialog>
-<dialog id="guide">
-  <div class="bar"><h2><i data-icon="help"></i>使用指南</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
-  <div class="connection-body">
+<dialog id="guide" aria-labelledby="guideTitle">
+  <div class="bar"><h2 id="guideTitle"><i data-icon="help"></i>使用指南</h2><div class="spacer"></div><button class="icon close" title="关闭"><i data-icon="close"></i></button></div>
+  <div class="connection-body" tabindex="0">
     <h3>本机数据共享与操作日志</h3>
     <p>点击顶栏「共享」，选择原始数据、解析结果或同时提供两者。把连接地址复制给可信的本机程序即可实时订阅，停止后地址失效。</p>
     <p>点击版本号旁的「关于」可开启或关闭本地操作日志、打开目录或导出最近 7 天的日志。</p>
@@ -637,11 +638,12 @@
     <p>点击图表标题栏的直尺，拖动参考线测量时间、幅值、角度偏差或频率差。频谱默认自动估算采样率。若串口分批到达，请在频谱设置中填写设备实际采样率。</p>
     <p>每个新终端默认只显示收发记录。点「波形」「姿态」或「频谱」展开图表，点对应标题栏的调节按钮进入波形分析、姿态映射或频谱分析设置。</p>
     <p>点收发记录的时钟按钮显示或隐藏时间，原始时间仍保留在报文详情中。单击采样点可定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。</p>
+    <p>在解析设置粘贴一条收到的指令，或双击报文后选「协议预览」。文本模板可从指令提取数值。自定义二进制可按指令分字节，再按设备协议调整字段、字节序和校验。</p>
     <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。搜索「485」打开串口速率，按报文长度和等待时间估算传输周期。</p>
     <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。顶栏的＋可另开窗口并行调试。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>
-    <p>在「工具箱 → 点阵字库」中，右侧的「取模演示」会连续扫完整张 16 × 16 点阵。点击「序号」可同时查看 32 个字节的位置和组内走向。</p>
+    <p>在「工具箱 → 点阵字库」中，右侧的「扫描顺序」显示当前取模方式。点击「序号」可同时查看 16 × 16 网格中 32 个字节的位置和组内走向。</p>
     <h3>本机命令行</h3>
     <label class="mq-row">当前窗口
       <select id="cliAccess" aria-label="命令行访问权限" disabled>
@@ -649,7 +651,7 @@
       </select>
       <code id="cliWindow" style="user-select:text; overflow-wrap:anywhere"></code>
     </label>
-    <p>新窗口默认允许本机命令行切换工具、连接设备和发送数据。可将当前窗口改为只读或关闭访问。在程序目录运行 WaveTrace-cli.exe list 查看窗口，使用 settings 查询各工具设置。</p>
+    <p>新窗口默认允许本机命令行切换工具、连接设备和发送数据。可将当前窗口改为只读或关闭访问。在<span id="cliExample">程序目录运行 WaveTrace-cli.exe list</span> 查看窗口，使用 settings 查询各工具设置。</p>
     <h3>快捷键</h3>
     <div id="shortcuts"></div>
   </div>

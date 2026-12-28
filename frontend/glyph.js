@@ -1,4 +1,4 @@
-// 独立的 16 × 16 取模演示。走向来自实际打包器，演示不读写用户在编辑的字形。
+// 16 × 16 扫描顺序来自实际打包器，预览不读写用户在编辑的字形。
 (() => {
     'use strict';
     const directions = [
@@ -16,7 +16,7 @@
         return el;
     }
 
-    // 用相同的 16 × 16 网格演示连续取满一行（列）和每 8 点切换的区别。
+    // 用相同的 16 × 16 网格标出连续取满一行（列）和每 8 点切换的区别。
     function diagram(index) {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 36 36');
@@ -104,14 +104,14 @@
                 mode.setAttribute('aria-pressed', String(show));
             };
             mode.setAttribute('aria-pressed', 'false');
-            this.toggle = iconButton('pause', '暂停演示');
+            this.toggle = iconButton('pause', '暂停扫描');
             this.toggle.onclick = () => {
                 this.userPaused = !this.paused;
                 this.play(!this.userPaused);
             };
-            const replay = iconButton('reset', '从头演示');
+            const replay = iconButton('reset', '从头扫描');
             replay.onclick = () => { this.userPaused = false; this.startOver(); this.play(true); };
-            heading.append(element('strong', '', '取模演示'), mode, this.toggle, replay);
+            heading.append(element('strong', '', '扫描顺序'), mode, this.toggle, replay);
 
             const area = element('div', 'scan-area');
             const board = element('div', 'scan-board');
@@ -175,7 +175,7 @@
 
         play(playing) {
             this.paused = !playing;
-            this.toggle.title = playing ? '暂停演示' : '继续演示';
+            this.toggle.title = playing ? '暂停扫描' : '继续扫描';
             this.toggle.setAttribute('aria-label', this.toggle.title);
             setIcon(this.toggle.firstChild, playing ? 'pause' : 'play');
             this.schedule();

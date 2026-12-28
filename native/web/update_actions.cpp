@@ -74,6 +74,9 @@ void SessionBridge::updateAction(const QJsonObject &request) {
         updater->check(false);
     } else if (action == "cancel") {
         updater->cancel();
+    } else if (action == "releases" && phase == "error") {
+        if (!QDesktopServices::openUrl(QUrl("https://github.com/ZakwaniL/WaveTrace/releases/latest")))
+            notice("无法打开 GitHub 发布页。");
     } else if (action == "download" && phase == "available") {
         // 目录必须由本机选择，网页不能指定下载地址、保存路径或启动命令。
         const QString location = QFileDialog::getExistingDirectory(
