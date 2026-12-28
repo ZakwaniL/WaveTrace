@@ -19,7 +19,11 @@
 namespace EdaCpp {
 namespace {
 using Object = QJsonObject;
-const QStringList formats{"kicad", "altium", "cadence", "step", "obj", "source"};
+const QStringList formats{"kicad",
+#ifdef Q_OS_WIN
+                          "altium",
+#endif
+                          "cadence", "step", "obj", "source"};
 Object error(const QString &msg) { return {{"ok", false}, {"message", msg}}; }
 
 void send(Object event) {
@@ -60,6 +64,7 @@ Object merge(const Job &job, const QString &input) {
 }
 
 Object convert(const Job &job, const QString &format, const QJsonArray &input, int parallel) {
+    if (!hasAltium && format == "altium") return error(altiumUnavailable);
     if (!formats.contains(format) || input.isEmpty() || input.size() > 1000)
         return error("请选择导出格式和 1 至 1000 个料号");
     if ((format == "altium" && !job.symbol && !job.footprint) ||

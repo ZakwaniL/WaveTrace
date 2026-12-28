@@ -37,6 +37,10 @@ struct Tools {
 // Run only the specific SPB binaries in a local installation the user selected.
 // Neither the process search path nor the export folder is used for discovery.
 Tools locate(const QString &folder) {
+#ifndef Q_OS_WIN
+    Q_UNUSED(folder);
+    return {};
+#else
     if (folder.isEmpty() || !QDir::isAbsolutePath(folder)) return {};
     const QString root = QFileInfo(folder).canonicalFilePath();
     if (root.isEmpty() || root.startsWith("//") || QDir(root).isRoot()
@@ -49,6 +53,7 @@ Tools locate(const QString &folder) {
     };
     return {root, file("tools/bin/tclsh.exe"), file("tools/bin/orDb_Dll_Tcl64.dll"),
             file("tools/capture/tclscripts/capDB/olb.xsd"), file("tools/bin/allegro.exe")};
+#endif
 }
 
 bool invoke(const Tools &tools, const QString &exe, const QStringList &arguments,
@@ -218,8 +223,15 @@ QJsonObject writeCadence(const Job &job, const QList<Part> &parts) {
     QElapsedTimer clock;
     clock.start();
     auto remaining = [&]() { return 220000 - int(clock.elapsed()); };
+#ifdef Q_OS_WIN
+    constexpr bool sourceOnly = false;
     if ((job.symbol && !tools.capture()) || (job.footprint && !tools.pcb()))
         note("未找到所需 Cadence SPB 工具，仅生成导入源文件，未完成二进制库转换");
+#else
+    constexpr bool sourceOnly = true;
+    if (job.symbol || job.footprint)
+        note("仅导出 Cadence 导入源文件，未生成二进制库。请参照 README.txt 在 Windows 中使用 SPB 导入");
+#endif
     CaptureXml xml(job.library);
     QList<const Part *> symbols;
     QJsonArray models;
@@ -269,7 +281,7 @@ QJsonObject writeCadence(const Job &job, const QList<Part> &parts) {
         if (!pkg.stencil.isEmpty())
             note(part.id+" 含独立钢网开窗，请将 paste.dxf 的轮廓按毫米导入对应的钢网层并填充");
         if (!tools.pcb()) {
-            failed.append(part.id);
+            if (!sourceOnly) failed.append(part.id);
         } else if (!compilePackage(tools, pkg, name, destination, remaining())) {
             fail(part,"Allegro 未完成封装或焊盘生成，请检查许可证和 SPB 版本");
         }
@@ -282,7 +294,7 @@ QJsonObject writeCadence(const Job &job, const QList<Part> &parts) {
             compileXml(tools,bytes,folder.filePath(job.library+".olb"),remaining());
         if (!saved) note("无法写入 Capture Library XML");
         else if (tools.capture() && !built) note("Capture 库生成或引脚回读校验失败，已保留 XML");
-        if (!built)
+        if (!saved || (!sourceOnly && !built))
             for (const auto *part : symbols) failed << part->id;
     }
     if (!models.isEmpty()) {

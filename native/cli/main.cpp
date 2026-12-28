@@ -12,6 +12,9 @@
 #include <cstdio>
 #ifdef Q_OS_WIN
 #include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include <QFileInfo>
+#include <QProcess>
 #endif
 
 namespace {
@@ -68,6 +71,7 @@ int fail(const QString &error) {
 }
 
 int newWindow() {
+#ifdef Q_OS_WIN
     const auto dir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString();
     const auto exe = dir + L"\\WaveTrace.exe";
     auto args = L"\"" + exe + L"\" --cli-session";
@@ -81,6 +85,24 @@ int newWindow() {
     const auto pid = child.dwProcessId;
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
+#elif defined(Q_OS_MACOS)
+    // Launch the executable inside this exact bundle. Launch Services may otherwise
+    // reuse a window from another installation and cannot supply our child's PID.
+    const QDir dir(QCoreApplication::applicationDirPath());
+    const QFileInfo exe(dir.filePath("WaveTrace"));
+    if (!exe.isFile() || !exe.isExecutable() || exe.isSymLink())
+        return fail("找不到同目录下的 WaveTrace 主程序");
+    QProcess child;
+    child.setProgram(exe.absoluteFilePath());
+    child.setArguments({"--cli-session"});
+    child.setWorkingDirectory(dir.absolutePath());
+    child.setStandardInputFile(QProcess::nullDevice());
+    child.setStandardOutputFile(QProcess::nullDevice());
+    child.setStandardErrorFile(QProcess::nullDevice());
+    qint64 pid = 0;
+    if (!child.startDetached(&pid) || pid <= 0)
+        return fail("无法启动同目录下的 WaveTrace 主程序");
+#endif
     QElapsedTimer elapsed;
     elapsed.start();
     while (elapsed.elapsed() < 20000) {

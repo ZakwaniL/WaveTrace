@@ -1,5 +1,3 @@
-#include "protocol/checksum.h"
-#include <cmath>
 #include "window.h"
 #include "widgets_p.h"
 #include "web/web_dialog.h"
@@ -18,8 +16,6 @@ QWidget *Workbench::player() {
     r->addStretch();
     auto open = button("打开录制", "primary");
     r->addWidget(open);
-    auto sample = button("电压跌落样例");
-    r->addWidget(sample);
     l->addWidget(traceName =
                      new QLabel("WTR 包含时间戳和协议快照，CSV 使用收发记录时间，BIN 需要指定模拟速率。"));
     auto controls = row(l);
@@ -51,37 +47,6 @@ QWidget *Workbench::player() {
         }
     });
     connect(save, &QPushButton::clicked, this, &Workbench::saveSlice);
-    connect(sample, &QPushButton::clicked, this, [this] {
-        QTemporaryDir tmp;
-        Recorder writer;
-        auto path = tmp.filePath("电源监测板.wtr");
-        if (!writer.start(path, {{"example", true}}).isEmpty())
-            return;
-        for (int n = 0; n < 151; n++) {
-            int v = n == 43 ? 2780 : n == 44 ? 3100 : 3300 + int(10 * std::sin(n * .3));
-            auto b = QByteArray::fromHex("AA5504");
-            b += char(n);
-            b += char(v);
-            b += char(v >> 8);
-            b += char(v < 3000);
-            auto crc = wt_modbus_crc(b.constData(), b.size());
-            b += char(crc);
-            b += char(crc >> 8);
-            writer.append({1780000000000LL + n * 40, "RX", b, {}});
-            if (n == 43)
-                writer.append({1780000000000LL + n * 40, "MARK", {}, "第 43 号帧 · 电压 2.780 V"});
-        }
-        if (writer.finish().isEmpty()) {
-            loadTrace(path);
-            if (replay && trace.size() == 152) {
-                seek(152);
-                split = true;
-                navigate(Analysis);
-                analysis->selectFrame(44);
-                reveal(44);
-            }
-        }
-    });
     replayBar = card();
     auto bar = new QHBoxLayout(replayBar);
     bar->setContentsMargins(10, 8, 10, 8);
@@ -177,18 +142,14 @@ void Workbench::loadTrace(const QString &path) {
     automation->stop();
     loop->setChecked(false);
     savedProject = project();
-    // 分帧规则来自录制时的通信方式。CSV、BIN 和样例按连续字节流回放。
+    // 分帧规则来自录制时的通信方式。CSV 和 BIN 按连续字节流回放。
     replayTransport = cfg.value("source").toString();
     if (cfg.contains("protocol"))
         protocol->setSettings(cfg["protocol"].toObject());
-    if (cfg["example"].toBool())
-        protocol->setMode("power");
     if (cfg.contains("encoding"))
         encoding->setCurrentText(cfg["encoding"].toString());
     if (cfg.contains("display"))
         viewMode->setCurrentText(cfg["display"].toString());
-    if (cfg["example"].toBool())
-        viewMode->setCurrentText("HEX");
     parser->setCurrentIndex(modes.indexOf(protocol->mode()));
     clearSession();
     trace = std::move(events);

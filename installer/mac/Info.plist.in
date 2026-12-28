@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleExecutable</key><string>WaveTrace</string>
+    <key>CFBundleIdentifier</key><string>com.zakwanil.WaveTrace</string>
+    <key>CFBundleName</key><string>WaveTrace</string>
+    <key>CFBundleIconFile</key><string>WaveTrace.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>${PROJECT_VERSION}</string>
+    <key>CFBundleVersion</key><string>${PROJECT_VERSION}</string>
+    <key>LSMinimumSystemVersion</key><string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>搜索并连接你选择的蓝牙设备以收发数据。</string>
+    <key>NSBluetoothPeripheralUsageDescription</key><string>与选定的蓝牙设备通信。</string>
+    <key>NSLocalNetworkUsageDescription</key><string>连接局域网内的设备，或按你的设置提供本机 MQTT 服务。</string>
+</dict>
+</plist>

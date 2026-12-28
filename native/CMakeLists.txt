@@ -114,9 +114,15 @@ if(MINGW)
         "$<$<NOT:$<CONFIG:Release>>:WAVETRACE_MQTT_BIN=\"$<TARGET_FILE_DIR:Qt6::Core>\">")
 endif()
 
-if(WIN32)
+if(WIN32 OR APPLE)
     target_compile_definitions(WaveTrace PRIVATE WAVETRACE_CLI)
     target_sources(WaveTrace PRIVATE cli/ipc.h cli/ipc.cpp cli/control.h cli/control.cpp)
+endif()
+if(APPLE)
+    target_sources(WaveTrace PRIVATE cli/ipc_mac.cpp cli/ipc_mac.h web/web_host.h web/web_host_mac.mm)
+    set_source_files_properties(web/web_host_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
+if(WIN32)
     target_sources(WaveTrace PRIVATE windows.rc transport/winble.h transport/winble.cpp
                    web/web_host.h web/web_host.cpp)
     # Ninja 增量构建时显式跟踪 windres 引用的文件，确保 EXE 属性与发布版本一致。

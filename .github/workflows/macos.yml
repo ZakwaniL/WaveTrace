@@ -1,0 +1,64 @@
+name: macOS packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/macos-1.1.0]
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      QT_VERSION: '6.10.2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Native libraries
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          brew install ninja hidapi mosquitto
+      - name: Qt SDK
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: 'qtconnectivity qtserialbus qtserialport qtwebsockets'
+          cache: true
+      - name: Qt MQTT
+        run: |
+          git clone --depth 1 --branch "v$QT_VERSION" https://github.com/qt/qtmqtt.git "$RUNNER_TEMP/qtmqtt"
+          qt-cmake -S "$RUNNER_TEMP/qtmqtt" -B "$RUNNER_TEMP/mqtt-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+            -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/mqtt-build" --parallel 3
+          cmake --install "$RUNNER_TEMP/mqtt-build"
+      - name: Build WaveTrace
+        run: |
+          qt-cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+            -DHID_INCLUDE="$(brew --prefix hidapi)/include" -DHID_LIB="$(brew --prefix hidapi)/lib/libhidapi.dylib"
+          cmake --build build/mac --parallel 3 -- -k 15
+      - name: Deploy and sign app
+        run: bash installer/mac/package.sh build/mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WaveTrace-macOS-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

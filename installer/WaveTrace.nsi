@@ -37,7 +37,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "WaveTrace 已安装"
-!define MUI_FINISHPAGE_TEXT "你可以从开始菜单打开 WaveTrace。没有开发板时，进入「工具箱 → 录制与回放」查看电压跌落样例。"
+!define MUI_FINISHPAGE_TEXT "你可以从开始菜单打开 WaveTrace，在终端连接设备，或从工具箱打开已有录制。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\WaveTrace.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "启动 WaveTrace"
 !define MUI_FINISHPAGE_SHOWREADME

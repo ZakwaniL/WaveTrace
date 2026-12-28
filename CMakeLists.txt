@@ -9,6 +9,11 @@ if(CMAKE_HOST_WIN32)
 endif()
 
 project(WaveTrace VERSION 1.1.0 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 17)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -30,7 +35,7 @@ target_link_libraries(WaveTrace PRIVATE
 )
 target_compile_definitions(WaveTrace PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 
-if(WIN32)
+if(WIN32 OR APPLE)
     add_executable(WaveTrace-cli native/cli/main.cpp native/cli/ipc.cpp native/cli/ipc.h)
     target_include_directories(WaveTrace-cli PRIVATE native)
     target_link_libraries(WaveTrace-cli PRIVATE Qt6::Core Qt6::Network Qt6::Mqtt)
@@ -41,6 +46,19 @@ if(WIN32)
         target_link_options(WaveTrace-cli PRIVATE "$<$<CONFIG:Release>:-Wl,-s>")
     endif()
     add_dependencies(WaveTrace WaveTrace-cli)
+endif()
+if(APPLE)
+    target_sources(WaveTrace-cli PRIVATE native/cli/ipc_mac.cpp)
+    target_link_libraries(WaveTrace-cli PRIVATE bsm)
+    target_link_libraries(WaveTrace PRIVATE bsm "-framework Cocoa" "-framework WebKit")
+    set_target_properties(WaveTrace PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/installer/mac/Info.plist.in")
+    add_custom_command(TARGET WaveTrace POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WaveTrace-cli>"
+                "$<TARGET_FILE_DIR:WaveTrace>" VERBATIM)
+endif()
+if(WIN32)
     target_link_libraries(WaveTrace PRIVATE setupapi bluetoothapis)
     add_custom_command(TARGET WaveTrace POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

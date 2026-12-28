@@ -2,6 +2,7 @@
 #include "library.h"
 #include "metadata.h"
 #include "cpp/shop.h"
+#include "cpp/types.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -142,6 +143,10 @@ void EdaService::state() {
             metadata->rememberProduct(id, links[id].toString());
     }
     respond("state", {{"engine", true}, {"temporary", temporary},
+                      {"altiumAvailable", EdaCpp::hasAltium},
+#ifndef Q_OS_WIN
+                      {"cadenceSourceOnly", true},
+#endif
                       {"watchPreferred", !temporary && QSettings().value("eda/watchEnabled", true).toBool()},
                       {"output", output}, {"cadenceRoot", cadenceRoot}, {"libraryPath", libraryPath},
                       {"rememberLibrary", rememberLibrary},
@@ -466,6 +471,10 @@ void EdaService::handle(const QJsonObject &request) {
         return chooseAppend();
     if (action == "chooseAppendLibrary")
         return chooseAppendLibrary(request["index"].toInt(-1));
+#ifndef Q_OS_WIN
+    if (action == "chooseCadence")
+        return error(action, "本平台仅导出 Cadence 导入源文件，生成最终库请在 Windows 中使用 SPB");
+#endif
     if (action == "chooseOutput" || action == "chooseCadence") {
         if (!chooseDirectory(action))
             canceled(action);

@@ -25,6 +25,10 @@
 #include <QTimer>
 #ifdef Q_OS_WIN
 #include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include <QSocketNotifier>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -51,15 +55,19 @@ QString programPath() {
 #endif
     for (const auto &dir : locations) {
         if (!QDir::isAbsolutePath(dir)) continue;
+#ifdef Q_OS_WIN
         const QFileInfo exe(QDir(dir).filePath("mosquitto.exe"));
-        if (exe.isFile() && !exe.isSymLink()) return exe.absoluteFilePath();
+#else
+        const QFileInfo exe(QDir(dir).filePath("mosquitto"));
+#endif
+        if (exe.isFile() && exe.isExecutable() && !exe.isSymLink()) return exe.absoluteFilePath();
     }
     return {};
 }
 
 bool save(const QString &path, const QByteArray &data) {
     QFile file(path);
-    return file.open(QIODevice::WriteOnly | QIODevice::NewOnly) &&
+    return file.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner) &&
            file.write(data) == data.size() && file.flush();
 }
 
@@ -112,6 +120,47 @@ public:
 #endif
 } // namespace
 
+#ifdef Q_OS_MACOS
+// The parent keeps the worker's stdin open. EOF is delivered even if the GUI
+// crashes or is force-quit. Only the bundled broker and fixed config are run.
+int MqttBroker::runWorker() {
+    const auto program = programPath();
+    const QDir dir = QDir::current();
+    const QFileInfo config(dir.filePath("broker.conf"));
+    struct stat info{};
+    if (program.isEmpty() || fstat(STDIN_FILENO, &info) != 0 ||
+        (!S_ISFIFO(info.st_mode) && !S_ISSOCK(info.st_mode)) ||
+        !dir.dirName().startsWith("WaveTrace-mqtt-") || dir.isRoot() ||
+        QFileInfo(dir.absolutePath()).dir().canonicalPath() != QDir::temp().canonicalPath() ||
+        !config.isFile() || config.isSymLink() || config.ownerId() != getuid())
+        return 2;
+    QProcess broker;
+    broker.setProcessChannelMode(QProcess::ForwardedChannels);
+    broker.setStandardInputFile(QProcess::nullDevice());
+    QSocketNotifier parentPipe(STDIN_FILENO, QSocketNotifier::Read);
+    QObject::connect(&parentPipe, &QSocketNotifier::activated, [] { QCoreApplication::quit(); });
+    QObject::connect(&broker, &QProcess::finished, [] { QCoreApplication::quit(); });
+    broker.start(program, {"-c", "broker.conf", "-v"});
+    if (!broker.waitForStarted(3000)) return 3;
+    if (broker.state() != QProcess::NotRunning)
+        QCoreApplication::exec();
+    if (broker.state() != QProcess::NotRunning) {
+        broker.terminate();
+        if (!broker.waitForFinished(1000)) {
+            broker.kill();
+            broker.waitForFinished(500);
+        }
+    }
+    // QTemporaryDir in the GUI normally removes these. In an abnormal shutdown
+    // remove only our two known files, never a tree supplied as an argument.
+    QFile::remove(dir.filePath("users"));
+    QFile::remove(config.absoluteFilePath());
+    QDir::setCurrent(QDir::tempPath());
+    QDir().rmdir(dir.absolutePath());
+    return broker.exitCode();
+}
+#endif
+
 struct MqttBroker::Impl {
     MqttBroker *owner;
     QString status = "stopped", host = local, username, password, error;
@@ -139,7 +188,9 @@ struct MqttBroker::Impl {
             fail("MQTT 服务启动超时，请检查监听地址和端口");
         });
         server.setProcessChannelMode(QProcess::MergedChannels);
+#ifndef Q_OS_MACOS
         server.setStandardInputFile(QProcess::nullDevice());
+#endif
         QObject::connect(&server, &QProcess::readyReadStandardOutput, broker, [this] { readLogs(); });
         QObject::connect(&server, &QProcess::errorOccurred, broker, [this](QProcess::ProcessError e) {
             if (e == QProcess::FailedToStart) fail("无法运行 Mosquitto，请检查安装文件及权限");
@@ -155,6 +206,10 @@ struct MqttBroker::Impl {
     ~Impl() {
         server.disconnect(owner);
         if (server.state() != QProcess::NotRunning) {
+#ifdef Q_OS_MACOS
+            server.closeWriteChannel();
+            if (server.waitForFinished(2500)) return;
+#endif
             server.kill();
             server.waitForFinished(1500);
         }
@@ -188,7 +243,11 @@ struct MqttBroker::Impl {
         if (server.state() == QProcess::NotRunning) return finish();
         status = "stopping";
         notify.start(0);
+#ifdef Q_OS_MACOS
+        server.closeWriteChannel();
+#else
         server.kill();
+#endif
     }
 
     void fail(const QString &message) {
@@ -224,8 +283,12 @@ struct MqttBroker::Impl {
                 return fail("请输入 1 至 1024 字节的有效密码");
         }
         const auto program = programPath();
-        if (program.isEmpty()) return fail("未找到 mosquitto.exe，请检查安装文件");
+        if (program.isEmpty()) return fail("未找到可执行的 Mosquitto，请检查安装文件及权限");
+#ifdef Q_OS_MACOS
+        server.setProgram(QCoreApplication::applicationFilePath());
+#else
         server.setProgram(program);
+#endif
         status = "starting";
         received = sent = 0;
         event("正在启动 MQTT 服务");
@@ -270,7 +333,11 @@ struct MqttBroker::Impl {
         if (!job->prepare(server)) return fail("无法为 MQTT 服务启用进程回收保护");
 #endif
         server.setWorkingDirectory(dir->path());
+#ifdef Q_OS_MACOS
+        server.setArguments({"--mqtt-worker"});
+#else
         server.setArguments({"-c", "broker.conf", "-v"});
+#endif
         server.start();
     }
 

@@ -3,6 +3,20 @@
 #include "types.h"
 #include "append.h"
 
+#ifndef Q_OS_WIN
+namespace EdaCpp {
+namespace {
+QJsonObject unsupported() {
+    return {{"ok", false}, {"success", 0}, {"message", altiumUnavailable}};
+}
+}
+QJsonObject writeAltium(const Job &, const QList<Part> &) { return unsupported(); }
+QJsonObject inspectAltium(const QString &) { return unsupported(); }
+QJsonObject mergeAltium(const Job &, const QString &) { return unsupported(); }
+bool Append::embeddedModels(const QString &) { throw QString::fromUtf8(altiumUnavailable); }
+bool Append::altium(const QString &, const QString &, const QString &) { throw QString::fromUtf8(altiumUnavailable); }
+} // namespace EdaCpp
+#else
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -1098,3 +1112,4 @@ QJsonObject mergeAltium(const Job &job, const QString &inputDir) {
     } catch (const QString &msg) { return failure(msg); }
 }
 } // namespace EdaCpp
+#endif

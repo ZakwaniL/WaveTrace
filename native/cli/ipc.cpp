@@ -10,19 +10,38 @@
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUuid>
+#ifdef Q_OS_WIN
 #include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include "ipc_mac.h"
+#include <time.h>
+#endif
 
 namespace WtCli {
+quint32 processId(const QString &id) {
+    static const QRegularExpression format(R"(\A([1-9][0-9]{0,9})-[a-f0-9]{32}\z)");
+    return format.match(id).captured(1).toUInt();
+}
+
 namespace {
 constexpr int maxRequest = 1024 * 1024;
 constexpr int maxReply = 8 * 1024 * 1024;
 constexpr int maxClients = 16;
 constexpr int maxLifetime = 5000;
-const QString pipeRoot = QStringLiteral("\\\\.\\pipe\\");
+qint64 nowMs() {
+#ifdef Q_OS_WIN
+    return qint64(GetTickCount64());
+#elif defined(Q_OS_MACOS)
+    return qint64(clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000);
+#endif
+}
 
 QJsonObject failure(const QString &error) {
     return {{"ok", false}, {"error", error}};
 }
+
+#ifdef Q_OS_WIN
+const QString pipeRoot = QStringLiteral("\\\\.\\pipe\\");
 
 QString prefix() {
     // Scope discovery to this installation. The prefix is not an authenticator.
@@ -30,11 +49,6 @@ QString prefix() {
     return "WaveTrace-cli-v1-" +
            QString::fromLatin1(QCryptographicHash::hash(path, QCryptographicHash::Sha256).toHex().left(16)) +
            "-";
-}
-
-DWORD processId(const QString &id) {
-    static const QRegularExpression format(R"(\A([1-9][0-9]{0,9})-[a-f0-9]{32}\z)");
-    return format.match(id).captured(1).toUInt();
 }
 
 struct Handle {
@@ -107,6 +121,7 @@ bool connectWindow(const QString &id, QLocalSocket *socket) {
     pipe.value = nullptr; // QLocalSocket owns it now.
     return true;
 }
+#endif
 
 QByteArray encode(const QJsonObject &data) {
     return QJsonDocument(data).toJson(QJsonDocument::Compact) + '\n';
@@ -136,7 +151,7 @@ void acceptRequest(QLocalSocket *socket, const QString &id, const Handler &handl
         const auto message = decode(socket->readAll()).object();
         const auto expires = message.value("expires").toInteger();
         if (message.value("window") != id || !message.value("request").isObject() ||
-            expires <= qint64(GetTickCount64())) {
+            expires <= nowMs()) {
             socket->abort();
             return;
         }
@@ -145,7 +160,7 @@ void acceptRequest(QLocalSocket *socket, const QString &id, const Handler &handl
         handler(message.value("request").toObject(),
                 [peer = QPointer<QLocalSocket>(socket), expires](QJsonObject data) {
                     if (!peer || peer->state() != QLocalSocket::ConnectedState ||
-                        peer->property("replied").toBool() || expires <= qint64(GetTickCount64()))
+                        peer->property("replied").toBool() || expires <= nowMs())
                         return;
                     peer->setProperty("replied", true);
                     auto line = encode(data);
@@ -168,10 +183,15 @@ Server::Server(QObject *parent) : QObject(parent), listener(new QLocalServer(thi
 bool Server::start(Handler handler) {
     if (!handler || listener->isListening())
         return false;
-    const auto id = QString::number(GetCurrentProcessId()) + "-" + QUuid::createUuid().toString(QUuid::Id128);
+    const auto id = QString::number(QCoreApplication::applicationPid()) + "-" + QUuid::createUuid().toString(QUuid::Id128);
+#ifdef Q_OS_WIN
     listener->setSocketOptions(QLocalServer::UserAccessOption);
+    const auto endpoint = prefix() + id;
+#elif defined(Q_OS_MACOS)
+    const auto endpoint = serverPath(id);
+#endif
     listener->setMaxPendingConnections(maxClients);
-    if (!listener->listen(prefix() + id))
+    if (endpoint.isEmpty() || !listener->listen(endpoint))
         return false;
     window = id;
     connect(listener, &QLocalServer::newConnection, this, [this, handler] {
@@ -193,6 +213,7 @@ QString Server::id() const {
     return window;
 }
 
+#ifdef Q_OS_WIN
 QStringList windows() {
     // The kernel removes a pipe when the last handle closes. There is no
     // editable registry of paths or stale on-disk window index to follow.
@@ -215,14 +236,15 @@ QStringList windows() {
     result.sort();
     return result;
 }
+#endif
 
 QJsonObject call(const QString &id, const QJsonObject &request, int timeoutMs) {
     if (!processId(id))
         return failure("无效的 WaveTrace 窗口 ID");
     if (timeoutMs <= 0)
         return failure("等待时间必须大于零");
-    const qint64 expires = qint64(GetTickCount64()) + qMin(timeoutMs, maxLifetime);
-    const auto remaining = [expires] { return qMax(0, int(expires - qint64(GetTickCount64()))); };
+    const qint64 expires = nowMs() + qMin(timeoutMs, maxLifetime);
+    const auto remaining = [expires] { return qMax(0, int(expires - nowMs())); };
     const auto line = encode({{"window", id}, {"expires", expires}, {"request", request}});
     if (line.size() > maxRequest)
         return failure("命令请求过大");

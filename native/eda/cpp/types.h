@@ -8,6 +8,13 @@
 #include <QStringList>
 
 namespace EdaCpp {
+#ifdef Q_OS_WIN
+inline constexpr bool hasAltium = true;
+#else
+inline constexpr bool hasAltium = false;
+#endif
+inline constexpr char altiumUnavailable[] = "Altium SchLib / PcbLib 读写需要 Windows 版，请改用 KiCad 元件库";
+
 // All geometry uses millimetres, X right and Y up, positive angles counterclockwise.
 // A pin starts at its connection point and points toward the symbol body.
 struct Pin {

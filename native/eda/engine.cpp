@@ -99,6 +99,8 @@ void EdaService::startEngine(const QString &action, const QJsonObject &request) 
         static const QStringList kinds{"schlib", "pcblib", "kicad_sym", "kicad_mod"};
         if (path.isEmpty() || !kinds.contains(QFileInfo(path).suffix().toLower()))
             return error(action, "请选择已索引的 Altium 或 KiCad 库文件");
+        if (!EdaCpp::hasAltium && !QFileInfo(path).suffix().startsWith("kicad_", Qt::CaseInsensitive))
+            return error(action, EdaCpp::altiumUnavailable);
         input["input"] = path;
     } else {
         const auto library = request["library"].toString().trimmed();
@@ -117,6 +119,8 @@ void EdaService::startEngine(const QString &action, const QJsonObject &request) 
             static const QStringList formats{"kicad", "altium", "cadence", "step", "obj", "source"};
             static const QRegularExpression id(R"(\AC[1-9][0-9]{0,9}\z)");
             const auto format = request["format"].toString();
+            if (!EdaCpp::hasAltium && format == "altium")
+                return error(action, EdaCpp::altiumUnavailable);
             const auto ids = request["ids"].toArray();
             if (ids.isEmpty() || ids.size() > 1000 || !formats.contains(format))
                 return error(action, "请选择导出格式以及 1 至 1000 个立创料号");

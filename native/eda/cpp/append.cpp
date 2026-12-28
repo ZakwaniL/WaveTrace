@@ -36,6 +36,7 @@ QJsonObject describe(const QDir &dir, const QString &format, const QString &name
         throw QString("目标目录已改变或不可用");
     if (!Append::validLibrary(name)) throw QString("已有库名称含不支持的字符，或超过 64 字");
     const bool ad = format == "altium";
+    if (ad && !hasAltium) throw QString::fromUtf8(altiumUnavailable);
     const auto base = dir.filePath(name);
     const auto sym = base + (ad ? ".SchLib" : ".kicad_sym");
     const auto pcb = base + (ad ? ".PcbLib" : ".pretty");
@@ -323,6 +324,7 @@ QJsonObject discoverAppendLibraries(const QString &directory) {
 
 QJsonObject appendLibrary(const Job &staged, const QString &format, const QString &targetDir,
                           const QJsonObject &expected) {
+    if (!hasAltium && format == "altium") return KiCad::failure(altiumUnavailable);
     if ((format != "kicad" && format != "altium") || !KiCad::validName(staged.library) ||
         !directory(targetDir) || !directory(staged.output) ||
         QFileInfo(targetDir).canonicalFilePath().compare(QFileInfo(staged.output).canonicalFilePath(),

@@ -7,6 +7,10 @@
 #include <windows.h>
 #include <msopc.h>
 #include <wrl/client.h>
+#elif defined(Q_OS_MACOS)
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QProcessEnvironment>
 #endif
 
 namespace EdaLibrary {
@@ -252,7 +256,40 @@ QByteArray readPart(IOpcFactory *factory, IOpcPartSet *parts, const wchar_t *nam
     return {};
 }
 
+#elif defined(Q_OS_MACOS)
+// Read just the two known XLSX members to stdout. Never extract paths from
+// the archive onto disk, execute formulas, or inherit user unzip options.
+QByteArray readPart(const QString &path, const QString &name) {
+    QProcess zip;
+    QProcessEnvironment env;
+    env.insert("PATH", "/usr/bin:/bin");
+    zip.setProcessEnvironment(env);
+    zip.setStandardInputFile(QProcess::nullDevice());
+    zip.setStandardErrorFile(QProcess::nullDevice());
+    QElapsedTimer elapsed;
+    elapsed.start();
+    zip.start("/usr/bin/unzip", {"-p", "-P", "", QFileInfo(path).absoluteFilePath(), name});
+    if (!zip.waitForStarted(2000)) return {};
+    QByteArray data;
+    while (zip.state() != QProcess::NotRunning) {
+        zip.waitForReadyRead(100);
+        data += zip.readAllStandardOutput();
+        if (data.size() > 2 * fileLimit || elapsed.elapsed() > 5000) {
+            zip.kill();
+            zip.waitForFinished(1000);
+            return {};
+        }
+    }
+    data += zip.readAllStandardOutput();
+    if (zip.exitStatus() != QProcess::NormalExit || zip.exitCode() || data.size() > 2 * fileLimit)
+        return {};
+    return data;
+}
+#endif
+
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 QJsonObject spreadsheet(const QString &path) {
+#ifdef Q_OS_WIN
     ComScope scope;
     ComPtr<IOpcFactory> factory;
     ComPtr<IStream> source;
@@ -266,9 +303,16 @@ QJsonObject spreadsheet(const QString &path) {
         FAILED(factory->ReadPackageFromStream(source.Get(), OPC_READ_DEFAULT, package.GetAddressOf())) ||
         FAILED(package->GetPartSet(parts.GetAddressOf())))
         return response(false, "无法读取 XLSX，请检查文件是否加密或另存为 CSV");
+    const auto strings = readPart(factory.Get(), parts.Get(), L"/xl/sharedStrings.xml");
+    const auto data = readPart(factory.Get(), parts.Get(), L"/xl/worksheets/sheet1.xml");
+#else
+    if (!QFileInfo(path).isFile() || !QFileInfo("/usr/bin/unzip").isExecutable())
+        return response(false, "无法读取 XLSX，请将 BOM 另存为 CSV 后导入");
+    const auto strings = readPart(path, "xl/sharedStrings.xml");
+    const auto data = readPart(path, "xl/worksheets/sheet1.xml");
+#endif
     const auto invalid = response(false, "工作表格式异常或过大，请将 BOM 单独另存为 CSV");
     QStringList shared;
-    const auto strings = readPart(factory.Get(), parts.Get(), L"/xl/sharedStrings.xml");
     if (!strings.isEmpty()) {
         QXmlStreamReader xml(strings);
         QString value;
@@ -285,7 +329,6 @@ QJsonObject spreadsheet(const QString &path) {
         if (xml.hasError())
             return invalid;
     }
-    const auto data = readPart(factory.Get(), parts.Get(), L"/xl/worksheets/sheet1.xml");
     if (data.isEmpty())
         return response(false, "未能读取 XLSX 的 sheet1，请另存为 CSV");
     QXmlStreamReader xml(data);
@@ -481,7 +524,7 @@ QJsonObject importList(const QString &path) {
     if (file.size() > fileLimit)
         return response(false, "文件超过 8 MiB，请分批导入");
     const auto ext = QFileInfo(path).suffix().toLower();
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     if (ext == "xlsx")
         return spreadsheet(path);
 #endif

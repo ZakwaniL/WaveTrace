@@ -20,7 +20,9 @@ signals:
 
 protected:
     bool event(QEvent *event) override;
+#ifdef Q_OS_WIN
     bool eventFilter(QObject *object, QEvent *event) override;
+#endif
 
 private:
     class State;

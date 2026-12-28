@@ -4,9 +4,13 @@
 #include "cli/control.h"
 #endif
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 #include "web/web_host.h"
+#ifdef Q_OS_WIN
 #include <windows.h>
+#else
+#include <QMessageBox>
+#endif
 
 namespace {
 QString resource(const QString &name) {
@@ -39,7 +43,7 @@ QString dashboardHtml() {
 #endif
 
 void Workbench::setupDashboard() {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     auto host = new WebHost(this);
     setCentralWidget(host);
     webSession = new SessionBridge(this);
@@ -52,9 +56,13 @@ void Workbench::setupDashboard() {
     connect(webSession, &SessionBridge::message, host, &WebHost::send);
     connect(host, &WebHost::failed, this, [this](const QString &reason) {
         webSession->setActive(false);
+#ifdef Q_OS_WIN
         const auto text =
             QStringLiteral("无法启动工作台，请检查 Microsoft Edge WebView2 运行时。\n") + reason;
         MessageBoxW(reinterpret_cast<HWND>(winId()), text.toStdWString().c_str(), L"WaveTrace", MB_ICONERROR);
+#else
+        QMessageBox::critical(this, QStringLiteral("WaveTrace"), QStringLiteral("无法启动工作台。\n") + reason);
+#endif
         close();
     });
     webSession->setActive(true);

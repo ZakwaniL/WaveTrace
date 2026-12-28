@@ -2,9 +2,16 @@
 #include "app/operation_log.h"
 #include "release.h"
 #include "eda/cpp/worker.h"
+#include "transport/mqtt_broker.h"
 #include <cstring>
 
 int main(int argc, char **argv) {
+#ifdef Q_OS_MACOS
+    if (argc == 2 && std::strcmp(argv[1], "--mqtt-worker") == 0) {
+        QCoreApplication worker(argc, argv);
+        return MqttBroker::runWorker();
+    }
+#endif
     if (argc == 2 && std::strcmp(argv[1], "--eda-worker") == 0) {
         QCoreApplication worker(argc, argv);
         return EdaCpp::runWorker();
@@ -16,7 +23,11 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationVersion(WaveTraceRelease::version);
     QGuiApplication::setApplicationDisplayName("WaveTrace");
     QApplication::setStyle("Fusion");
+#ifdef Q_OS_MACOS
+    QFont font = app.font();
+#else
     QFont font("Microsoft YaHei UI");
+#endif
     font.setPixelSize(13);
     app.setFont(font);
     auto args = app.arguments();
