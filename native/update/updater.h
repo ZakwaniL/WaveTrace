@@ -23,6 +23,8 @@ public:
     void cancel();
     QString setupPath() const { return executable; }
     void launchSetup();
+    // 通知共享此更新服务的所有窗口重新读取偏好。
+    void refreshPreferences() { emit changed(); }
 
 signals:
     void changed();

@@ -45,6 +45,7 @@
     consent.oncancel = e => { e.preventDefault(); chooseLogs(false); };
     logSwitch.onchange = () => chooseLogs(logSwitch.checked);
     function showDiagnostics(msg) {
+        updates.setTemporary(!!msg.temporary);
         logSwitch.checked = !!msg.enabled;
         logSwitch.disabled = !!msg.temporary;
         $('openLogDir').disabled = $('exportLogs').disabled = !msg.available;
@@ -174,6 +175,11 @@
     all('button[data-page]:not(#catalog button)').forEach(b => { b.onclick = () => page(+b.dataset.page, Number(b.dataset.tab || 0)); });
     const designs = new Designs(post, scope, attitude);
     const updates = new UpdatePanel(post, size);
+    $('showReleaseNotes').onclick = () => {
+        showAbout(false);
+        about.focus();
+        updates.openNotes();
+    };
     $('newSession').onclick = () => post('newSession');
     $('axisHome').onclick = () => attitude.home();
     $('axisZero').onclick = () => { attitude.zero(); updateAngles(); };
@@ -504,6 +510,7 @@
         case 'focus': panes.revealLog(); terminal.reveal(msg.id); break;
         case 'state': paintState(msg); break;
         case 'update': updates.render(msg); break;
+        case 'releaseNotes': updates.setNotes(msg); break;
         case 'ports': ports(msg.ports); break;
         case 'mqttData': mqtt.append(msg); break;
         case 'mqttBroker': mqtt.broker.receive(msg); break;

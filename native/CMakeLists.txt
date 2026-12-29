@@ -56,6 +56,8 @@ target_sources(WaveTrace PRIVATE
     web/update_actions.cpp
     update/updater.h
     update/updater.cpp
+    update/release_notes.h
+    update/release_notes.cpp
 
     transport/baud.h
     transport/data_share.h

@@ -1,6 +1,6 @@
 # WaveTrace CLI 接口参考
 
-本文适用于 WaveTrace 1.2.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 1.2.1。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
 Windows 使用程序目录内的 `WaveTrace-cli.exe`，macOS 使用应用包里的 `WaveTrace-cli`。命令行工具和图形界面应来自同一份安装。
 

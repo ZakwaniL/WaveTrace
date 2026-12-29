@@ -55,6 +55,7 @@ private:
     void publishUpdate();
     void updateAction(const QJsonObject &request);
     WaveUpdate::Updater *updater = nullptr;
+    bool updatesDeferred = false;
     void openSerial(const QJsonObject &request);
     void send(const QJsonObject &request);
     void checksum(const QString &hex);

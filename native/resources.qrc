@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/">
     <file alias="logo.png">../assets/wavetrace.png</file>
+    <file alias="CHANGELOG.md">../CHANGELOG.md</file>
   </qresource>
   <qresource prefix="/frontend">
     <file alias="index.html">../frontend/index.html</file>

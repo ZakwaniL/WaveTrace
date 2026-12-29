@@ -11,6 +11,8 @@
     window.UpdatePanel = class UpdatePanel {
         constructor(post, size) {
             const panel = $('updatePanel'), trigger = $('version');
+            const notes = $('releaseNotes');
+            $('releaseDone').onclick = notes.querySelector('.close').onclick = () => notes.close();
             this.size = size;
             this.current = $('versionNumber').textContent;
             const send = action => post('update', {action});
@@ -40,6 +42,42 @@
                 }
             });
             this.render({phase: 'idle'});
+        }
+
+        setTemporary(temporary) {
+            const trigger = $('version');
+            if (trigger.disabled === temporary) return;
+            trigger.disabled = temporary;
+            trigger.title = temporary ? '请在主窗口检查更新' : '检查更新';
+            trigger.setAttribute('aria-label', 'WaveTrace ' + this.current + '，' + trigger.title);
+        }
+
+        setNotes({current, notes, show}) {
+            if (!notes || this.notesVersion === current) return;
+            this.notesVersion = current;
+            $('releaseVersion').textContent = 'v' + current;
+            const body = $('releaseBody');
+            body.replaceChildren();
+            // 只显示内置更新日志里的标题和文字，不执行 HTML 或外部链接。
+            for (const line of notes.split('\n').map(s => s.trim()).filter(Boolean)) {
+                const node = document.createElement(line.startsWith('### ') ? 'h3' : 'p');
+                node.textContent = line.replace(/^(### |- )/, '').replace(/[`]|\*\*/g, '');
+                body.append(node);
+            }
+            $('showReleaseNotes').hidden = false;
+            if (show) this.openNotes();
+        }
+
+        openNotes() {
+            const dialog = $('releaseNotes');
+            if (dialog.open) return;
+            const blocker = document.querySelector('dialog[open]');
+            if (blocker) {
+                blocker.addEventListener('close', () => this.openNotes(), {once:true});
+                return;
+            }
+            dialog.showModal();
+            $('releaseBody').scrollTop = 0;
         }
 
         render({phase, current, latest, message, size, progress, autoCheck}) {

@@ -1,6 +1,7 @@
 #include "session_bridge.h"
 #include "app/operation_log.h"
 #include "app/window.h"
+#include "web_dialog.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -11,6 +12,9 @@
 #include <QUrl>
 
 void SessionBridge::publishDiagnostics() {
+    // 原生表单显示期间只接受表单操作。等表单退出后再询问，避免用户的选择被忽略。
+    if (WebDialog::current(owner))
+        return;
     const bool temporary = owner->temporary || QCoreApplication::instance()->property("cliSession").toBool();
     const QJsonObject status{{"type", "diagnostics"}, {"prompt", !temporary && OperationLog::needsChoice()},
                              {"enabled", OperationLog::enabled()}, {"available", OperationLog::available()},
@@ -19,6 +23,8 @@ void SessionBridge::publishDiagnostics() {
         lastDiagnostics = status;
         emit message(status);
     }
+    if (updatesDeferred && !status.value("prompt").toBool())
+        initializeUpdates();
 }
 
 void SessionBridge::diagnostics(const QJsonObject &request) {

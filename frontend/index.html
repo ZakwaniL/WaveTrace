@@ -11,13 +11,16 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.2.0</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.2.1</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <div class="about-menu">
     <button class="quiet" id="about" aria-haspopup="dialog" aria-expanded="false" aria-controls="aboutPanel">关于<i data-icon="down"></i></button>
     <section id="aboutPanel" role="dialog" aria-labelledby="aboutTitle" hidden>
-      <h2 id="aboutTitle">WaveTrace 波迹</h2>
+      <div class="update-heading">
+        <h2 id="aboutTitle">WaveTrace 波迹</h2>
+        <button id="showReleaseNotes" class="quiet" aria-haspopup="dialog" aria-controls="releaseNotes" hidden>本次更新<i data-icon="right"></i></button>
+      </div>
       <p>面向嵌入式开发的桌面工具箱，用于设备通信、协议解析、波形分析和元件库管理。</p>
       <button id="aboutGithub" class="quiet" title="在浏览器打开 GitHub 项目主页">github.com/ZakwaniL/WaveTrace<span aria-hidden="true">↗</span></button>
       <label class="log-choice">本地操作日志<input type="checkbox" role="switch" id="logEnabled" disabled></label>
@@ -717,6 +720,16 @@
 <dialog id="sheet">
   <div class="bar"><h2 id="sheetTitle"></h2><div class="spacer"></div><button class="icon" id="dismiss" title="关闭"><i data-icon="close"></i></button></div>
   <div id="sheetBody"></div>
+</dialog>
+<dialog id="releaseNotes" aria-labelledby="releaseTitle releaseVersion">
+  <div class="bar">
+    <h2 id="releaseTitle"><i data-icon="pulse"></i>本次更新</h2>
+    <span id="releaseVersion"></span>
+    <div class="spacer"></div>
+    <button class="icon close" type="button" aria-label="关闭本次更新"><i data-icon="close"></i></button>
+  </div>
+  <div id="releaseBody" tabindex="0" role="region" aria-label="更新内容"></div>
+  <div class="release-actions"><button id="releaseDone" type="button" class="primary" autofocus>知道了</button></div>
 </dialog>
 <dialog id="logConsent" aria-labelledby="logConsentTitle" aria-describedby="logConsentDetails">
   <div class="bar">

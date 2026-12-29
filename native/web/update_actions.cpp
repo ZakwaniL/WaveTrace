@@ -1,5 +1,9 @@
 #include "session_bridge.h"
 #include "app/window.h"
+#include "app/operation_log.h"
+#include "web_dialog.h"
+#include "release.h"
+#include "update/release_notes.h"
 #include "update/updater.h"
 
 #include <QApplication>
@@ -13,8 +17,9 @@
 
 namespace {
 QSettings updateSettings() {
-    // 正式版独立保存检查偏好和最近一次检查时间。
-    return QSettings(QStringLiteral("WaveTrace"), QStringLiteral("DesktopUpdates"));
+    // 更新偏好和启动版本跨窗口、跨版本保留。
+    return QSettings(QSettings::defaultFormat(), QSettings::UserScope,
+                     QStringLiteral("WaveTrace"), QStringLiteral("DesktopUpdates"));
 }
 
 bool autoEnabled() {
@@ -35,7 +40,20 @@ void checkWhenDue(WaveUpdate::Updater *service) {
 } // namespace
 
 void SessionBridge::initializeUpdates() {
-    if (owner->temporary || qApp->property("cliSession").toBool())
+    const QString current = WaveTraceRelease::version;
+    static const auto notes = WaveUpdate::releaseNotes(current);
+    const bool regular = !owner->temporary && !qApp->property("cliSession").toBool();
+    updatesDeferred = regular && (WebDialog::current(owner) || OperationLog::needsChoice());
+    if (!notes.isEmpty()) {
+        bool show = false;
+        if (regular && !updater) {
+            auto settings = updateSettings();
+            show = WaveUpdate::claimReleaseNotes(settings, current, updatesDeferred);
+        }
+        if (!updatesDeferred)
+            emit message({{"type", "releaseNotes"}, {"current", current}, {"notes", notes}, {"show", show}});
+    }
+    if (!regular || updatesDeferred)
         return;
     if (!updater) {
         // 多个工作台共享同一次请求和下载。关闭其中一个窗口不会中断其它窗口。
@@ -65,8 +83,12 @@ void SessionBridge::updateAction(const QJsonObject &request) {
     const auto action = request["action"].toString();
     const auto phase = updater->state().value("phase").toString();
     if (action == "toggleAuto" && request["enabled"].isBool()) {
-        updateSettings().setValue("checkOnStartup", request["enabled"].toBool());
-        publishUpdate();
+        auto settings = updateSettings();
+        settings.setValue("checkOnStartup", request["enabled"].toBool());
+        settings.sync();
+        updater->refreshPreferences();
+        if (settings.status() != QSettings::NoError)
+            notice("无法保存更新偏好，请检查本机设置的写入权限。");
     } else if (action == "check") {
         if (phase == "downloading" || phase == "checking")
             return;
