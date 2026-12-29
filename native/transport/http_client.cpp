@@ -11,6 +11,7 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStringDecoder>
 #include <QTimer>
 #include <QUrl>
@@ -25,7 +26,8 @@ constexpr int maxUpload = 1024 * 1024;
 constexpr int maxParts = 128;
 constexpr int maxFile = 16 * 1024 * 1024;
 constexpr int maxForm = 32 * 1024 * 1024;
-constexpr int maxDownload = 2 * 1024 * 1024;
+constexpr int maxDownload = 8 * 1024 * 1024;
+constexpr qint64 maxDiskBytes = 4LL * 1024 * 1024 * 1024;
 constexpr int maxRedirects = 5;
 
 struct Upload {
@@ -325,6 +327,8 @@ struct HttpClient::Impl {
     int redirects = 0;
     QJsonObject last;
     QString lastFinishedId;
+    std::unique_ptr<QSaveFile> output;
+    qint64 written = 0, lastProgress = 0;
 
     void release() {
         if (!reply) return;
@@ -340,6 +344,7 @@ struct HttpClient::Impl {
 
     void startHop() {
         QNetworkRequest request(current.url);
+        if (output) request.setTransferTimeout(current.timeout);
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
         request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
@@ -367,6 +372,32 @@ struct HttpClient::Impl {
 
     bool drain() {
         if (!reply || !reply->isOpen()) return false;
+        if (output && code() >= 200 && code() < 300) {
+            const auto total = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+            while (reply->bytesAvailable()) {
+                const auto chunk = reply->read(64 * 1024);
+                if (chunk.isEmpty()) break;
+                if (total > maxDiskBytes || written + chunk.size() > maxDiskBytes) {
+                    finish("下载超过 4 GiB 上限");
+                    return true;
+                }
+                if (output->write(chunk) != chunk.size()) {
+                    finish("写入失败，请检查磁盘空间和权限");
+                    return true;
+                }
+                written += chunk.size();
+            }
+            if (clock.elapsed() - lastProgress >= 150) {
+                lastProgress = clock.elapsed();
+                emit owner->message({{"type","http"},{"action","progress"},{"id",current.id},
+                                     {"bytes",written},{"total",total}});
+            }
+            return false;
+        }
+        if (output && code() >= 300 && code() < 400 && current.follow && reply->hasRawHeader("Location")) {
+            reply->readAll();
+            return false;
+        }
         data += reply->read(maxDownload + 1 - data.size());
         if (data.size() > maxDownload) {
             // 留出一个预读字节，避免在 UTF-8 字符中间截断导致整段文字被当作二进制。
@@ -444,6 +475,16 @@ struct HttpClient::Impl {
         response["headers"] = fields;
         response["truncated"] = truncated;
         response["bytes"] = qint64(data.size());
+        if (output) {
+            if (code() >= 200 && code() < 300) {
+                response["bytes"] = written;
+                if (error.isEmpty() && !truncated) {
+                    if (output->commit()) response["downloaded"] = true;
+                    else response["error"] = "保存失败，请检查磁盘空间和权限";
+                } else if (error.isEmpty()) response["error"] = "响应头过大，未保存文件";
+            } else if (error.isEmpty()) response["error"] = "未收到成功响应，未保存文件";
+            output.reset();
+        }
         const auto type = reply->rawHeader("Content-Type").split(';').value(0).trimmed().toLower();
         const bool binary = binaryBody(data, type);
         response["base64"] = binary;
@@ -457,7 +498,7 @@ struct HttpClient::Impl {
         emit owner->message(response);
     }
 
-    void handle(const QJsonObject &obj) {
+    void handle(const QJsonObject &obj, const QString &path = {}) {
         if (obj["action"] == "cancel") {
             const auto id = obj["id"].toString();
             if (reply && current.id == id) return finish("请求已取消");
@@ -477,12 +518,23 @@ struct HttpClient::Impl {
             emit owner->message(failure);
             return;
         }
+        if (!path.isEmpty()) {
+            if (input.method == "HEAD")
+                return emit owner->message(envelope(input, "response", "HEAD 请求没有正文"));
+            output = std::make_unique<QSaveFile>(path);
+            if (!output->open(QIODevice::WriteOnly)) {
+                output.reset();
+                return emit owner->message(envelope(input, "response", "无法创建下载文件"));
+            }
+            written = lastProgress = 0;
+        }
         current = std::move(input);
         verb = current.method.toLatin1();
         redirects = 0;
         last = {};
         clock.start();
-        deadline.start(current.timeout);
+        deadline.setTimerType(output ? Qt::CoarseTimer : Qt::PreciseTimer);
+        deadline.start(output ? 30 * 60 * 1000 : current.timeout);
         startHop();
         emit owner->message(envelope(current, "started"));
     }
@@ -521,6 +573,9 @@ void HttpClient::releaseFile(const QString &id) { d->attachments.files.remove(id
 void HttpClient::releaseFiles() { d->attachments.files.clear(); }
 
 void HttpClient::handle(const QJsonObject &request) { d->handle(request); }
+void HttpClient::download(const QJsonObject &request, const QString &pickedPath) {
+    if (!pickedPath.isEmpty()) d->handle(request, pickedPath);
+}
 QJsonObject HttpClient::lastResponse() const { return d->last; }
 
 QJsonObject HttpClient::status() const {
@@ -528,6 +583,6 @@ QJsonObject HttpClient::status() const {
     return {{"busy", busy}, {"method", busy ? d->current.method : d->last.value("method").toString()},
             {"id", busy ? d->current.id : d->last.value("id").toString()},
             {"status", busy ? d->code() : d->last.value("status").toInt()},
-            {"bytes", busy ? qint64(d->data.size()) : d->last.value("bytes").toInteger()},
+            {"bytes", busy ? (d->output ? d->written : qint64(d->data.size())) : d->last.value("bytes").toInteger()},
             {"elapsedMs", busy ? d->clock.elapsed() : d->last.value("elapsedMs").toInteger()}};
 }

@@ -29,6 +29,9 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   settings share            共享设置和统计，不含连接地址或密钥
   mqtt status               客户端的实际连接、订阅状态及界面设置
   http status               HTTP 编辑器与请求状态，不含认证或报文内容
+  ota|bandwidth|netdiag|relay status | start - | stop | clear
+                            本地服务、测试与转发，start 从标准输入读取 JSON
+  codec|timestamp|regex run -   从标准输入读取 JSON 并转换
   http METHOD URL           发送无正文的 HTTP 请求，返回状态、响应头和正文
   http send -               从标准输入读取一条 JSON 请求，不执行脚本
   http run -                从标准输入读取 JSON，执行请求前及响应后脚本并返回测试结果
@@ -220,7 +223,13 @@ QJsonObject command(QStringList args) {
 
     QJsonObject action;
     const auto op = args.value(1);
-    if (cmd == "share") {
+    const bool lab = QStringList{"ota","bandwidth","netdiag","relay"}.contains(cmd);
+    const bool convert = QStringList{"codec","timestamp","regex"}.contains(cmd);
+    if (lab && n == 2 && QStringList{"status","stop","clear","refresh"}.contains(op)) {
+        if (op == "status") return {{"cmd","labStatus"},{"tool",cmd}};
+        if (op == "refresh" && (cmd == "ota" || cmd == "relay")) return {};
+        action = {{"type",cmd},{"action",op}};
+    } else if (cmd == "share") {
         if (op == "status" && n == 2)
             return {{"cmd", "shareStatus"}};
         if (op == "start" && n <= 4) {
@@ -237,6 +246,7 @@ QJsonObject command(QStringList args) {
     } else if (cmd == "http" && n == 3 && op != "send" && op != "run") {
         return {{"cmd", "http"}, {"request", QJsonObject{{"method", op.toUpper()}, {"url", args[2]}}}};
     } else if ((cmd == "call" && n == 2 && op == "-") ||
+               (n == 3 && args[2] == "-" && ((lab && op == "start") || (convert && op == "run"))) ||
                (cmd == "http" && n == 3 && (op == "send" || op == "run") && args[2] == "-")) {
         QFile in;
         if (!in.open(stdin, QIODevice::ReadOnly))
@@ -245,7 +255,13 @@ QJsonObject command(QStringList args) {
         const auto data = in.read(limit + 1);
         if (data.size() > limit)
             return {};
-        action = QJsonDocument::fromJson(data).object();
+        const auto doc = QJsonDocument::fromJson(data);
+        action = doc.object();
+        if (lab || convert) {
+            if (!doc.isObject()) return {};
+            action["type"] = cmd;
+            action["action"] = op;
+        }
         if (cmd == "http" && !action.isEmpty())
             return {{"cmd", "http"}, {"request", action}, {"runScripts", op == "run"}};
         if (action["type"] == "http" && action["action"] == "send")

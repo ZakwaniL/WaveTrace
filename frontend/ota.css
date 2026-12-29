@@ -1,0 +1,106 @@
+/* Keep all server controls in view. Only the lower request area scrolls. */
+#panels:not([data-screen="ota"]) #ota, #panels[data-screen="ota"] > .panel { display:none }
+#panels[data-screen="ota"] #ota {
+    display:grid; grid-template-columns:clamp(258px,23vw,336px) minmax(0,1fr);
+    gap:var(--gap); min-width:0; min-height:0; container-type:size; font-size:13px;
+    background:none; border:none; box-shadow:none; padding:0;
+}
+#ota {
+    --ota-pad:clamp(15px,1.55vw,24px); --ota-gap:clamp(14px,2.2vh,24px);
+}
+.ota-side, .ota-view {
+    display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden;
+    padding:var(--ota-pad); background:var(--panel); border:1px solid var(--edge);
+    border-radius:12px; box-shadow:var(--shadow,0 5px 18px #00000012);
+}
+#ota h2 { font-size:16px; line-height:24px; }
+.ota-row, .ota-fault { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ota-fields { min-height:0; flex:1; overflow-y:auto; overflow-x:hidden; margin:var(--ota-gap) -3px 12px; padding:2px 3px; }
+.ota-fields :is(input, select, #otaChoose):disabled { opacity:.78; }
+.ota-fields :is(label, #otaSize) { color:var(--hint); font-size:13px; }
+#otaChoose, #otaHost, .ota-pair input { width:100%; min-width:0; height:36px; }
+#otaChoose { justify-content:flex-start; color:var(--mint); background:var(--chip); border-color:transparent; }
+#otaChoose:hover:not(:disabled) { border-color:var(--mint); }
+#otaName, .ota-request span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#otaSize { font:12px var(--mono); margin-top:7px; }
+.ota-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:var(--ota-gap); }
+.ota-pair input { display:block; margin-top:7px; padding-inline:8px; }
+.ota-pair input[type="number"] { font-family:var(--mono); }
+.ota-fields .ota-row { margin-top:calc(var(--ota-gap) - 6px); }
+#otaRefresh { height:30px; width:30px; }
+#otaHost { display:block; }
+#ota .ota-fault { color:var(--text); cursor:pointer; margin-top:var(--ota-gap); }
+#otaFault {
+    appearance:none; margin:0; padding:3px; border:none; border-radius:18px; width:34px; height:20px;
+    background:var(--hint); cursor:pointer; transition:background .16s;
+}
+#otaFault::before {
+    content:""; display:block; width:14px; height:14px; background:#fff; border-radius:50%;
+    box-shadow:0 1px 2px #0002; transition:transform .16s;
+}
+#otaFault:checked { background:var(--mint); }
+#otaFault:checked::before { transform:translateX(14px); }
+#otaFault:disabled { cursor:default; }
+#ota :focus-visible { outline:2px solid var(--mint); outline-offset:1px; }
+#otaHint { color:var(--hint); font-size:12px; line-height:1.7; margin:12px 0 0; }
+#otaHint.lan { color:var(--amber,var(--hint)); }
+#otaRun { width:100%; flex:none; height:40px; }
+#otaRun.live { color:var(--red); background:var(--soft); }
+#otaRun.live:hover { border-color:var(--red); }
+#otaState { color:var(--hint); font-size:12px; display:inline-flex; align-items:center; gap:7px; }
+#otaState::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+#otaState.live { color:var(--mint); }
+#otaState.warn { color:var(--red); }
+.ota-links { display:grid; gap:4px; margin:var(--ota-gap) 0; }
+.ota-endpoint { display:grid; grid-template-columns:65px minmax(0,1fr) 30px; gap:6px; align-items:center; }
+.ota-endpoint label { color:var(--hint); font-size:13px; }
+#ota .ota-endpoint input {
+    color:var(--text); font:13px var(--mono); user-select:text; cursor:text; min-width:0; width:100%;
+    background:transparent; text-overflow:ellipsis; border-color:transparent; padding:0 4px;
+}
+#ota .ota-endpoint input:focus { text-overflow:clip; }
+#ota .ota-endpoint button { width:30px; height:30px; }
+.ota-stats {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(104px,1.1fr);
+    padding:14px 16px; border-radius:10px; background:var(--soft); color:var(--hint); font-size:12px;
+}
+.ota-stats strong { display:block; color:var(--text); font:600 clamp(16px,1.45vw,22px) var(--mono); margin-top:5px; white-space:nowrap; }
+.ota-tabs { margin:var(--ota-gap) 0 9px; min-height:32px; }
+#otaOutput { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); flex:1; min-height:0; border-top:1px solid var(--edge); }
+#otaLog, #otaJson { overflow:auto; min-height:0; user-select:text; font:13px/1.8 var(--mono); margin:0; }
+#otaJson { padding:12px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ota-request {
+    display:grid; grid-template-columns:66px minmax(96px,1fr) minmax(125px,1.4fr) 32px 78px;
+    gap:8px; padding:8px 0; border-bottom:1px solid var(--edge); align-items:center;
+}
+.ota-request span:first-child, .ota-request span:nth-child(5) { color:var(--hint); }
+.ota-request span:nth-child(4) { color:var(--mint); font-weight:600; }
+.ota-request.failed span:nth-child(4) { color:var(--red); }
+.ota-request span:nth-child(5) { text-align:right; }
+.ota-request small { grid-column:2/-1; font-size:12px; line-height:1.6; color:var(--red); white-space:normal; overflow-wrap:anywhere; }
+#otaEmpty {
+    display:flex; flex-direction:column; gap:8px; align-items:center; justify-content:center;
+    color:var(--hint); font-size:13px; text-align:center; overflow:auto; padding:8px 0;
+}
+#otaEmpty i { width:25px; height:25px; color:var(--mint); margin-bottom:6px; }
+#otaEmpty strong { font-size:16px; color:var(--text); }
+@container (max-height:610px) {
+    .ota-side, .ota-view { --ota-pad:14px; --ota-gap:12px; }
+    .ota-links { gap:1px; }
+    .ota-stats { padding-block:11px; }
+    #otaHint { margin-top:9px; }
+}
+@container (max-height:490px) {
+    .ota-side, .ota-view { --ota-gap:9px; --ota-pad:11px; }
+    #otaChoose, #otaHost, .ota-pair input { height:32px; }
+    .ota-pair input { margin-top:4px; }
+    #otaRun { height:36px; }
+    #otaHint { margin-top:7px; }
+    #otaEmpty i { display:none; }
+}
+@container (max-width:880px) {
+    .ota-request { gap:5px; grid-template-columns:59px minmax(88px,1fr) minmax(120px,1.3fr) 30px 69px; }
+    #otaLog, #otaJson, #ota .ota-endpoint input { font-size:12px; }
+    .ota-stats { padding-inline:12px; }
+    .ota-stats strong { font-size:16px; }
+}

@@ -19,6 +19,8 @@
 
 namespace {
 constexpr int maxMqttFilters = 64;
+constexpr int maxWillBytes = 32768;
+constexpr qint64 maxSessionExpiry = 4294967295LL;
 constexpr int maxTcpPeers = 32;
 const QMap<QString, QMqttClient::ProtocolVersion> mqttVersions{
     {"3.1", QMqttClient::MQTT_3_1}, {"3.1.1", QMqttClient::MQTT_3_1_1}, {"5.0", QMqttClient::MQTT_5_0}};
@@ -74,18 +76,58 @@ QString checkMqttFilters(const QJsonArray &filters) {
     return {};
 }
 
+QString decodeMqttWill(const QJsonValue &value, QByteArray &payload) {
+    if (value.isUndefined())
+        return {};
+    const auto will = value.toObject();
+    if (!will["enabled"].isBool())
+        return "请选择是否启用 MQTT 遗嘱";
+    if (!will["enabled"].toBool())
+        return {};
+    if (!checkMqttTopic(will["topic"].toString(), will["qos"].toInt(-1), false).isEmpty())
+        return "请检查遗嘱主题与 QoS，主题不能含有 + 或 #";
+    if (!will["retain"].isBool() || !will["payload"].isString())
+        return "请检查遗嘱内容与保留选项";
+    auto data = will["payload"].toString();
+    if (data.size() > 5 * maxWillBytes)
+        return "遗嘱消息过长";
+    if (will["format"] == "hex") {
+        data.remove(QRegularExpression("0[xX]|[\\s,，]+"));
+        if (data.size() % 2 || data.contains(QRegularExpression("[^a-fA-F0-9]")))
+            return "遗嘱内容需要完整的 HEX 字节";
+        payload = QByteArray::fromHex(data.toLatin1());
+    } else if (will["format"] == "text") {
+        payload = data.toUtf8();
+    } else {
+        return "遗嘱仅支持文本或 HEX";
+    }
+    if (payload.isEmpty() || payload.size() > maxWillBytes)
+        return "遗嘱消息限 1 至 32768 字节";
+    return {};
+}
+
 QString checkMqttConfig(const QJsonObject &config) {
     const auto host = config["broker"].toString();
     const auto port = config["port"].toInt();
     const auto keepAlive = config["keepAlive"].toInt(-1);
-    if (host.trimmed().isEmpty() || !validMqttString(host) || port < 1 || port > 65535)
+    if (!validTcpHost(host.trimmed()) || port < 1 || port > 65535)
         return "请检查 MQTT 主机和端口";
     if (keepAlive < 0 || keepAlive > 65535)
         return "MQTT Keep Alive 范围为 0 至 65535 秒";
     if (!mqttVersions.contains(config["version"].toString()))
         return mqttVersionError;
-    if (!config["tls"].isBool() || !config["subscriptions"].isArray())
+    if (!config["tls"].isBool() || !config["subscriptions"].isArray() ||
+        !config["cleanSession"].isBool() || !config["autoReconnect"].isBool())
         return "MQTT 连接配置格式错误";
+    const int timeout = config["connectTimeout"].toInt();
+    if (timeout < 1 || timeout > 120)
+        return "MQTT 连接超时范围为 1 至 120 秒";
+    const auto expiry = config["sessionExpiry"].toInteger(-1);
+    if (expiry < 0 || expiry > maxSessionExpiry)
+        return "MQTT 会话过期时间范围为 0 至 4294967295 秒";
+    if ((!config["cleanSession"].toBool() || (config["version"] == "5.0" && expiry > 0)) &&
+        config["clientId"].toString().trimmed().isEmpty())
+        return "保留或恢复 MQTT 会话需填写固定 Client ID";
     for (auto key : {"clientId", "username", "topic"})
         if (!config[key].isString() || !validMqttString(config[key].toString()))
             return "请检查 MQTT 客户端 ID、用户名和发布主题";
@@ -251,6 +293,10 @@ QJsonObject LinkPanel::settings() const {
             it.key() != "sub" && it.key() != "subQos")
             o[it.key()] = get(it.key());
     o["mqttSubscriptions"] = mqttFilters();
+    o["mqttCleanSession"] = mqttCleanSession;
+    o["mqttSessionExpiry"] = qint64(mqttSessionExpiry);
+    o["mqttConnectTimeout"] = mqttConnectTimeout;
+    o["mqttAutoReconnect"] = mqttAutoReconnect;
     o["tcpNoDelay"] = noDelay;
     o["tcpKeepAlive"] = keepAlive;
     return o;
@@ -290,6 +336,7 @@ bool LinkPanel::setBaudRate(int rate) {
 void LinkPanel::setSettings(const QJsonObject &o) {
     stop();
     static_cast<QLineEdit *>(fields["password"])->clear();
+    clearMqttWill();
     const int channel = kind->findData(o["type"].toString());
     // 未知通道只恢复通信参数，不使用旧工程或上个工程中残留的端口。
     serials->setCurrentIndex(-1);
@@ -317,8 +364,14 @@ void LinkPanel::setSettings(const QJsonObject &o) {
         else
             static_cast<QLineEdit *>(fields[k])->setText(o[k].toString());
     }
-    // 订阅只读取主题列表，各主题的 QoS 独立。串口快捷连接不改变订阅。
+    // 串口快捷连接不改变 MQTT 参数和各主题独立的 QoS。
     if (o.contains("mqttSubscriptions") || type() == "mqtt") {
+        mqttCleanSession = o["mqttCleanSession"].toBool(true);
+        const auto expiry = o["mqttSessionExpiry"].toInteger();
+        mqttSessionExpiry = expiry >= 0 && expiry <= maxSessionExpiry ? quint32(expiry) : 0;
+        const int timeout = o["mqttConnectTimeout"].toInt();
+        mqttConnectTimeout = timeout >= 1 && timeout <= 120 ? timeout : 10;
+        mqttAutoReconnect = o["mqttAutoReconnect"].toBool();
         const auto filters = o["mqttSubscriptions"].toArray();
         const auto error = checkMqttFilters(filters);
         setMqttFilters(error.isEmpty() ? filters : QJsonArray{});
@@ -581,9 +634,19 @@ QJsonObject LinkPanel::mqttState() const {
             {"tls", get("tls") == "TLS"},
             {"username", get("user")},
             {"clientId", get("mqttClientId")},
-            {"effectiveClientId", mqttClient ? mqttClient->clientId() : QString()},
+            {"effectiveClientId", mqttEffectiveId},
             {"keepAlive", ok ? keepAlive : -1},
             {"version", get("mqttVersion")},
+            {"cleanSession", mqttCleanSession},
+            {"sessionExpiry", qint64(mqttSessionExpiry)},
+            {"connectTimeout", mqttConnectTimeout},
+            {"autoReconnect", mqttAutoReconnect},
+            {"reconnecting", mqttReconnecting},
+            {"retryIn", mqttRetryIn},
+            {"will", QJsonObject{{"enabled", !mqttWillTopic.isEmpty()}, {"topic", mqttWillTopic},
+                                 {"qos", mqttWillQos}, {"retain", mqttWillRetain},
+                                 {"format", mqttWillFormat},
+                                 {"hasPayload", !mqttWillPayload.isEmpty()}}},
             {"subscriptions", subscriptions},
             {"topic", get("pub")},
             {"qos", get("qos").toInt()}};
@@ -617,6 +680,21 @@ QString LinkPanel::configureMqtt(const QJsonObject &options) {
     if (options.contains("password") &&
         (!options["password"].isString() || !validMqttString(options["password"].toString())))
         return "MQTT 密码格式错误";
+    QByteArray payload;
+    const auto willError = decodeMqttWill(options["will"], payload);
+    if (!willError.isEmpty())
+        return willError;
+    // 遗嘱与密码只属于本次连接，快捷连接到另一台服务器时禁止沿用。
+    const auto will = payload.isEmpty() ? QJsonObject{} : options["will"].toObject();
+    mqttWillTopic = will["topic"].toString();
+    mqttWillFormat = will["format"].toString("text");
+    mqttWillQos = will["qos"].toInt();
+    mqttWillRetain = will["retain"].toBool();
+    mqttWillPayload = payload;
+    mqttCleanSession = config["cleanSession"].toBool();
+    mqttSessionExpiry = quint32(config["sessionExpiry"].toInteger());
+    mqttConnectTimeout = config["connectTimeout"].toInt();
+    mqttAutoReconnect = config["autoReconnect"].toBool();
     auto set = [this](const QString &key, const QString &value) {
         static_cast<QLineEdit *>(fields[key])->setText(value);
     };
@@ -648,6 +726,20 @@ void LinkPanel::removeMqttFilter(const QString &topic) {
     mqttStatus.remove(topic);
 }
 
+void LinkPanel::clearMqttWill() {
+    mqttWillTopic.clear();
+    mqttWillFormat = "text";
+    mqttWillPayload.clear();
+    mqttWillQos = 0;
+    mqttWillRetain = false;
+}
+
+void LinkPanel::resetMqttSubscriptions() {
+    for (const auto &topic : mqttStatus.keys("unsubscribing"))
+        removeMqttFilter(topic);
+    mqttStatus.clear();
+}
+
 void LinkPanel::startMqttSubscription(const QString &topic, int qos) {
     auto *sub = mqttClient->subscribe(QMqttTopicFilter(topic), quint8(qos));
     if (!sub) {
@@ -656,7 +748,9 @@ void LinkPanel::startMqttSubscription(const QString &topic, int qos) {
         return;
     }
     // 仅收到成功的 SUBACK 后才显示已订阅。单条拒绝不应断开其他主题。
-    auto update = [this, topic](QMqttSubscription::SubscriptionState state) {
+    auto update = [this, topic, client = mqttClient](QMqttSubscription::SubscriptionState state) {
+        if (client != mqttClient)
+            return;
         switch (state) {
         case QMqttSubscription::SubscriptionPending:
             mqttStatus[topic] = "pending";
@@ -732,6 +826,141 @@ QString LinkPanel::setMqttPublish(const QString &topic, int qos, bool retain) {
     mqttRetain = retain;
     QTimer::singleShot(0, context, [this] { clearMqttPublish(); });
     return {};
+}
+
+void LinkPanel::mqttRetryTick() {
+    if (!context || !mqttReconnecting || mqttClient)
+        return;
+    if (!mqttRetryIn) {
+        label = "MQTT 正在重连…";
+        startMqttClient();
+    } else {
+        label = QString("MQTT 将在 %1 秒后重连").arg(mqttRetryIn);
+        QTimer::singleShot(1000, context, [this, session = context] {
+            if (session == context && mqttRetryIn > 0) {
+                --mqttRetryIn;
+                mqttRetryTick();
+            }
+        });
+    }
+    emit stateChanged();
+}
+
+void LinkPanel::mqttFailure(QMqttClient *client, const QString &reason, bool transient) {
+    // 一次失败可能同时触发 errorChanged、disconnected 及超时，只接收当前连接的首次通知。
+    if (!context || mqttClient != client)
+        return;
+    if (!transient || !mqttAutoReconnect || (!online && !mqttReconnecting))
+        return failure(reason);
+    const bool lost = online;
+    mqttClient = nullptr;
+    write = {};
+    cleanup = {};
+    online = false;
+    clearMqttPublish();
+    resetMqttSubscriptions();
+    QObject::disconnect(client, nullptr, context, nullptr);
+    client->disconnectFromHost();
+    client->deleteLater();
+    mqttReconnecting = true;
+    mqttRetryIn = mqttBackoff;
+    mqttBackoff = qMin(30, mqttBackoff * 2);
+    if (lost) {
+        emit routingChanged();
+        emit message(reason + "，将自动重连", false);
+    }
+    mqttRetryTick();
+}
+
+void LinkPanel::startMqttClient() {
+    auto *c = new QMqttClient(context);
+    mqttClient = c;
+    c->setHostname(get("broker").trimmed());
+    c->setPort(port("mqtt"));
+    c->setProtocolVersion(mqttVersions.value(get("mqttVersion")));
+    c->setClientId(mqttEffectiveId);
+    const auto keepAlive = get("mqttKeepAlive").toUShort();
+    c->setKeepAlive(keepAlive);
+    c->setAutoKeepAlive(keepAlive > 0);
+    c->setUsername(get("user"));
+    c->setPassword(get("password"));
+    c->setCleanSession(mqttCleanSession);
+    if (c->protocolVersion() == QMqttClient::MQTT_5_0) {
+        QMqttConnectionProperties properties;
+        properties.setSessionExpiryInterval(mqttSessionExpiry);
+        c->setConnectionProperties(properties);
+    }
+    if (!mqttWillTopic.isEmpty()) {
+        c->setWillTopic(mqttWillTopic);
+        c->setWillQoS(quint8(mqttWillQos));
+        c->setWillRetain(mqttWillRetain);
+        c->setWillMessage(mqttWillPayload);
+    }
+    auto *deadline = new QTimer(c);
+    deadline->setSingleShot(true);
+    connect(deadline, &QTimer::timeout, context, [this, c] {
+        mqttFailure(c, "MQTT 连接超时，请检查地址、端口及传输方式", true);
+    });
+    connect(c, &QMqttClient::connected, context, [this, c, deadline] {
+        if (mqttClient != c || online)
+            return;
+        deadline->stop();
+        mqttReconnecting = false;
+        // 反复被同一 Client ID 顶下线时也要保留退避，稳定一分钟才复位。
+        QTimer::singleShot(60000, c, [this, c] {
+            if (mqttClient == c)
+                mqttBackoff = 1;
+        });
+        for (const auto &entry : mqttFilters()) {
+            if (mqttClient != c)
+                return;
+            const auto item = entry.toObject();
+            startMqttSubscription(item["topic"].toString(), item["qos"].toInt());
+        }
+        if (mqttClient == c)
+            connected("MQTT · " + get("broker"));
+    });
+    connect(c, &QMqttClient::messageReceived, context, [this, c](const QByteArray &b, const QMqttTopicName &t) {
+        if (mqttClient == c)
+            emit received(b, t.name());
+    });
+    // 等待本轮错误码到齐，认证、协议和客户端标识错误不应持续重试。
+    auto closed = [this, c, session = context] {
+        if (session != context || mqttClient != c)
+            return;
+        switch (c->error()) {
+        case QMqttClient::InvalidProtocolVersion:
+            return mqttFailure(c, "服务器不支持此 MQTT 版本", false);
+        case QMqttClient::IdRejected:
+            return mqttFailure(c, "MQTT 服务器拒绝了此 Client ID", false);
+        case QMqttClient::BadUsernameOrPassword:
+        case QMqttClient::NotAuthorized:
+            return mqttFailure(c, "MQTT 认证失败，请检查用户名、密码与访问权限", false);
+        case QMqttClient::ProtocolViolation:
+        case QMqttClient::Mqtt5SpecificError:
+            return mqttFailure(c, "MQTT 协议错误，请检查服务器设置", false);
+        default:
+            return mqttFailure(c, online ? "MQTT 连接中断" : "无法连接 MQTT 服务器", true);
+        }
+    };
+    connect(c, &QMqttClient::disconnected, context, closed, Qt::QueuedConnection);
+    connect(c, &QMqttClient::errorChanged, context, [closed](auto error) {
+        if (error != QMqttClient::NoError)
+            closed();
+    }, Qt::QueuedConnection);
+    write = [this, c](const auto &b) {
+        const auto topic = QMqttTopicName(mqttTopic.isEmpty() ? get("pub") : mqttTopic);
+        const int qos = mqttTopic.isEmpty() ? get("qos").toInt() : mqttQos;
+        const bool retain = mqttRetain;
+        clearMqttPublish();
+        return c->state() == QMqttClient::Connected && topic.isValid() && c->publish(topic, b, qos, retain) >= 0;
+    };
+    cleanup = [c] { c->disconnectFromHost(); };
+    deadline->start(mqttConnectTimeout * 1000);
+    if (get("tls") == "TLS")
+        c->connectToHostEncrypted(QSslConfiguration::defaultConfiguration());
+    else
+        c->connectToHost();
 }
 
 void LinkPanel::scan() {
@@ -817,11 +1046,14 @@ void LinkPanel::stop() {
     for (auto obj : old->findChildren<QObject *>())
         QObject::disconnect(obj, nullptr, old, nullptr);
     mqttClient = nullptr;
+    mqttEffectiveId.clear();
+    mqttReconnecting = false;
+    mqttRetryIn = 0;
+    mqttBackoff = 1;
     static_cast<QLineEdit *>(fields["password"])->clear();
+    clearMqttWill();
     clearMqttPublish();
-    for (const auto &topic : mqttStatus.keys("unsubscribing"))
-        removeMqttFilter(topic);
-    mqttStatus.clear();
+    resetMqttSubscriptions();
     write = {};
     if (cleanup)
         cleanup();
@@ -957,48 +1189,10 @@ bool LinkPanel::open() {
         const auto error = checkMqttConfig(mqttState());
         if (!error.isEmpty())
             return fail(error);
-        auto c = new QMqttClient(context);
-        mqttClient = c;
-        c->setHostname(get("broker").trimmed());
-        c->setPort(port(k));
-        c->setProtocolVersion(mqttVersions.value(get("mqttVersion")));
         const auto id = get("mqttClientId");
-        c->setClientId(id.isEmpty() ? "WT" + QUuid::createUuid().toString(QUuid::Id128).left(20) : id);
-        const auto keepAlive = get("mqttKeepAlive").toUShort();
-        c->setKeepAlive(keepAlive);
-        c->setAutoKeepAlive(keepAlive > 0);
-        c->setUsername(get("user"));
-        c->setPassword(get("password"));
+        mqttEffectiveId = id.isEmpty() ? "WT" + QUuid::createUuid().toString(QUuid::Id128).left(20) : id;
         txMeta = get("pub");
-        connect(c, &QMqttClient::connected, context, [this, c] {
-            for (const auto &entry : mqttFilters()) {
-                if (mqttClient != c)
-                    return;
-                const auto item = entry.toObject();
-                startMqttSubscription(item["topic"].toString(), item["qos"].toInt());
-            }
-            if (mqttClient == c)
-                connected("MQTT · " + get("broker"));
-        });
-        connect(c, &QMqttClient::messageReceived, context,
-                [this](QByteArray b, QMqttTopicName t) { emit received(b, t.name()); });
-        connect(c, &QMqttClient::disconnected, context, [this] { failure("MQTT 连接关闭"); });
-        connect(c, &QMqttClient::errorChanged, context, [this](auto e) {
-            if (e != QMqttClient::NoError)
-                failure(QString("MQTT 错误 %1").arg(int(e)));
-        });
-        write = [this, c](const auto &b) {
-            const auto topic = QMqttTopicName(mqttTopic.isEmpty() ? get("pub") : mqttTopic);
-            const int qos = mqttTopic.isEmpty() ? get("qos").toInt() : mqttQos;
-            const bool retain = mqttRetain;
-            clearMqttPublish();
-            return topic.isValid() && c->publish(topic, b, qos, retain) >= 0;
-        };
-        cleanup = [c] { c->disconnectFromHost(); };
-        if (get("tls") == "TLS")
-            c->connectToHostEncrypted(QSslConfiguration::defaultConfiguration());
-        else
-            c->connectToHost();
+        startMqttClient();
     } else if (k == "can") {
         QString why;
         auto c = QCanBus::instance()->createDevice(get("plugin"), get("interface"), &why);

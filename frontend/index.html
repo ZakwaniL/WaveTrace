@@ -11,7 +11,7 @@
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#49e3c1"/><path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#0b2227" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.2.1</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">1.3.0</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <div class="about-menu">
@@ -293,6 +293,7 @@
           <select id="mqFormat" aria-label="发送格式"><option value="text">文本</option><option value="json">JSON</option><option value="hex">HEX</option></select>
           <button id="mqPretty" class="quiet" hidden>格式化</button>
           <span id="mqBytes"></span><div class="spacer"></div>
+          <button id="mqTemplates" aria-haspopup="dialog">模板</button>
           <button class="primary" id="mqPublish" disabled><i data-icon="send"></i>发布</button>
         </div>
       </div>
@@ -437,6 +438,7 @@
           <input id="htUrl" spellcheck="false" autocomplete="off" aria-label="请求地址" placeholder="输入 HTTP 或 HTTPS 地址" maxlength="8192">
         </div>
         <button class="primary" id="htSend" title="发送请求"><i data-icon="send"></i><span>发送</span></button>
+        <button id="htDownload" style="height:40px" title="发送并下载到文件 · 最多 4 GiB · 跳过响应后脚本"><i data-icon="save"></i>下载</button>
       </div>
       <div class="ht-tabs" id="htTabs" role="group" aria-label="请求配置">
         <button data-tab="params">参数<span></span></button>
@@ -519,6 +521,13 @@
       <div class="ht-row" id="htDialogButtons"></div>
     </dialog>
   </section>
+  <section id="ota" class="lab-page" aria-label="OTA 模拟"></section>
+  <section id="bandwidth" class="lab-page" aria-label="网络带宽"></section>
+  <section id="netdiag" class="lab-page" aria-label="网络诊断"></section>
+  <section id="relay" class="lab-page" aria-label="转换转发"></section>
+  <section id="codec" class="lab-page" aria-label="编码解码"></section>
+  <section id="timestamp" class="lab-page" aria-label="时间戳"></section>
+  <section id="regex" class="lab-page" aria-label="正则调试"></section>
   <section id="eda" class="panel" aria-label="元件库"></section>
   <section id="serialRate" class="panel" aria-label="串口速率">
     <div class="bar">
@@ -608,6 +617,7 @@
         <p class="pin-tip"><i data-icon="pin"></i>点图钉将工具固定到侧栏，再点一次即可移除。</p>
         <section><h3>通信调试</h3><div class="tool-list" id="communicationTools"></div></section>
         <section><h3>协议与接口</h3><div class="tool-list" id="protocolTools"></div></section>
+        <section><h3>数据处理</h3><div class="tool-list" id="dataTools"></div></section>
         <section><h3>硬件与固件</h3><div class="tool-list" id="hardwareTools"></div></section>
         <section><h3>调试与测试</h3><div class="tool-list" id="debugTools"></div></section>
         <p hidden id="noTools">没有匹配的工具，请换个关键词</p>
@@ -667,9 +677,14 @@
   </form>
 </dialog>
 <dialog id="mqSetup">
-  <form id="mqForm" autocomplete="off">
+  <form id="mqForm" autocomplete="off" novalidate>
     <div class="mq-heading"><h2>MQTT <output id="mqProtocol">3.1.1</output> 连接</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
-    <div class="mq-fields">
+    <div class="mq-switch" id="mqSetupTabs" role="group" aria-label="连接选项">
+      <button type="button" aria-controls="mqBasic" aria-pressed="true">基本设置</button>
+      <button type="button" aria-controls="mqSession" aria-pressed="false">会话与重连</button>
+      <button type="button" aria-controls="mqWill" aria-pressed="false">遗嘱消息</button>
+    </div>
+    <div class="mq-fields" id="mqBasic">
       <label class="wide">服务器地址<input id="mqHost" required maxlength="253" placeholder="主机名或 IP 地址"></label>
       <label>传输方式<select id="mqTLS"><option value="tcp">MQTT / TCP</option><option value="tls">MQTTS / TLS</option></select></label>
       <label>端口<input id="mqPort" type="number" min="1" max="65535" required></label>
@@ -678,8 +693,43 @@
       <label>用户名<input id="mqUser" maxlength="256" autocomplete="off" placeholder="可选"></label>
       <label>密码<input id="mqPassword" type="password" maxlength="1024" autocomplete="new-password" placeholder="仅本次连接使用"></label>
     </div>
+    <div class="mq-fields" id="mqSession" hidden>
+      <label>连接超时（秒）<input id="mqTimeout" type="number" min="1" max="120" required></label>
+      <label id="mqExpiryField">会话过期时间（秒）<input id="mqExpiry" type="number" min="0" max="4294967295" required></label>
+      <div class="wide mq-option">
+        <label><input type="checkbox" id="mqClean"><span id="mqCleanLabel">清除会话 · Clean Session</span></label>
+        <p id="mqCleanHint"></p>
+      </div>
+      <div class="wide mq-option">
+        <label><input type="checkbox" id="mqReconnect">断线自动重连</label>
+        <p>意外掉线后每隔 1 至 30 秒重试，连接成功后恢复订阅。手动断开会停止重试。</p>
+      </div>
+    </div>
+    <div class="mq-fields" id="mqWill" hidden>
+      <div class="wide mq-option">
+        <label><input type="checkbox" id="mqWillEnabled">启用遗嘱消息</label>
+        <p>连接意外中断时，由服务器发布这条消息。仅本次连接和自动重连有效。</p>
+      </div>
+      <label class="wide"><span>遗嘱主题</span><input id="mqWillTopic" required maxlength="1024" placeholder="填写发布主题"></label>
+      <div class="wide mq-row">
+        <select id="mqWillFormat" aria-label="遗嘱格式"><option value="text">文本</option><option value="hex">HEX</option></select>
+        <select id="mqWillQos" aria-label="遗嘱 QoS"><option value="0">QoS 0</option><option value="1">QoS 1</option><option value="2">QoS 2</option></select>
+        <label><input type="checkbox" id="mqWillRetain">Retain</label>
+      </div>
+      <textarea class="wide" id="mqWillPayload" aria-label="遗嘱内容" required spellcheck="false" maxlength="163840" placeholder="遗嘱内容，最多 32768 字节"></textarea>
+    </div>
     <button class="primary" type="submit">连接</button>
   </form>
+</dialog>
+<dialog id="mqTemplateDialog" aria-labelledby="mqTemplateTitle">
+  <div class="mq-heading"><h2 id="mqTemplateTitle">发布模板</h2><button class="icon" type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
+  <form class="mq-row" id="mqTemplateForm" autocomplete="off">
+    <input id="mqTemplateName" maxlength="48" placeholder="给当前消息命名" aria-label="模板名称" required>
+    <button class="primary" type="submit" id="mqSaveTemplate">保存当前消息</button>
+  </form>
+  <p id="mqTemplateHint"></p>
+  <div id="mqTemplateList"></div>
+  <p>模板仅保留在当前窗口。载入会替换编辑区内容，发布前请确认主题和 Retain 选项。</p>
 </dialog>
 <dialog id="mqSubscription">
   <form id="mqSubForm">
@@ -762,6 +812,8 @@
     <p>在解析设置粘贴一条收到的指令，或双击报文后选「协议预览」。文本模板可从指令提取数值。自定义二进制可按指令分字节，再按设备协议调整字段、字节序和校验。</p>
     <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。搜索「485」打开串口速率，按报文长度和等待时间估算传输周期。</p>
     <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。MQTT 客户端可在连接前选择 3.1、3.1.1 或 5.0。顶栏的＋可另开窗口并行调试。</p>
+    <p>在 HTTP 调试中，「发送」最多预览 8 MiB。下载较大固件时，直接点「下载」并选择保存位置，单个文件最多 4 GiB。</p>
+    <p>使用「OTA 升级模拟」提供本地固件下载。需要连接两端时，先打开一个通信通道，再到「转换与转发」配置另一端。工具箱还提供带宽测试、网络诊断、编码解码、时间戳转换和正则调试。</p>
     <p>在「HTTP 调试」输入地址，按 Ctrl+Enter 发送。可在「变量」里填写本窗口使用的值。点「集合」导入或导出 Postman 请求，点「cURL」粘贴命令或复制当前请求。收藏和导出前请核对敏感信息。</p>
     <p>上传时，在「请求体」选择「文件与表单」，逐行设置字段名、文件或文本。发送的是选择文件时的内容，文件修改后请重新选择。打开「脚本」可以编辑请求前和响应后脚本，确认内容可信后勾选启用，结果在响应区查看。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>

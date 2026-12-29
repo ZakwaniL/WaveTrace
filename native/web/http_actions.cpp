@@ -59,6 +59,12 @@ void SessionBridge::httpAction(const QJsonObject &request) {
         httpClient = new HttpClient(this, HttpClient::FileSource::NativePicker);
         connect(httpClient, &HttpClient::message, this, &SessionBridge::message);
     }
+    if (op == "send" && request["download"].toBool()) {
+        const auto path = QFileDialog::getSaveFileName(owner, "下载响应到文件", "response.bin", "所有文件 (*)");
+        if (path.isEmpty())
+            return emit message({{"type","http"},{"action","response"},{"id",request["id"]},{"error","已取消下载"}});
+        return httpClient->download(request, path);
+    }
     if (op == "send" || op == "cancel") return httpClient->handle(request);
     QJsonObject result{{"type", "http"}, {"action", op}};
     if (op == "chooseFile") {
@@ -140,6 +146,8 @@ void SessionBridge::httpAction(const QJsonObject &request) {
             QGuiApplication::clipboard()->setText(body);
             return notice(binary ? "已复制 Base64" : "已复制原始响应", false);
         }
+        if (response["truncated"].toBool() || !response["error"].toString().isEmpty())
+            return notice("响应不完整，请使用下载按钮重新发起请求");
         const auto status = saveAs(owner, binary ? "response.bin" : "response.txt",
                                    binary ? QByteArray::fromBase64(body.toLatin1()) : body.toUtf8());
         if (!status.isEmpty())

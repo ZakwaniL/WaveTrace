@@ -1,0 +1,54 @@
+#panels.in-lab > .panel { display:none }
+.lab-page { min-width:0; min-height:0; display:flex; flex-direction:column; font-size:13px }
+.lab-panel { flex:1; --lab-pad:clamp(14px,1.6vw,28px); --lab-gap:clamp(10px,1.65vh,18px) }
+.lab-panel .bar { height:clamp(44px,6vh,56px); padding-inline:var(--lab-pad) }
+.lab-panel :is(button,select,input) { font-size:13px }
+.lab-panel button i { width:16px; height:16px }
+.lab-panel button:focus-visible { outline:2px solid var(--mint); outline-offset:2px }
+.lab-row { display:flex; flex:none; align-items:center; gap:9px; min-width:0; min-height:34px }
+.lab-row input { flex:1; min-width:0 }
+.lab-row small { font-size:12px; color:var(--hint); flex:1; text-align:right }
+.lab-row label,.lab-sheet > label { font-size:14px; font-weight:600 }
+.lab-note,.lab-error { color:var(--hint); font-size:13px; line-height:1.65; overflow-wrap:anywhere }
+.lab-error { color:var(--red) }
+.lab-dual,.lab-time { display:grid; flex:1; min-height:0; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.lab-sheet { display:flex; flex-direction:column; min-height:0; min-width:0; overflow:auto; gap:var(--lab-gap); padding:var(--lab-pad) }
+.lab-sheet + .lab-sheet { border-left:1px solid var(--edge) }
+.lab-sheet textarea,#rxResult { flex:1; min-height:70px; min-width:0; width:100%; margin:0; padding:14px;
+    font:14px/1.65 var(--mono); border:1px solid var(--edge); border-radius:8px; background:var(--field,var(--base));
+    color:var(--text); resize:none; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; overflow:auto }
+.lab-sheet textarea:focus,#rxResult:focus { border-color:var(--mint); outline:none }
+.lab-pattern { margin:var(--lab-pad) var(--lab-pad) 0 }
+.lab-pattern input,#rxReplace,.lab-time input { font-family:var(--mono) }
+.lab-flags { display:flex; gap:3px }
+.lab-flags button { width:30px; padding:0; border:1px solid transparent; background:none; font:15px var(--mono) }
+.lab-flags button[aria-pressed="true"] { border-color:var(--edge); color:var(--mint); background:var(--chip) }
+#rxResult mark { background:var(--chip); color:var(--mint); border-bottom:1px solid currentColor }
+#regex .lab-sheet > label { line-height:34px }
+.lab-time { grid-template-columns:minmax(0,1fr) minmax(388px,1.1fr) }
+.lab-time .lab-sheet { padding:clamp(16px,2.7vw,52px); gap:clamp(10px,1.8vh,24px) }
+.lab-time .lab-sheet > label:not(:first-child) { margin-top:var(--lab-gap) }
+.lab-time select { width:104px }
+.lab-times { justify-content:space-evenly; gap:0!important }
+.lab-times .lab-row { line-height:1.6; color:var(--hint); padding-block:clamp(5px,1.1vh,16px); border-bottom:1px solid var(--edge) }
+.lab-times .lab-row:last-child { border-bottom:none }
+.lab-times output { text-align:right; flex:1; font:clamp(12px,1.03vw,16px) var(--mono); color:var(--text); user-select:text }
+.relay-grid,.relay-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--lab-gap) 12px }
+.relay-grid label { display:flex; flex-direction:column; gap:6px; font-size:13px }
+.relay-grid :is(input,select) { width:100% }
+.relay-wide { grid-column:1/-1 }
+.relay-grid + .relay-grid { border-top:1px solid var(--edge); padding-top:var(--lab-gap) }
+.relay-path { display:flex; align-items:center; justify-content:space-between; padding:var(--lab-pad);
+    background:var(--soft); border-radius:9px; font-size:15px }
+.relay-path span { color:var(--mint); font:26px var(--mono) }
+.relay-metrics { padding:var(--lab-pad) 0; gap:calc(1.7 * var(--lab-gap)); color:var(--hint) }
+.relay-metrics output { display:block; margin-top:6px; font:600 clamp(18px,1.8vw,27px) var(--mono); color:var(--text) }
+.relay-report button { margin-top:auto; flex:none; height:40px }
+.lab-page button.primary.lab-stop { background:none; border-color:var(--red); color:var(--red) }
+@media (max-width:1160px),(max-height:710px) {
+    .lab-time .lab-sheet { padding:16px; gap:10px }
+    .lab-panel { --lab-gap:9px; --lab-pad:12px }
+    .relay-grid label { gap:4px }
+    .relay-grid :is(input,select) { height:31px }
+    .lab-time input { font-size:12px }
+}

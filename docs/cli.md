@@ -1,6 +1,8 @@
 # WaveTrace CLI 接口参考
 
-本文适用于 WaveTrace 1.2.1。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 1.3.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+
+[OTA 服务](#ota-服务) · [转换与转发](#转换与转发) · [数据处理](#数据处理) · [网络工具](#带宽测试与网络诊断)
 
 Windows 使用程序目录内的 `WaveTrace-cli.exe`，macOS 使用应用包里的 `WaveTrace-cli`。命令行工具和图形界面应来自同一份安装。
 
@@ -74,7 +76,7 @@ $batch.messages | Where-Object direction -eq 'RX' |
 
 ## 工具名
 
-以下 28 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
+以下 35 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
 
 | 类别 | 名称 |
 | --- | --- |
@@ -83,6 +85,8 @@ $batch.messages | Where-Object direction -eq 'RX' |
 | 协议与收发 | `sender` 高级发送、`protocol` 解析设置、`crc` 校验、`modbus` Modbus、`playback` 录制与回放、`serialRate` 串口速率 |
 | 开发工具 | `bytes` 字节与位、`hardware` 硬件计算、`glyph` 点阵字库、`firmware` 固件文件、`debug` 烧录与调试、`bus` 总线分析、`automation` 自动化、`eda` 元件库 |
 | 工作区 | `projects` 本机配置、`catalog` 工具箱 |
+| 网络与固件 | `ota` 升级模拟、`bandwidth` 带宽测试、`netdiag` 网络诊断、`relay` 转换与转发 |
+| 数据处理 | `codec` 编码解码、`timestamp` 时间戳转换、`regex` 正则调试 |
 
 `settings share` 是额外的状态查询。共享位于顶栏，没有 `open share` 命令。能打开工具不代表可以通过 CLI 执行其全部功能。
 
@@ -110,6 +114,20 @@ $batch.messages | Where-Object direction -eq 'RX' |
 | `mqtt status` / `mqtt check` | 前者查看当前客户端，后者跨窗口检查主题匹配，不能带 `-w` |
 
 `mqtt check` 比较各窗口**发布框里的主题**和已确认的订阅，按服务器、端口和 TLS 状态匹配。`publishers[].matches[]` 给出候选窗口、匹配的 `filters` 和是否自收 `self`。另有 `servers`、`unavailable`。检查不会发送消息，不能证明消息已送达。CLI 单次发布所给的主题可能与发布框不同。
+
+### MQTT 连接选项
+
+用 `call -` 传入 `type: "mqtt"` 和 `action: "connect"`，以下选项放在 `config` 对象中。
+
+| 字段 | 作用 |
+| --- | --- |
+| `cleanSession` | 是否清理旧会话，5.0 对应 Clean Start。需要恢复会话时应使用固定的 `clientId` |
+| `sessionExpiry` | MQTT 5.0 的会话过期秒数，0 至 4294967295 |
+| `connectTimeout` | 连接超时，1 至 120 秒 |
+| `autoReconnect` | 成功连接后若异常掉线，等待 1、2、4、8、16、30 秒重试，最长间隔 30 秒。主动断开会取消重试 |
+| `will` | 遗嘱对象，包含布尔值 `enabled`、`retain`，主题 `topic`，整数 `qos`，`format` 为 `text` 或 `hex`，正文 `payload` 最多 32768 字节 |
+
+`mqtt status` 返回 `tools.mqtt.native.reconnecting` 和 `retryIn`。设置中只包含遗嘱元数据和模板名称，不返回密码、遗嘱正文或模板正文。
 
 ## HTTP 调试
 
@@ -146,7 +164,7 @@ $batch.messages | Where-Object direction -eq 'RX' |
 
 测试失败时 `ok` 为 `false`，已收到的响应仍可读取。脚本支持范围见[请求脚本与响应测试](guide.md#请求脚本与响应测试)。`http send -` 和 `call -` 不执行脚本。界面脚本需要单独勾选启用。
 
-**以 `status` 判断 HTTP 结果。** 收到 4xx 或 5xx 响应时，`ok` 仍可能为 `true`。参数或网络错误返回 `ok: false` 和 `error`。响应顶层还包含 `headers`、`body`、`base64`、`bytes`、`elapsedMs` 和 `truncated`。若 `base64` 为真，先解码 `body`。响应正文最多保留 2 MiB，正文或响应头超限时检查 `truncated`。
+**以 `status` 判断 HTTP 结果。** 收到 4xx 或 5xx 响应时，`ok` 仍可能为 `true`。参数或网络错误返回 `ok: false` 和 `error`。响应顶层还包含 `headers`、`body`、`base64`、`bytes`、`elapsedMs` 和 `truncated`。若 `base64` 为真，先解码 `body`。界面的「下载」按钮可直接写入最大 4 GiB 的文件，此模式只通过原生文件对话框选择保存位置。命令行响应正文最多保留 8 MiB，正文或响应头超限时检查 `truncated`。
 
 ## 实时数据共享
 
@@ -233,7 +251,47 @@ $OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($f
 | `share` | `{"type":"share","action":"start","port":8765,"mode":"both"}` 或 `{"type":"share","action":"stop"}`。通过 `call -` 启动不会返回连接地址 |
 | `form` | 先读 `panel`，传回当前的 `epoch` 和控件 `id`。`op:"set"` 设置普通单行文本或数值，`op:"select"` 选择选项或页签，`value` 为从 0 开始的索引。页面变化后重新获取编号 |
 
-`call -` 只接受上述类型。没有通用的点击按钮、代确认弹窗、修改 CLI 权限、启动烧录或执行脚本接口。
+`call -` 还支持下方的 OTA、转发、数据处理和网络工具。没有通用的点击按钮、代确认弹窗、修改 CLI 权限、启动烧录或执行脚本接口。
+
+## OTA 服务
+
+`ota start -` 从标准输入读取一个 JSON 对象，启动当前窗口的临时 HTTP 固件服务。也可在相同对象中加上 `"type":"ota","action":"start"`，用 `call -` 提交。启动、停止、清空和 `call -` 均需要控制权限。
+
+| 字段 | 说明 |
+| --- | --- |
+| `file` | 必填，本机非空固件的绝对路径，最大 4 GiB。支持 bin、hex、img、uf2、ota、dfu、s19、srec。拒绝符号链接和 UNC 路径 |
+| `model`、`version` | 必填，设备型号和固件版本，每项最多 64 个可见字符 |
+| `host`、`port` | 默认 `127.0.0.1:8088`，端口 0 表示自动分配。限本机回环、私有或链路本地 IPv4 网卡 |
+| `limitKbps`、`simulate503` | 每个下载连接的 KiB/s 上限，0 表示不限速。模拟 503 只影响固件下载 |
+
+先轮询 `ota status`，待 `running` 为真后读取 `manifestUrl` 和 `firmwareUrl`。设备可以从清单读取 `model`、`version`、`size`、`sha256` 和 `url`。固件下载支持单段 Range。服务使用无认证 HTTP，只在可信网络共享固件。`ota clear` 清空请求记录，`ota stop` 取消准备或停止服务并释放临时副本。
+
+## 转换与转发
+
+先在同一窗口建立设备连接。用 `relay start -` 传入另一端的参数，或用 `call -` 在顶层添加 `type: "relay"` 和 `action: "start"`。以下命令会把当前连接收到的完整行转为 HEX 文本，发送给本机 UDP 接收端。
+
+```powershell
+'{"mode":"udp","host":"127.0.0.1","port":9000,"local":9001,"direction":"out","framing":"line","conversion":"hex"}' | & $cli -w $w relay start -
+& $cli -w $w relay status
+& $cli -w $w relay stop
+```
+
+- `mode` 支持 `tcp` 客户端、`udp` 和 `mqtt` 客户端，均需 `host` 和 `port`。UDP 还需本地端口 `local`，`bind` 默认回环地址，只收指定对端的数据。
+- `direction` 可选 `out`（当前连接发往转发端）、`in`（回传）或 `both`（双向）。MQTT 使用 `topic` 发布，使用 `subscribe` 订阅，可选 `version`、`qos`、`tls`、`username`、`password`。回传至当前 MQTT 连接时需给出 `mainTopic`。
+- `framing` 为 `packet`（接收批次）或 `line`（按 LF 和 CRLF 分行）。`conversion` 可选 `raw`、`hex`、`unhex`、`base64`、`unbase64`、`url`、`unurl` 或 `json`（压缩对象或数组）。`suffix` 为 `none`、`lf`、`crlf`。双向使用相同规则。
+- 每帧输入和输出均限 32 KiB。每秒超过 500 帧会保护性停机。用 `relay status` 查看 `ready`、`forwarded`、`returned`、`bytes`、`dropped` 和 `lastError`。`relay clear` 清零计数。当前连接断开会停止转发。
+
+## 数据处理
+
+以下命令在当前窗口运行，无需先打开对应页面。支持 `call -`，在顶层添加工具名 `type` 和 `action: "run"`。需要控制权限，大文本请分段处理。
+
+| 命令 | 输入与结果 |
+| --- | --- |
+| `codec run -` | 传入 `input`、`mode`（`base64`、`base64url`、`url`、`form`）、`actionMode`（`encode` 或 `decode`）和 `format`（`text` 或 `hex`）。返回 `output` 和原始字节数 `bytes` |
+| `timestamp run -` | `from` 可选 `unix`、`date`、`now`。请把 `input` 写成字符串以保留纳秒精度。`unit` 取 `auto`、`s`、`ms`、`us`、`ns`。`zone` 取 `local`、`utc`、`beijing`。返回各单位的整数时间戳字符串及三种时间 |
+| `regex run -` | 传入 `pattern`、`input`、可选 `flags`（默认 `g`）和 `replacement`。返回 `count`、`matches` 和替换后的 `output`。匹配位置按 UTF-16 计，最多 1000 处，超时 600 ms |
+
+单独使用 `settings` 只返回这些工具的选项和长度，不包含输入文本、表达式或输出内容。
 
 ## 故障排查
 
@@ -244,3 +302,41 @@ $OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($f
 | 已连接但没有收到 MQTT 消息 | 确认服务地址、端口、TLS 和 Client ID，再核对订阅状态、发布主题及 `messages` 中实际的 RX 记录 |
 | 有原始数据但没有解析结果 | 检查模式、对端和帧边界。串口或 TCP 文本需换行，MQTT 和 UDP 可按独立消息结束 |
 | 共享地址连接失败 | 检查端口和在线数。停止或重启共享后，重新获取当前地址 |
+
+## 带宽测试与网络诊断
+
+工具名为 `bandwidth` 和 `netdiag`。`status` 只需读取权限，`start -`、`stop`、`clear` 和 `refresh` 需要控制权限。`start -` 从标准输入读取一个 JSON 对象。也可以通过 `call -` 传入 `type`、`action` 和相同的顶层参数。
+
+`start` 异步执行。用 `status` 查看进度，直到 `running` 为 `false`。`state` 为 `done` 时已完成，`stopped` 表示手动停止，`error` 表示失败，原因见 `error` 字段。`stop` 保留已测数据，`clear` 在停止后清空结果，`refresh` 更新 `interfaces` 中的网卡信息。
+
+### 带宽测试
+
+```powershell
+'{"mode":"self","direction":"both","seconds":5}' | & $cli -w $w bandwidth start -
+& $cli -w $w bandwidth status
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `mode` | 默认 `self`，使用随机端口进行本机回环测试。两端互测时，一个窗口先用 `listen` 监听，另一个窗口用 `client` 发起 |
+| `host`、`port` | 监听端的本机 IPv4 地址和 TCP 端口，默认 `127.0.0.1` 和 `47631`。跨设备时两端填写相同的可信局域网地址和端口。端口为 1–65535 的整数 |
+| `direction`、`seconds` | 发起端选择 `upload`、`download` 或 `both`，默认双向。时长为 1–30 秒的整数，默认 5 秒 |
+
+仅接受回环、私有或链路本地 IPv4，双方须完成 WaveTrace 握手。监听端接收一次测试，等待连接超过 120 秒会自动关闭。自测反映本机 TCP 吞吐量。两端的上传和下载均以发起端为准。
+
+`elapsedMs` 为测试耗时。`upBytes`、`downBytes` 为有效载荷字节数，`upMbps`、`downMbps` 为最近采样速率，`avgUp`、`avgDown` 和 `peakUp`、`peakDown` 分别为平均和峰值速率，单位均为 Mbps。`samples` 每项为 `[已用毫秒, 上传速率, 下载速率]`。
+
+### 网络诊断
+
+```powershell
+'{"test":"dns","host":"localhost"}' | & $cli -w $w netdiag start -
+& $cli -w $w netdiag status
+```
+
+`host` 只接受一个主机名或单播 IP，不含协议、端口和路径。`test` 默认 `dns`，`host` 默认 `localhost`。主机名解析和 TCP 建连分别在 5 秒后超时。
+
+| `test` | 参数与结果 |
+| --- | --- |
+| `dns` | 系统解析器返回 `addresses` 和耗时 `dnsMs`，可能命中缓存。输入 IP 时跳过解析，`dnsMs` 为 `-1` |
+| `ping` | 向 `target` 指定的单个 IPv4 地址发送 4 次 ICMP 请求。`pings` 的每项含 `ok` 和往返时间 `ms`。`less` 为真时，实际耗时小于显示值 |
+| `tcp` | `port` 为 1–65535 的单个整数，默认 `1883`。记录 `target` 和建连耗时 `tcpMs`，随即断开，不发送业务数据 |

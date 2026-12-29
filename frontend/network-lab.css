@@ -1,0 +1,87 @@
+/* 两栏独立滚动，窄窗口保留测试曲线与诊断结果。 */
+.nl-shell {
+    --nl-pad:clamp(16px,1.8vw,32px);
+    --nl-gap:clamp(13px,2.1vh,24px);
+    flex:1; font-size:13px; line-height:1.5;
+    container:nl / size;
+}
+.nl-shell .nl-state.live { color:var(--mint); background:var(--chip); }
+.nl-body {
+    flex:1; min-height:0; display:grid;
+    grid-template-columns:clamp(275px,28%,360px) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr);
+}
+.nl-controls, .nl-report {
+    min-width:0; display:flex; flex-direction:column;
+    padding:var(--nl-pad); gap:var(--nl-gap); overflow:auto;
+}
+.nl-controls { border-right:1px solid var(--edge); }
+.nl-controls > *, .nl-report > * { flex:none; }
+.nl-controls label, .nl-field { display:flex; flex-direction:column; gap:6px; min-width:0; color:var(--hint); }
+.nl-controls :is(input,select) { width:100%; min-width:0; color:var(--text); }
+.nl-controls input { font:14px var(--mono); }
+.nl-controls .switch { height:36px; padding:3px; border-radius:8px; }
+.nl-controls .switch button { flex:1; font-size:13px; height:28px; padding:0 4px; }
+.nl-controls .switch button.on { font-weight:600; }
+.nl-address { display:grid; grid-template-columns:minmax(0,1fr) 86px; gap:10px; }
+.nl-address .nl-field { grid-column:1/-1; }
+.nl-address .nl-field > div { display:flex; gap:6px; }
+.nl-address:has(.nl-field:not([hidden])) label:last-child { grid-column:1/-1; }
+.nl-shell p { margin:0; color:var(--hint); line-height:1.75; overflow-wrap:anywhere; }
+.nl-shell .nl-error { color:var(--red); user-select:text; }
+.nl-shell .nl-error:empty { display:none; }
+.nl-start { height:40px; margin-top:auto; font-size:14px; }
+.nl-start:not(.primary) { color:var(--red); }
+.nl-report { user-select:text; color:var(--hint); }
+.nl-row { display:flex; align-items:center; gap:10px; min-width:0; }
+.nl-row h3 { color:var(--text); font-size:15px; font-weight:600; margin:0 auto 0 0; flex:none; }
+.nl-time, .nl-limit, .nl-chart { font:12px var(--mono); }
+.nl-rates, .nl-summary { display:grid; grid-template-columns:1fr 1fr; }
+.nl-rates > div, .nl-summary > div { min-width:0; }
+.nl-rates > div + div, .nl-summary > div + div { padding-left:var(--nl-pad); border-left:1px solid var(--edge); }
+.nl-up { --series:var(--mint); }
+.nl-down { --series:var(--amber); }
+.nl-legend { display:flex; gap:5px; align-items:center; }
+.nl-legend::before { content:""; width:8px; height:8px; background:var(--series); border-radius:50%; margin-right:2px; }
+.nl-rates strong { color:var(--series); font:600 clamp(23px,2.2vw,35px)/1.45 "Segoe UI",sans-serif; }
+.nl-rates small { font-size:12px; }
+.nl-rates b, .nl-summary b { font-weight:500; color:var(--text); }
+.nl-summary b { margin-left:8px; font:600 14px var(--mono); }
+.nl-chart { display:flex; flex-direction:column; flex:1 0 108px; gap:5px; }
+.nl-chart small { font-size:12px; height:14px; }
+.nl-chart .nl-row { justify-content:space-between; }
+.nl-grid {
+    flex:1; display:grid; place-items:center; position:relative;
+    border:1px solid var(--chart-line); background:var(--chart-bg);
+    background-image:linear-gradient(to right,var(--chart-line) 1px,transparent 1px),
+                     linear-gradient(to bottom,var(--chart-line) 1px,transparent 1px);
+    background-size:12.5% 25%; background-position:-1px -1px;
+}
+.nl-grid svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.nl-grid polyline { fill:none; stroke:var(--series); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+.nl-grid span:not(:empty) { background:var(--chart-bg); padding:4px 8px; font:13px "Segoe UI","Microsoft YaHei UI",sans-serif; }
+.nl-caption { font-size:12px; }
+.nl-row select { width:min(65%,410px); text-overflow:ellipsis; }
+.nl-info, .nl-result { overflow:auto; min-height:0; }
+.nl-info { flex:0 1 auto; max-height:45%; }
+.nl-report .nl-result { flex:1 0 90px; }
+.nl-report dl {
+    display:grid; grid-template-columns:max-content minmax(0,1fr); margin:0;
+    gap:8px var(--nl-pad); padding:12px 15px; background:var(--field);
+    border-radius:8px; align-items:baseline;
+}
+.nl-report dt { min-width:78px; }
+.nl-report dd { margin:0; font:13px/1.55 var(--mono); color:var(--text); overflow-wrap:anywhere; }
+.nl-sub { padding-top:var(--nl-gap); border-top:1px solid var(--edge); }
+@container nl (max-height:580px) {
+    .nl-body { --nl-pad:16px; --nl-gap:12px; }
+    .nl-shell .bar { height:48px; }
+    .nl-report dl { gap:5px 14px; padding:10px 13px; }
+    .nl-info { max-height:40%; }
+    .nl-controls .nl-hint { font-size:12px; }
+}
+@container nl (max-width:740px) {
+    .nl-body { grid-template-columns:250px minmax(0,1fr); --nl-pad:12px; }
+    .nl-controls .switch button { font-size:12px; }
+    .nl-rates strong { font-size:20px; }
+}

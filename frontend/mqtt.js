@@ -10,6 +10,19 @@
     };
     const labels = {idle:'未连接', pending:'订阅中', subscribed:'已订阅', unsubscribing:'取消中', error:'订阅失败'};
     const utf8 = new TextDecoder('utf-8', {ignoreBOM:true});
+    const encoder = new TextEncoder();
+    const validTopic = topic => !!topic && !/[+#\0]/.test(topic) && encoder.encode(topic).length <= 65535;
+    function payloadInfo(format, input) {
+        const raw = format === 'hex' ? input.replace(/0x/gi,'').replace(/[\s,，]/g,'') : '';
+        const count = format === 'hex' ? raw.length / 2 : encoder.encode(input).length;
+        let error = '';
+        if (format === 'hex' && (/[^a-f0-9]/i.test(raw) || count % 1)) error = 'HEX 字节不完整';
+        if (format === 'json' && input) {
+            try { JSON.parse(input); } catch { error = 'JSON 格式无效'; }
+        }
+        if (count > 32768 || (format === 'hex' && input.length > 163840)) error = '超过发送上限';
+        return {count,error};
+    }
     const hex = data => Array.from(data, b => b.toString(16).padStart(2,'0')).join(' ').toUpperCase();
     function matches(topic, filter) {
         if (!filter) return true;
@@ -235,6 +248,7 @@
             this.request = (action, values) => post('mqtt', {action, ...values});
             this.toast = toast;
             this.broker = new BrokerView(post,this);
+            this.templates = new Map();
             this.items = [];
             this.filter = '';
             this.follow = true;
@@ -247,10 +261,18 @@
                     this.request('version', {version});
                 };
             }
-            for (const id of ['mqSetup','mqSubscription']) {
+            for (const id of ['mqSetup','mqSubscription','mqTemplateDialog']) {
                 $(id).querySelector('button[type=button]').onclick = () => $(id).close();
             }
-            $('mqSetup').onclose = () => { $('mqPassword').value = ''; };
+            for (const tab of $('mqSetupTabs').querySelectorAll('button')) {
+                tab.onclick = () => this.setupPage(tab.getAttribute('aria-controls'));
+            }
+            $('mqSetup').onclose = () => {
+                $('mqPassword').value = '';
+                $('mqWillPayload').value = '';
+            };
+            $('mqWillEnabled').onchange = () => this.willControls();
+            $('mqForm').oninput = e => e.target.setCustomValidity?.('');
             $('mqTLS').onchange = () => {
                 const port = $('mqPort');
                 if (['1883','8883'].includes(port.value)) port.value = $('mqTLS').value === 'tls' ? 8883 : 1883;
@@ -258,16 +280,32 @@
             $('mqForm').onsubmit = e => {
                 e.preventDefault();
                 if (!this.settings || this.connected || this.blocked) return;
+                for (const field of $('mqForm').elements) {
+                    field.setCustomValidity?.('');
+                    if (field.willValidate && !field.validity.valid) return this.invalid(field);
+                }
+                const {cleanSession, autoReconnect, connectTimeout, sessionExpiry, will} = this.extraSettings();
                 const config = {
                     broker:$('mqHost').value.trim(), port:Number($('mqPort').value),
                     username:$('mqUser').value, password:$('mqPassword').value,
                     tls:$('mqTLS').value === 'tls', clientId:$('mqClient').value,
                     keepAlive:Number($('mqKeep').value), version:$('mqProtocol').value,
+                    cleanSession, autoReconnect, connectTimeout, sessionExpiry,
                     topic:$('mqTopic').value, qos:Number($('mqQos').value)
                 };
-                if (!config.broker || /[\s/]/.test(config.broker)) return toast('请输入主机名或 IP 地址，不含协议前缀', true);
-                if (/[+#]/.test(config.topic)) return toast('发布主题不能含有通配符', true);
+                if (!config.broker || /[\s/@?#]/.test(config.broker))
+                    return this.invalid($('mqHost'),'请输入主机名或 IP 地址，不含协议前缀');
+                if ((!cleanSession || (config.version === '5.0' && sessionExpiry > 0)) && !config.clientId.trim())
+                    return this.invalid($('mqClient'),'保留或恢复会话需填写固定 Client ID');
+                if (will.enabled) {
+                    if (!validTopic(will.topic)) return this.invalid($('mqWillTopic'),'遗嘱主题不能含有 + 或 #');
+                    const payload = $('mqWillPayload').value;
+                    const {count,error} = payloadInfo(will.format, payload);
+                    if (error || !count) return this.invalid($('mqWillPayload'),error || '请填写遗嘱内容');
+                    config.will = {topic:will.topic,format:will.format,qos:will.qos,retain:will.retain,enabled:true,payload};
+                }
                 $('mqPassword').value = '';
+                $('mqWillPayload').value = '';
                 $('mqSetup').close();
                 this.request('connect', {config});
             };
@@ -303,13 +341,123 @@
             };
             $('mqPublish').onclick = () => {
                 if (!this.validate()) return;
-                this.request('publish', {topic:$('mqTopic').value, qos:+$('mqQos').value,
-                    format:$('mqFormat').value, payload:$('mqPayload').value, retain:$('mqRetain').checked});
+                this.request('publish', this.draft());
+            };
+            $('mqTemplates').onclick = () => {
+                $('mqTemplateName').value = '';
+                this.templateList();
+                $('mqTemplateDialog').showModal();
+                $('mqTemplateName').focus();
+            };
+            $('mqTemplateName').oninput = () => this.templateControls();
+            $('mqTemplateForm').onsubmit = e => {
+                e.preventDefault();
+                this.templateControls();
+                if ($('mqSaveTemplate').disabled) return;
+                this.templates.set($('mqTemplateName').value.trim(),this.draft());
+                $('mqTemplateName').value = '';
+                this.templateList();
             };
             $('mqPayload').onkeydown = e => {
                 if (!wtKeys.pressed(e) || e.key !== 'Enter' || e.isComposing) return;
                 e.preventDefault();
                 if (!e.repeat) $('mqPublish').click();
+            };
+        }
+
+        draft() {
+            return {topic:$('mqTopic').value, qos:+$('mqQos').value, format:$('mqFormat').value,
+                payload:$('mqPayload').value, retain:$('mqRetain').checked};
+        }
+
+        templateControls() {
+            const {format,topic,payload} = this.draft();
+            const {count,error} = payloadInfo(format,payload);
+            const name = $('mqTemplateName').value.trim();
+            const existing = this.templates.has(name);
+            const reason = !validTopic(topic) ? '请先填写有效的发布主题' :
+                error || (!count ? '请先在编辑区填写消息' :
+                !existing && this.templates.size >= 20 ? '最多保留 20 个模板，请先删除或覆盖已有模板' : '');
+            $('mqTemplateHint').textContent = reason || (existing ? '已有同名模板，保存会替换原有内容。' :
+                '保存主题、格式、消息内容、QoS 和 Retain 选项。');
+            $('mqSaveTemplate').textContent = existing ? '覆盖同名模板' : '保存当前消息';
+            $('mqSaveTemplate').disabled = !!reason || !name;
+        }
+
+        templateList() {
+            this.templateControls();
+            const list = $('mqTemplateList');
+            list.replaceChildren();
+            for (const [name,item] of this.templates) {
+                const row = make('div','','mq-row mq-template');
+                const info = make('div','');
+                const meta = [item.topic, item.format === 'text' ? '文本' : item.format.toUpperCase(), 'QoS ' + item.qos];
+                if (item.retain) meta.push('Retain');
+                info.append(make('strong',name), make('small',meta.join(' · ')));
+                info.title = name + '\n' + meta.join(' · ');
+                const load = make('button','载入');
+                load.onclick = () => {
+                    $('mqTopic').value = item.topic;
+                    $('mqQos').value = item.qos;
+                    $('mqFormat').value = item.format;
+                    $('mqPayload').value = item.payload;
+                    $('mqRetain').checked = item.retain;
+                    this.validate();
+                    $('mqTemplateDialog').close();
+                    $('mqPayload').focus();
+                };
+                const remove = make('button','','icon');
+                const icon = make('i','');
+                setIcon(icon,'trash');
+                remove.append(icon);
+                remove.title = '删除模板 ' + name;
+                remove.setAttribute('aria-label',remove.title);
+                remove.onclick = () => {
+                    this.templates.delete(name);
+                    this.templateList();
+                };
+                row.append(info,load,remove);
+                list.append(row);
+            }
+        }
+
+        setupPage(id) {
+            for (const tab of $('mqSetupTabs').querySelectorAll('button')) {
+                const page = tab.getAttribute('aria-controls');
+                tab.setAttribute('aria-pressed',String(page === id));
+                $(page).hidden = page !== id;
+            }
+        }
+
+        invalid(field, message = '') {
+            this.setupPage(field.closest('.mq-fields').id);
+            field.setCustomValidity(message);
+            field.reportValidity();
+        }
+
+        willControls() {
+            for (const field of $('mqWill').querySelectorAll('input:not(#mqWillEnabled),select,textarea'))
+                field.disabled = !$('mqWillEnabled').checked;
+        }
+
+        // CLI 和设置只读取遗嘱元数据、模板名，不回传消息正文。
+        extraSettings() {
+            const m = this.settings || {}, editing = $('mqSetup').open, w = m.will || {};
+            return {
+                cleanSession: editing ? $('mqClean').checked : m.cleanSession !== false,
+                autoReconnect: editing ? $('mqReconnect').checked : !!m.autoReconnect,
+                connectTimeout: editing ? +$('mqTimeout').value : m.connectTimeout ?? 10,
+                sessionExpiry: editing ? +$('mqExpiry').value : m.sessionExpiry ?? 0,
+                reconnecting: !!m.reconnecting, retryIn:m.retryIn || 0,
+                will: {
+                    enabled: editing ? $('mqWillEnabled').checked : !!w.enabled,
+                    topic: editing ? $('mqWillTopic').value : w.topic || '',
+                    qos: editing ? +$('mqWillQos').value : w.qos || 0,
+                    retain: editing ? $('mqWillRetain').checked : !!w.retain,
+                    format: editing ? $('mqWillFormat').value : w.format || 'text',
+                    hasPayload: editing ? !!$('mqWillPayload').value : !!w.hasPayload
+                },
+                templateCount:this.templates.size, templateNames:[...this.templates.keys()]
             };
         }
 
@@ -326,12 +474,32 @@
         setup() {
             const m = this.settings;
             if (!m || this.connected || this.blocked) return;
+            if ($('mqTopic').value && !validTopic($('mqTopic').value)) {
+                $('mqTopic').focus();
+                return this.toast('请先修改编辑区的发布主题，不能含有 + 或 #', true);
+            }
             $('mqHost').value = m.broker;
             $('mqPort').value = m.port;
             $('mqClient').value = m.clientId;
             $('mqTLS').value = m.tls ? 'tls' : 'tcp';
             $('mqKeep').value = m.keepAlive;
             $('mqUser').value = m.username;
+            $('mqTimeout').value = m.connectTimeout ?? 10;
+            $('mqReconnect').checked = !!m.autoReconnect;
+            $('mqClean').checked = m.cleanSession !== false;
+            const v5 = $('mqProtocol').value === '5.0';
+            $('mqCleanLabel').textContent = v5 ? '全新会话 · Clean Start' : '清除会话 · Clean Session';
+            $('mqCleanHint').textContent = v5 ?
+                '关闭后用固定 Client ID 恢复上次会话。过期时间为 0 时，断开即清除会话。' :
+                '关闭后用固定 Client ID 恢复服务器上的订阅与离线消息。';
+            $('mqExpiry').value = m.sessionExpiry ?? 0;
+            $('mqExpiryField').hidden = $('mqExpiry').disabled = !v5;
+            $('mqWillEnabled').checked = $('mqWillRetain').checked = false;
+            $('mqWillFormat').value = 'text';
+            $('mqWillQos').value = 0;
+            $('mqWillTopic').value = $('mqWillPayload').value = '';
+            this.willControls();
+            this.setupPage('mqBasic');
             $('mqSetup').showModal();
             $('mqHost').focus();
         }
@@ -342,14 +510,16 @@
             const connected = !!(s.active && s.source === 'mqtt');
             const blocked = !!(s.replay || (s.active && !connected));
             const status = s.replay ? '只读回放' : blocked ? '其他数据源使用中' :
-                !connected ? '未连接' : s.ready ? '已连接' : '连接中';
+                !connected ? '未连接' : s.ready ? '已连接' : !m.reconnecting ? '连接中' :
+                m.retryIn ? m.retryIn + ' 秒后重连' : '重连中';
             const signature = JSON.stringify([status, m]);
             if (signature === this.signature) return;
             this.signature = signature;
+            if (blocked || (this.connected && !connected)) $('mqRetain').checked = false;
             this.connected = connected;
             this.ready = connected && s.ready && !blocked;
             this.blocked = blocked;
-            $('mqConnect').textContent = connected ? '断开连接' : '配置并连接';
+            $('mqConnect').textContent = !connected ? '配置并连接' : m.reconnecting ? '停止重连' : '断开连接';
             $('mqConnect').classList.toggle('live', connected);
             $('mqAdd').disabled = blocked || (connected && !this.ready);
             $('mqConnect').disabled = blocked;
@@ -364,7 +534,6 @@
             $('mqId').title = $('mqId').textContent;
             if (!this.settings || this.settings.topic !== m.topic) $('mqTopic').value = m.topic;
             if (!this.settings || this.settings.qos !== m.qos) $('mqQos').value = m.qos;
-            if (!this.ready) $('mqRetain').checked = false;
             this.settings = m;
             this.broker.updateClient(s);
             if (!m.subscriptions.some(t => t.topic === this.filter)) this.filter = '';
@@ -404,15 +573,8 @@
         validate() {
             const format = $('mqFormat').value, input = $('mqPayload').value;
             const topic = $('mqTopic').value;
-            const raw = format === 'hex' ? input.replace(/0x/gi,'').replace(/[\s,]/g,'') : '';
-            let error = '';
-            const count = format === 'hex' ? raw.length / 2 : new TextEncoder().encode(input).length;
-            if (format === 'hex' && (/[^a-f0-9]/i.test(raw) || count % 1)) error = 'HEX 字节不完整';
-            if (format === 'json' && input) {
-                try { JSON.parse(input); } catch { error = 'JSON 格式无效'; }
-            }
-            if (count > 32768 || (format === 'hex' && input.length > 163840)) error = '超过发送上限';
-            if (/[+#]/.test(topic)) error = '发布主题不能含通配符';
+            let {error,count} = payloadInfo(format,input);
+            if (topic && !validTopic(topic)) error = '发布主题无效';
             $('mqPretty').hidden = format !== 'json';
             $('mqBytes').textContent = error || count + ' B';
             $('mqPublish').disabled = !!error || !count || !topic || !this.ready;

@@ -174,13 +174,23 @@ kbd {
     .tool-card button.tool-open, .tool-card button.tool-open:hover:not(:disabled) { padding-left:9px; gap:8px; }
     .tool-card .tool-open i { width:30px; height:30px; padding:6px; }
 }
-@container tool-area (max-height: 760px) {
-    #catalog { --space:clamp(5px,7cqh - 29px,18px); padding-block:var(--space); }
+/* 四列共七行。预留五个分组标题，只有低于最小卡片高度时才滚动。 */
+@container tool-area (max-height: 914px) {
+    #catalog {
+        --space:clamp(5px,4cqh - 16px,18px);
+        --title-gap:clamp(3px,1.5cqh - 5px,7px);
+        --row-gap:clamp(4px,2cqh - 6px,10px);
+        --cards-height:calc(100cqh - 106px - 6 * var(--space) - 5 * var(--title-gap) - 2 * var(--row-gap));
+        padding-block:var(--space);
+    }
     #catalog .pin-tip { float:right; margin:0; }
     #catalog section + section { margin-top:var(--space); }
-    #catalog h3 { margin-bottom:clamp(3px,2cqh - 6px,7px); }
-    #catalog .tool-list { row-gap:clamp(4px,2cqh - 6px,10px); }
-    #catalog .tool-card button.tool-open { height:clamp(58px,10cqh + 7px,76px); }
+    #catalog h3 { line-height:18px; margin-bottom:var(--title-gap); }
+    #catalog .tool-list { row-gap:var(--row-gap); }
+    #catalog .tool-card button.tool-open { height:clamp(50px,var(--cards-height) / 7,85px); }
+}
+@container tool-area (max-height: 580px) {
+    #catalog .tool-list small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; margin-top:2px }
 }
 #quickCheck { margin:22px auto 0; background:var(--bar); border:1px solid var(--edge); padding:16px; border-radius:10px; }
 #quickCheck summary { cursor:pointer; font-size:14px; }

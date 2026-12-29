@@ -137,7 +137,7 @@ void Workbench::setup() {
 // 所有来源经过同一条收发路径。回放只读，命令预览不能直接写设备。
 void Workbench::bindSession() {
     connect(link, &LinkPanel::stateChanged, this, &Workbench::updateState);
-    // 更换网络对端后不能沿用上一台设备的半帧或自动发送任务。
+    // 更换网络对端或 MQTT 意外掉线后不能沿用此前的半帧或自动发送任务。
     connect(link, &LinkPanel::routingChanged, this, [this] {
         loop->setChecked(false);
         cycle.stop();

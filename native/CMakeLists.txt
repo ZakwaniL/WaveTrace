@@ -49,7 +49,10 @@ target_sources(WaveTrace PRIVATE
     web/canvas_model.cpp
     web/session_bridge.h
     web/session_bridge.cpp
+    web/sidebar_preferences.h
+    web/sidebar_preferences.cpp
     web/http_actions.cpp
+    web/lab_actions.cpp
     web/operation_events.h
     web/operation_events.cpp
     web/diagnostics.cpp
@@ -63,6 +66,12 @@ target_sources(WaveTrace PRIVATE
     transport/data_share.h
     transport/data_share.cpp
     transport/mqtt_broker.h
+    transport/ota_server.h
+    transport/ota_server.cpp
+    transport/network_lab.h
+    transport/network_lab.cpp
+    transport/relay.h
+    transport/relay.cpp
     transport/http_client.h
     transport/http_client.cpp
     transport/mqtt_broker.cpp

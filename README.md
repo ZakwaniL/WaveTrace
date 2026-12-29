@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[下载 1.2.1](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.2.1)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[下载 1.3.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.3.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -15,22 +15,42 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.2.1/WaveTrace-v1.2.1-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.2.1/WaveTrace-v1.2.1-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.2.1/WaveTrace-v1.2.1-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.3.0/WaveTrace-v1.3.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.3.0/WaveTrace-v1.3.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.3.0/WaveTrace-v1.3.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 1.2.1 更新
+## 1.3.0 新功能
+
+工具箱新增 7 项工具，共 26 项。升级后会保留固定到侧栏的工具、排列顺序和收起状态。截图中的设备、报文、速率和诊断结果均为离线演示数据。
+
+| 想做什么 | 在工具箱打开 |
+| --- | --- |
+| 检查设备断线和恢复后的消息 | **MQTT** 支持遗嘱、自动重连、会话策略和当前窗口的发布模板 |
+| 给开发板提供升级文件 | [OTA 升级模拟](docs/guide.md#ota-升级模拟) 生成版本清单，支持 SHA-256、断点续传、限速及模拟失败 |
+| 测试设备所在网络 | [带宽测试和网络诊断](docs/guide.md#带宽测试与网络诊断) 提供本机与局域网测速、网卡信息、DNS、Ping 和 TCP 连通性检查 |
+| 把设备报文发给另一个程序 | [转换与转发](docs/guide.md#转换与转发) 将当前通道接到 TCP、UDP 或 MQTT，可以按行拆分、转换格式、双向转发 |
+| 处理报文内容 | [数据处理](docs/guide.md#文本与时间工具) 包括 Base64 和 URL 编解码、时间戳转换、正则分组和替换预览 |
+
+| [OTA 升级模拟](docs/guide.md#ota-升级模拟) | [局域网带宽测试](docs/guide.md#带宽测试与网络诊断) |
+| --- | --- |
+| ![OTA 固件版本、校验值和下载请求](docs/web-ota.png) | ![双向传输时的上下行速率曲线](docs/web-bandwidth.png) |
+| [通信数据转换与转发](docs/guide.md#转换与转发) | [网络诊断](docs/guide.md#带宽测试与网络诊断) |
+| ![通信转发的方向、格式与计数](docs/web-relay.png) | ![网络接口和诊断结果](docs/web-netdiag.png) |
+
+**数据处理界面**　[编码解码](docs/web-codec.png) · [时间戳转换](docs/web-timestamp.png) · [正则调试](docs/web-regex.png)
+
+### 回看更新
 
 升级后首次打开时，WaveTrace 会显示本次更新。关闭后，点击左上角 **关于 → 本次更新** 即可离线回看。内容较长时，只需滚动正文，标题和关闭按钮始终可见。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/web-release-notes-night.png">
-  <img alt="WaveTrace 1.2.1 本次更新弹窗" src="docs/web-release-notes.png" width="476">
+  <img alt="WaveTrace 1.3.0 本次更新弹窗" src="docs/web-release-notes.png" width="476">
 </picture>
 
-从 1.1.1 或 1.2.0 升级时，会恢复上次正常退出时保存的连接参数、解析规则和常用命令。设备需手动连接，轮询和循环发送保持停止。详见[更新日志](CHANGELOG.md#121)。
+升级后可继续使用上次正常退出时保存的连接参数、解析规则和常用命令。设备需手动连接，轮询和循环发送保持停止。详见[更新日志](CHANGELOG.md#130)。
 
 ## 接口与消息调试
 
@@ -42,7 +62,8 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 
 - **请求**　支持 GET、POST、PUT、PATCH、DELETE、HEAD 和 OPTIONS。可配置查询参数、请求头、Basic 或 Bearer 认证、变量、超时和重定向。
 - **上传**　在 **请求体** 中选择 JSON、纯文本、URL 编码表单或 multipart。文件和文本可以混排，多个文件可以共用同一字段名。单文件最多 16 MiB，文件与文本合计最多 32 MiB。
-- **响应**　支持 JSON 美化、原文、搜索、复制和另存。美化时保留长整数和重复字段。每次最多保留 2 MiB，超出时提示截断。
+- **响应**　支持 JSON 美化、原文、搜索、复制和另存。美化时保留长整数和重复字段。普通请求最多预览 8 MiB。
+- **下载**　大文件直接点「发送」旁的 **下载**，先选保存位置。最多支持 4 GiB，失败或取消会保留原文件。下载会发起一次新请求，写入磁盘时跳过响应后脚本。
 - **复用**　可收藏常用请求，导入或导出 Postman Collection v2.1，也可粘贴或复制 cURL。历史仅保留本窗口最近 40 次请求。文件在选择时读入，修改后请重选。
 - **脚本**　在 **脚本** 中编写请求前和响应后 JavaScript，勾选启用。可以生成变量、更新请求头、从响应提取字段，用 `pm.test` 和 `pm.expect` 检查结果。点响应区的 **测试** 查看每一项是否通过。
 
@@ -55,6 +76,8 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 | [客户端](docs/guide.md#mqtt-客户端与本机服务器) | [本机服务器](docs/guide.md#在本机启动-mqtt-服务器) |
 | --- | --- |
 | ![MQTT 客户端、协议版本和消息记录](docs/web-mqtt.png) | ![MQTT 本机服务器的监听设置和连接日志](docs/web-mqtt-server.png) |
+
+在[连接设置](docs/web-mqtt-settings.png)中可配置遗嘱、会话策略、连接超时和自动重连。异常断线后会按递增间隔重试。常用发布内容可保存为当前窗口的消息模板，最多 20 条。
 
 没有外部服务器时，切换到 **本机服务器**，启动后点 **连接本机**。订阅自己的主题，等订阅成功后向同一主题发布。要检查两个客户端能否互发，用顶栏的 **＋** 再开一个窗口，分别配置不同的 Client ID。[双端联调步骤](docs/guide.md#两个客户端互发)
 
@@ -81,6 +104,8 @@ Windows 使用安装目录下的 `WaveTrace-cli.exe`，macOS 使用应用包内�
 | --- | --- |
 | `tools` / `settings http` | 列出工具或查看 HTTP 编辑器状态，不返回认证信息和正文 |
 | `open http` / `http status` | 打开 HTTP 页面或查询请求状态 |
+| `ota status` / `bandwidth status` / `netdiag status` / `relay status` | 查询升级服务、测速、网络诊断和转发状态 |
+| `codec run -` / `timestamp run -` / `regex run -` | 从标准输入读取 JSON 并返回转换或匹配结果 |
 | `http send -` | 从标准输入读取 JSON，发送带请求体、认证或附件的请求 |
 | `http run -` | 显式运行标准输入中的请求前脚本和响应测试，读取返回的 `tests` |
 | `mqtt version 3.1` / `mqtt status` | 切换协议或检查连接、版本和订阅 |

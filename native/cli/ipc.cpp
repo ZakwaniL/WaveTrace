@@ -25,7 +25,7 @@ quint32 processId(const QString &id) {
 
 namespace {
 constexpr int maxRequest = 1024 * 1024;
-constexpr int maxReply = 8 * 1024 * 1024;
+constexpr int maxReply = 24 * 1024 * 1024;
 constexpr int maxClients = 16;
 constexpr int maxLifetime = 5000;
 int lifetime(const QJsonObject &request) {

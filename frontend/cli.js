@@ -14,7 +14,8 @@
         automation:'6-0', can:'7-can', hid:'7-hid'
     };
     const chartNames = ['scope','axis','spectrum'];
-    const webTools = ['terminal',...chartNames,'mqtt','broker','tcp','udp','ble','http','serialRate','eda','catalog'];
+    const webTools = ['terminal',...chartNames,'mqtt','broker','tcp','udp','ble','http','serialRate','eda','catalog',
+                      'ota','bandwidth','netdiag','relay','codec','timestamp','regex'];
     const names = [...webTools,...Object.keys(routes)];
 
     function communication(name) {
@@ -35,6 +36,7 @@
                 username:setup ? value('mqUser') : settings.username ?? '',
                 version:setup ? value('mqProtocol') : settings.version ?? null,
                 keepAlive:setup ? num('mqKeep') : settings.keepAlive ?? null,
+                ...mqtt.extraSettings(),
                 subscriptions:(settings.subscriptions || []).map(({topic,qos,state}) => ({topic,qos,state})),
                 pendingSubscription:subscribe ? {topic:value('mqFilter'),qos:num('mqSubQos')} : null,
                 selectedTopic:mqtt.filter, topic:value('mqTopic'), qos:num('mqQos'), retain:checked('mqRetain'),
@@ -159,6 +161,7 @@
             const {channels,eda,mqtt,panes,serialRate,studio} = this.ui;
             const view = this.view();
             const settings = {...terminalTools(this.ui),...messaging(mqtt),
+                ...this.ui.labs.settings(),
                 serialRate:serialSettings(serialRate), eda:library(eda), http:this.ui.http.settings(),
                 catalog:{pins:[...studio.pins], railCollapsed:!!studio.railCollapsed}};
             for (const [name,page] of channels.pages) settings[name] = transport(page);

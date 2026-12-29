@@ -103,6 +103,7 @@
             $('Find').title = wtKeys.label('在响应中查找 · Ctrl + F');
             $('Library').title = '管理收藏、导入和导出 Postman 集合';
             $('Send').onclick = () => this.safely(()=>this.send());
+            $('Download').onclick = () => this.safely(()=>this.send(true));
             $('Url').oninput = () => {
                 this.params = query($('Url').value);
                 if (this.tab === 'params') this.pairs('params');
@@ -570,7 +571,7 @@
                 flow.controller = null;
             }
         }
-        send() {
+        send(download = false) {
             if (this.active) {
                 if (this.flow.controller) return this.flow.controller.abort();
                 return this.post('cancel',{id:this.active});
@@ -578,7 +579,7 @@
             const draft = this.draft(), snapshot = this.persistent(draft);
             const env = this.variables();
             const id = 'r'+Date.now()+'-'+(++this.serial);
-            this.flow = {id,draft,snapshot,env,local:new Map(),enabled:$('Enable').checked};
+            this.flow = {id,draft,snapshot,env,local:new Map(),enabled:$('Enable').checked,download};
             this.active = id;
             this.response = null;
             this.report = [];
@@ -594,7 +595,8 @@
                 const data = this.resolve(draft,new Map([...flow.env,...flow.local]));
                 flow.data = data;
                 this.render();
-                this.post('send',{...data,id});
+                this.post('send',{...data,id,...(flow.download ? {download:true} : {})});
+                if (flow.download) return;
                 if (this.active === id) this.guard = setTimeout(()=>{
                     if (this.active !== id) return;
                     this.receive({action:'response',id,error:'请求超时，请重试',status:0,elapsedMs:data.timeoutMs+3000,bytes:0});
@@ -608,7 +610,9 @@
             clearTimeout(this.guard);
             const flow = this.flow;
             if (flow.enabled && flow.draft.testScript.trim() && m.status && !m.error) {
-                if (m.truncated) {
+                if (m.downloaded) {
+                    this.report.push({stage:'响应后',type:'skip',label:'下载模式不载入正文，已跳过脚本'});
+                } else if (m.truncated) {
                     this.report.push({stage:'响应后',type:'skip',label:'响应被截断，已跳过脚本'});
                     m.scriptError = '响应被截断，已跳过脚本';
                 } else {
@@ -629,6 +633,10 @@
         }
         receive(m) {
             if (m.action === 'chooseFile') return this.chosen(m);
+            if (m.action === 'progress' && m.id === this.active) {
+                $('Bytes').textContent = this.size(m.bytes) + (m.total > 0 ? ' / '+this.size(m.total) : '');
+                return;
+            }
             if (m.action === 'response' && m.id === this.active && this.flow?.data && !this.flow.controller)
                 return this.completed(m);
             if (m.action === 'load' || m.action === 'store') {
@@ -672,23 +680,24 @@
             $('Report').textContent = passed + failed ? '测试 '+passed+'/'+(passed+failed) : '脚本记录';
             $('Report').classList.toggle('ht-fail',failed>0);
             $('Send').classList.toggle('ht-stop',busy);
+            $('Download').disabled = busy;
             setIcon($('Send').firstElementChild,busy ? 'stop' : 'send');
             $('Send').lastElementChild.textContent = busy ? '取消' : '发送';
             $('Send').title = busy ? '取消当前请求' : wtKeys.label('发送请求 · Ctrl + Enter');
-            $('Status').textContent = busy ? this.flow.controller ? '执行脚本…' : '请求中…' : !r ? '未发送' :
+            $('Status').textContent = busy ? this.flow.controller ? '执行脚本…' : this.flow.download ? '下载中…' : '请求中…' : !r ? '未发送' :
                 r.status ? r.status+' '+(r.reason || '') : '未完成';
             $('Status').dataset.state = busy ? 'busy' : !r ? '' : r.error || r.status>=400 ? 'error' : 'success';
             $('Time').textContent = r ? r.elapsedMs+' ms' : '';
             $('Bytes').textContent = r ? this.size(r.bytes || 0) : '';
             toggle('Views',this.responseView);
-            const warn = [r?.error, r?.scriptError, r?.truncated && '响应超过上限，仅保留部分内容',
+            const warn = [r?.error, r?.scriptError, r?.truncated && '预览不完整 · 正文上限 8 MiB，完整文件请使用「下载」重新发送',
                 r?.base64 && '二进制响应 · 以 Base64 显示'].filter(Boolean);
             $('Warning').hidden = !warn.length;
             $('Warning').textContent = warn.join(' · ');
             $('Empty').hidden = !!r;
             $('Empty').querySelector('strong').textContent = busy ? this.flow.controller ? '正在执行脚本' : '等待服务器响应' : '等待发送请求';
             $('Empty').querySelector('span').hidden = busy;
-            $('File').disabled = !r?.body;
+            $('File').disabled = !r?.body || !!r.error || !!r.truncated;
             $('Result').hidden = !r;
             let value = r?.body || '';
             if (r && this.responseView === 'tests') {
@@ -700,7 +709,7 @@
                 try { value = prettyJson(value); } catch { /* 原文按纯文本展示 */ }
             }
             $('Copy').disabled = $('Find').disabled = !value;
-            $('Result').value = value || (r && !r.error ? this.responseView === 'headers' ? '没有响应头' : '没有响应正文' : '');
+            $('Result').value = value || (r?.downloaded ? '下载完成，文件已保存。' : r && !r.error ? this.responseView === 'headers' ? '没有响应头' : '没有响应正文' : '');
             $('Result').scrollTop = 0;
             $('Result').scrollLeft = 0;
             if (!$('SearchBar').hidden) this.find(0);

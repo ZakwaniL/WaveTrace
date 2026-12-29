@@ -44,6 +44,13 @@
     <file alias="http.css">../frontend/http.css</file>
     <file alias="http-transfer.js">../frontend/http-transfer.js</file>
     <file alias="http-scripts.js">../frontend/http-scripts.js</file>
+    <file alias="labs.css">../frontend/labs.css</file>
+    <file alias="ota.css">../frontend/ota.css</file>
+    <file alias="network-lab.css">../frontend/network-lab.css</file>
+    <file alias="ota.js">../frontend/ota.js</file>
+    <file alias="network-lab.js">../frontend/network-lab.js</file>
+    <file alias="relay.js">../frontend/relay.js</file>
+    <file alias="labs.js">../frontend/labs.js</file>
     <file alias="http.js">../frontend/http.js</file>
     <file alias="app.js">../frontend/app.js</file>
   </qresource>

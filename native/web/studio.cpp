@@ -1,4 +1,5 @@
 #include "session_bridge.h"
+#include "sidebar_preferences.h"
 #include "app/widgets_p.h"
 #include "app/window.h"
 #include "web_dialog.h"
@@ -12,18 +13,6 @@ const QStringList spectrumLayouts{"fft", "fftLog", "scopeFft", "axisFft", "scope
 
 int splitPercent(int value, int fallback) {
     return value >= 10 && value <= 90 ? value : fallback;
-}
-
-QStringList validatedPins(const QJsonArray &items) {
-    static const QStringList allowed{"mqtt", "http", "tcp", "udp", "ble", "serialRate", "eda", "2-1", "2-2", "4-0", "5-0",
-                                     "5-1", "5-2", "5-3", "5-4", "5-5", "6-0", "7-can", "7-hid"};
-    QStringList pins;
-    for (const auto item : items) {
-        const auto id = item.toString();
-        if (allowed.contains(id) && !pins.contains(id))
-            pins.append(id);
-    }
-    return pins;
 }
 
 void savePreference(bool temporary, const QString &name, const QVariant &value) {
@@ -41,7 +30,7 @@ void SessionBridge::restoreLayout() {
     QSettings settings;
     // 图表每次展开时均分宽度，只恢复上下高度比例和时间戳偏好。
     timestamps = settings.value("timestamps", true).toBool();
-    railCollapsed = settings.value("railCollapsed", false).toBool();
+    railCollapsed = SidebarPreferences::loadCollapsed();
     splitY = splitPercent(settings.value("splitY").toString().toInt(), splitY);
 }
 
@@ -53,8 +42,7 @@ QStringList &SessionBridge::pinnedTools() {
     if (owner->temporary)
         return temporaryPins;
     // 多窗口在工作台线程共享固定工具，当前布局仍由各窗口独立控制。
-    static QStringList pins =
-        validatedPins(QJsonArray::fromStringList(QSettings().value("pinnedTools").toStringList()));
+    static QStringList pins = SidebarPreferences::loadPins();
     return pins;
 }
 
@@ -196,14 +184,16 @@ void SessionBridge::options(const QJsonObject &obj) {
     }
     if (obj["railCollapsed"].isBool() && obj["railCollapsed"].toBool() != railCollapsed) {
         railCollapsed = obj["railCollapsed"].toBool();
-        savePreference(owner->temporary, "railCollapsed", railCollapsed);
+        if (!owner->temporary && !SidebarPreferences::saveCollapsed(railCollapsed))
+            notice("侧栏展开状态未能保存，重启后可能恢复为原设置");
     }
     if (obj["pins"].isArray()) {
-        const auto pins = validatedPins(obj["pins"].toArray());
+        const auto pins = SidebarPreferences::validatedPins(obj["pins"].toArray());
         auto &current = pinnedTools();
         if (current != pins) {
             current = pins;
-            savePreference(owner->temporary, "pinnedTools", pins);
+            if (!owner->temporary && !SidebarPreferences::savePins(pins))
+                notice("固定工具和顺序未能保存，重启后可能恢复为原设置");
         }
     }
     const auto design = obj["design"].toString();

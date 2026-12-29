@@ -15,6 +15,9 @@ class Workbench;
 class EdaService;
 class HttpClient;
 class MqttBroker;
+class OtaServer;
+class NetworkLab;
+class DataRelay;
 struct Event;
 namespace WaveUpdate {
 class Updater;
@@ -81,6 +84,12 @@ private:
     bool cliAction = false;
     EdaService *eda = nullptr;
     HttpClient *httpClient = nullptr;
+    OtaServer *ota = nullptr;
+    NetworkLab *network = nullptr;
+    DataRelay *relay = nullptr;
+    QJsonObject labAction(const QJsonObject &request, bool fromCli);
+    QJsonObject labStatus(const QString &tool) const;
+    void publishLab(const QString &tool);
     void httpAction(const QJsonObject &request);
     QString terminalLayout = "log";
     bool timestamps = true, spectrumVisible = true;

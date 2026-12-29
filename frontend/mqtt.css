@@ -70,14 +70,37 @@
 #mqPayload { display: block; width: 100%; height: clamp(76px,12vh,180px); margin-block: 10px; resize: none; }
 #mqTopic, #mqFilter { flex: 1; font: 14px var(--mono); }
 #mqPublish { min-width: 98px; }
-#mqSetup, #mqSubscription { width: min(510px,95vw); padding: 20px 26px 26px; }
-#mqSetup .mq-heading, #mqSubscription .mq-heading { margin-bottom: 20px; }
+#mqSetup, #mqSubscription, #mqTemplateDialog { width: min(510px,95vw); padding: 20px 26px 26px; }
+:is(#mqSetup,#mqSubscription,#mqTemplateDialog) .mq-heading { margin-bottom: 16px; }
 .mq-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 22px; }
 .mq-fields label { display: grid; gap: 6px; min-width: 0; font-size: 13px; color: var(--hint); }
 .mq-fields .wide { grid-column: span 2; }
-.mq-fields :is(input,select) { width: 100%; font-size: 14px; }
+.mq-fields :is(input:not([type=checkbox]),select) { width: 100%; font-size: 14px; }
 #mqSubscription p { color: var(--hint); font-size: 13px; margin: 14px 0 22px; }
 #mqSetup button[type="submit"], #mqSubscription button[type="submit"] { height: 40px; width: 100%; }
+#mqSetupTabs { --mq-options: 3; margin-bottom: 18px; }
+#mqSetup .mq-fields { min-height: 274px; align-content: start; }
+#mqSetup :is(.mq-option,.mq-row) label { display: flex; align-items: center; gap: 8px; color: var(--text); }
+#mqSetup input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--mint); cursor: pointer; }
+#mqSetup .mq-option p, #mqTemplateDialog p { margin: 5px 0 0; font-size: 12px; line-height: 1.65; color: var(--hint); }
+#mqSetup .mq-option p { padding-left: 24px; }
+#mqSession { gap: 24px 15px; }
+#mqWill { gap: 12px 15px; }
+#mqWill select { flex: 1; }
+#mqWillPayload { width: 100%; resize: none; height: 84px; }
+#mqTemplateName { flex: 1; }
+#mqTemplateList { max-height: min(344px,45vh); margin-block: 12px; overflow-y: auto; }
+.mq-template { padding: 10px 6px; border-top: 1px solid var(--edge); }
+.mq-template > div { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.mq-template :is(strong,small), #mqBytes { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mq-template small { color: var(--hint); }
+.mq-template button { font-size: 13px; height: 30px; }
+#mqSetupTabs button, #mqtt .mq-switch button {
+    position: relative; height: 30px; padding: 0 5px; font-size: 13px;
+    color: var(--hint); border: 0; background: none; gap: 4px;
+}
+#mqSetupTabs button:is([aria-pressed=true],:hover), #mqtt .mq-switch button:is([aria-pressed=true],:hover) { color: var(--mint); }
+#mqSetupTabs button[aria-pressed=true], #mqtt .mq-switch button[aria-pressed=true] { font-weight: 600; }
 
 /* 在同一套分栏中切换客户端和服务器，保留另一侧的编辑内容。 */
 .mq-stack { display:flex; flex:1; min-height:0; flex-direction:column; }
@@ -94,12 +117,6 @@
 .mq-switch:has(> button:nth-child(2)[aria-pressed=true])::before { transform:translateX(100%); }
 .mq-switch:has(> button:nth-child(3)[aria-pressed=true])::before { transform:translateX(200%); }
 #mqMode { flex:1; max-width:310px; }
-#mqtt .mq-switch button {
-    position:relative; height:30px; padding:0 5px; font-size:13px;
-    color:var(--hint); border:0; background:none; gap:4px;
-}
-#mqtt .mq-switch button:is([aria-pressed=true],:hover) { color:var(--mint); }
-#mqtt .mq-switch button[aria-pressed=true] { font-weight:600; }
 #mqServerMode b { width:6px; height:6px; background:var(--mint); border-radius:50%; }
 #mqServerOptions { flex:1; min-height:0; padding:17px 3px 10px; overflow:auto; scrollbar-width:thin; }
 #mqServerOptions h2 { font-size:14px; }

@@ -11,7 +11,10 @@ namespace {
 const QStringList toolNames{"terminal", "scope",  "axis",       "spectrum", "mqtt",     "broker", "tcp",
                             "udp",      "ble",    "http",       "serialRate", "eda",    "projects", "sender", "protocol",
                             "crc",      "modbus", "playback",   "bytes",    "hardware", "glyph",  "firmware",
-                            "debug",    "bus",    "automation", "can",      "hid",      "catalog"};
+                            "debug",    "bus",    "automation", "can",      "hid",      "catalog",
+                            "ota", "bandwidth", "netdiag", "relay", "codec", "timestamp", "regex"};
+const QStringList labNames{"ota", "bandwidth", "netdiag", "relay"};
+const QStringList converters{"codec", "timestamp", "regex"};
 const QStringList pages{"bytes", "hardware", "glyph", "firmware", "debug", "bus"};
 
 QJsonObject fail(const QString &error) {
@@ -163,6 +166,10 @@ void LocalControl::fromView(const QJsonObject &msg) {
             return;
         if (!msg["error"].toString().isEmpty())
             return q.reply(fail(msg["error"].toString()));
+        if (q.command == "run") {
+            if (!msg["result"].isObject()) return q.reply(fail("未收到转换结果"));
+            return q.reply(msg["result"].toObject());
+        }
         if (!msg["tools"].isObject())
             return q.reply(fail("工作台未返回有效设置"));
         auto result = status();
@@ -239,6 +246,8 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
         } else if (name == "mqtt") {
             native = link->mqttState();
             native["connected"] = link->type() == "mqtt" && link->ready();
+        } else if (labNames.contains(name)) {
+            native = bridge->labStatus(name);
         } else if (name == "http") {
             native = bridge->httpClient ? bridge->httpClient->status() : QJsonObject{{"busy", false}};
             native.remove("id");
@@ -326,7 +335,7 @@ QJsonObject LocalControl::messages(int limit, bool payload) const {
     return {{"ok", true}, {"messages", items}, {"available", total}};
 }
 
-void LocalControl::query(const QString &cmd, const QString &tool, WtCli::Reply reply) {
+void LocalControl::query(const QString &cmd, const QString &tool, WtCli::Reply reply, const QJsonObject &params) {
     if ((!tool.isEmpty() || cmd == "open") && !toolNames.contains(tool))
         return reply(fail("未知工具，请用 tools 查看可用名称"));
     if (pending.size() >= 8)
@@ -338,6 +347,8 @@ void LocalControl::query(const QString &cmd, const QString &tool, WtCli::Reply r
         if (q.reply)
             q.reply(fail("工作台未及时返回。请检查窗口状态，操作不会自动重试"));
     });
+    if (cmd == "run")
+        return emit bridge->message({{"type","cliLab"},{"id",id},{"tool",tool},{"params",params}});
     emit bridge->message(
         {{"type", "cliQuery"}, {"id", id}, {"action", cmd == "open" ? "open" : "inspect"}, {"tool", tool}});
 }
@@ -370,6 +381,10 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
     }
     if (cmd == "settings")
         return query(cmd, input["tool"].toString(), std::move(reply));
+    const auto task = input["request"].toObject();
+    const auto lab = task["type"].toString();
+    if (cmd == "labStatus" && labNames.contains(input["tool"].toString()))
+        return reply(bridge->labAction({{"type",input["tool"]},{"action","status"}}, true));
     if (cmd == "messages")
         return reply(messages(input["limit"].toInt(), input["payload"].toBool()));
     if (cmd == "logs")
@@ -394,6 +409,14 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
         return query(cmd, input["tool"].toString(), std::move(reply));
     if (cmd == "http")
         return beginHttp(input, std::move(reply));
+    if (cmd == "action" && converters.contains(lab) && task["action"] == "run")
+        return query("run", lab, std::move(reply), task);
+    if (cmd == "action" && labNames.contains(lab)) {
+        if (bridge->requests >= 64) return reply(fail("命令过于频繁，请稍后再试"));
+        QScopedValueRollback guard(bridge->handling, true);
+        ++bridge->requests;
+        return reply(bridge->labAction(task, true));
+    }
     if (cmd == "action")
         return reply(action(input["request"].toObject(), input["shareUrls"].toBool()));
     if (cmd == "close" && isolated) {

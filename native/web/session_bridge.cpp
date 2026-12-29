@@ -653,6 +653,10 @@ void SessionBridge::handle(const QJsonObject &request) {
         return brokerAction(request);
     if (type == "http" && !cliAction)
         return httpAction(request);
+    if (!cliAction && (type == "ota" || type == "bandwidth" || type == "netdiag" || type == "relay")) {
+        labAction(request, false);
+        return;
+    }
     if (type == "eda") {
         const auto op = request["action"].toString();
         if (page != -1 && op != "save" && op != "stopMetadata" &&

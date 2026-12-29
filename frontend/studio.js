@@ -12,17 +12,26 @@
             ['http','HTTP 调试','http','请求 · 响应 · 收藏','HTTP / HTTPS · 接口测试','Postman REST API curl JSON GET POST 接口 请求头 认证'],
             ['tcp','TCP 调试','tcp','客户端 · 服务端','客户端 · 服务端 · 多连接'],
             ['udp','UDP 调试','udp','数据报 · 快速回复','数据报 · 端口绑定 · 快速回复'],
-            ['ble','蓝牙 BLE','bluetooth','特征值读写 · 通知','GATT 服务 · 特征读写 · 通知']
+            ['ble','蓝牙 BLE','bluetooth','特征值读写 · 通知','GATT 服务 · 特征读写 · 通知'],
+            ['ota','OTA 升级模拟','ota','升级清单 · 固件下载','本地 HTTP 固件服务','OTA 模拟服务器 Range SHA256'],
+            ['bandwidth','带宽测试','bandwidth','上传 · 下载 · 双向','本机自测 · 局域网测速','网络带宽 TCP 吞吐量 速率'],
+            ['netdiag','网络诊断','netdiag','解析 · 延迟 · 连通性','DNS · Ping · TCP','IP 地址 网卡 网络诊断']
         ],
         protocolTools: [
+            ['relay','转换与转发','relay','数据转换 · 实时转发','通信数据桥接','串口 TCP UDP MQTT BLE HEX Base64 通信转发'],
             ['2-1','校验计算','shield','CRC · LRC 校验','CRC 参数 · LRC · 帧尾校验'],
             ['2-2','Modbus 调试','net','RTU · ASCII · TCP','RTU · ASCII · TCP · 轮询'],
             ['7-can','CAN 调试','can','CAN FD · 帧 ID','CAN FD · 位速率 · 帧 ID'],
             ['7-hid','USB HID','usb','设备枚举 · 报告 ID','设备枚举 · 报告 ID · 载荷'],
             ['serialRate','串口速率','speed','波特率 · 轮询周期','RS-485 · 波特率 · 轮询周期','UART RS-232 RS-422 baud bps 吞吐量 位宽 线长 速率计算 传输耗时']
         ],
+        dataTools: [
+            ['codec','编码解码','codec','Base64 · URL','文本 · HEX · URL 编码','UTF-8 表单 百分号 URL-safe'],
+            ['timestamp','时间戳转换','clock','Unix · 本地时间','秒至纳秒 · 时区','毫秒 微秒 北京时间 UTC 日期'],
+            ['regex','正则调试','regex','查找 · 分组 · 替换','正则表达式 · 捕获组','RegExp regex 正则表达式调试'],
+            ['5-0','字节与位','binary','进制转换 · 字节序','进制 · 大小端 · 浮点 · 位域']
+        ],
         hardwareTools: [
-            ['5-0','字节与位','binary','进制转换 · 字节序','进制 · 大小端 · 浮点 · 位域'],
             ['5-1','硬件计算','bolt','PWM · ADC · 分压','PWM · UART · ADC · 分压 · RGB565'],
             ['5-2','点阵字库','dots','文字与图片取模','文字 · 图片取模 · 手绘 · 字库'],
             ['5-3','固件文件','folder','转换 · 合并 · 比对','转换 · 合并 · 差异 · ELF / MAP'],

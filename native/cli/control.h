@@ -20,7 +20,7 @@ class LocalControl final : public QObject {
     };
     void access(const QString &mode);
     void request(const QJsonObject &input, WtCli::Reply reply);
-    void query(const QString &command, const QString &tool, WtCli::Reply reply);
+    void query(const QString &command, const QString &tool, WtCli::Reply reply, const QJsonObject &params = {});
     void beginHttp(const QJsonObject &input, WtCli::Reply reply);
     void sendHttp(const QJsonObject &request);
     void runHttpScript(const QString &stage);
