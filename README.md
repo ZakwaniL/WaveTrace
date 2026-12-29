@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[下载 1.3.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.3.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[下载 1.4.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.4.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -15,27 +15,27 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.3.0/WaveTrace-v1.3.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.3.0/WaveTrace-v1.3.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.3.0/WaveTrace-v1.3.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.4.0/WaveTrace-v1.4.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.4.0/WaveTrace-v1.4.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.4.0/WaveTrace-v1.4.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 主分支新增功能
+## 1.4.0 新功能
 
-以下功能可从当前源码构建，已发布的 1.3.0 安装包仍保留原有内容。[操作指南](docs/guide.md#主分支功能) · [命令行](docs/cli.md#主分支新增命令)
+连接设备后，打开 **工具箱 → 串口速率 → 实际测速** 即可查看收发速度。测速只统计现有通信，不主动向设备发包。[操作指南](docs/guide.md#140-新功能) · [新增命令](docs/cli.md#140-新增命令)
 
 | 工具 | 新增内容 |
 | --- | --- |
 | 串口速率 → 实际测速 | 收发趋势、串口占用估算、应答延迟和超时、解析与 CRC 错误、按序号估算缺帧 |
 | MQTT | 主题树、按主题查看收发、服务器配置、清除指定主题的保留消息、离线退订确认 |
 | 波形分析 | 边沿与迟滞触发、触发前后捕获、峰峰值、频率、周期和占空比 |
-| HTTP 调试 | 环境切换、集合批跑、JSON 数据驱动、失败即停、报告导出 |
+| HTTP 调试 | 环境切换、集合批量运行、JSON 数据驱动、失败即停、报告导出 |
 | 总线分析 | UART、I²C 十位地址、SPI 16 位、异常定位、双游标时间差测量 |
 
-## 1.3.0 新功能
+## 工具箱速览
 
-工具箱新增 7 项工具，共 26 项。升级后会保留固定到侧栏的工具、排列顺序和收起状态。截图中的设备、报文、速率和诊断结果均为离线演示数据。
+工具箱共有 26 项工具。升级后会保留固定到侧栏的工具、排列顺序和收起状态。截图中的设备、报文、速率和诊断结果均为离线演示数据。
 
 | 想做什么 | 在工具箱打开 |
 | --- | --- |
@@ -62,7 +62,7 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
   <img alt="WaveTrace 1.3.0 本次更新弹窗" src="docs/web-release-notes.png" width="476">
 </picture>
 
-升级后可继续使用上次正常退出时保存的连接参数、解析规则和常用命令。设备需手动连接，轮询和循环发送保持停止。详见[更新日志](CHANGELOG.md#130)。
+升级后可继续使用上次正常退出时保存的连接参数、解析规则和常用命令。设备需手动连接，轮询和循环发送保持停止。详见[更新日志](CHANGELOG.md)。
 
 ## 接口与消息调试
 
@@ -73,9 +73,9 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 ![HTTP 调试中上传校准文件与文本参数，并查看设备返回的 JSON](docs/web-http.png)
 
 - **请求**　支持 GET、POST、PUT、PATCH、DELETE、HEAD 和 OPTIONS。可配置查询参数、请求头、Basic 或 Bearer 认证、变量、超时和重定向。
-- **上传**　在 **请求体** 中选择 JSON、纯文本、URL 编码表单或 multipart。文件和文本可以混排，多个文件可以共用同一字段名。单文件最多 16 MiB，文件与文本合计最多 32 MiB。
+- **上传**　在 **请求体** 中选择 JSON、纯文本、URL 编码表单或 multipart。文件和文本可以混排，多个文件可以共用同一字段名。单文件最多 16 MiB，文本总计最多 1 MiB，文件与文本合计最多 32 MiB。
 - **响应**　支持 JSON 美化、原文、搜索、复制和另存。美化时保留长整数和重复字段。普通请求最多预览 8 MiB。
-- **下载**　大文件直接点「发送」旁的 **下载**，先选保存位置。最多支持 4 GiB，失败或取消会保留原文件。下载会发起一次新请求，写入磁盘时跳过响应后脚本。
+- **下载**　大文件直接点「发送」旁的 **下载**，先选保存位置。最多支持 4 GiB，响应为空、失败或取消时保留原文件。下载会发起一次新请求，写入磁盘时跳过响应后脚本。
 - **复用**　可收藏常用请求，导入或导出 Postman Collection v2.1，也可粘贴或复制 cURL。历史仅保留本窗口最近 40 次请求。文件在选择时读入，修改后请重选。
 - **脚本**　在 **脚本** 中编写请求前和响应后 JavaScript，勾选启用。可以生成变量、更新请求头、从响应提取字段，用 `pm.test` 和 `pm.expect` 检查结果。点响应区的 **测试** 查看每一项是否通过。
 
@@ -103,7 +103,7 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 | 任务 | 工具和入口 |
 | --- | --- |
 | 连接其他设备 | [TCP、UDP、蓝牙 BLE](docs/guide.md#tcpudp-与蓝牙调试)、CAN / CAN FD、USB HID |
-| 估算总线速度 | [串口速率与 RS-485 轮询](docs/guide.md#串口速率与-rs-485-轮询)，根据帧格式、报文长度和等待时间估算吞吐量与周期 |
+| 测量总线速度 | [估算传输周期](docs/guide.md#串口速率与-rs-485-轮询)后，用[实际测速](docs/guide.md#实际测速)核对吞吐量、串口占用和应答时间 |
 | 排查协议问题 | Modbus RTU / ASCII / TCP、CRC、LRC、大小端、位域与浮点转换 |
 | 准备硬件资源 | [元件库](docs/guide.md#元件库)、[点阵字库](docs/guide.md#串口与点阵字库)、固件转换与合并、ELF / MAP 分析 |
 | 复查现场记录 | [录制回放](docs/guide.md#打开已有录制)、曲线对比、时间标记、CSV 与 PNG 导出 |
@@ -115,6 +115,8 @@ Windows 使用安装目录下的 `WaveTrace-cli.exe`，macOS 使用应用包内�
 | 命令 | 用途 |
 | --- | --- |
 | `tools` / `settings http` | 列出工具或查看 HTTP 编辑器状态，不返回认证信息和正文 |
+| `speed start` / `speed status` / `speed stop` | 开始、查询或停止当前连接的被动测速 |
+| `logic run -` | 从标准输入读取含 CSV 采样内容的 JSON，解码 UART、I²C 或 SPI |
 | `open http` / `http status` | 打开 HTTP 页面或查询请求状态 |
 | `ota status` / `bandwidth status` / `netdiag status` / `relay status` | 查询升级服务、测速、网络诊断和转发状态 |
 | `codec run -` / `timestamp run -` / `regex run -` | 从标准输入读取 JSON 并返回转换或匹配结果 |

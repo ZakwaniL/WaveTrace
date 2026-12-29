@@ -1,8 +1,8 @@
 # WaveTrace CLI 接口参考
 
-## 主分支新增命令
+## 1.4.0 新增命令
 
-以下功能需从当前源码构建。用 `-w ID` 选择窗口，涉及实际发送和修改的操作要求该窗口允许控制。
+用 `-w ID` 选择窗口，涉及实际发送和修改的操作要求该窗口允许控制。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -14,7 +14,7 @@
 | `mqtt clear-retained TOPIC --confirm` | 明确确认后清除该主题的保留消息，会对服务器产生实际影响 |
 | `settings mqtt` | 查看保存的配置、待退订项及主题预览统计 |
 | `settings scope` | 查看 `native.measurements.channels` 与 `native.triggerState`。缺乏可靠时间信息时周期类指标返回 null 和原因 |
-| `settings http` | 查看当前窗口的环境数量、变量数量与批跑进度。批量发送由图形界面启动 |
+| `settings http` | 查看当前窗口的环境数量、变量数量与批量运行进度。批量发送由图形界面启动 |
 
 测速中 `rxBps`、`txBps` 表示最近一秒的接收与发送字节数，`avgRxBps`、`avgTxBps` 为全程平均。单问单答可查看 `p50Ms`、`p95Ms`、`maxMs`、`timeouts`、`overlaps`。只有设备带递增序号时才传入字段名，位宽可选 8、16、32，返回 `gaps`、`duplicates`、`backwards`、`ignored`、`gapPercent`。参数与统计口径见[实际测速](guide.md#实际测速)。
 
@@ -28,9 +28,9 @@
 
 `call -` 的 `mqtt` 类型支持 `saveProfile`（name、config）、`removeProfile`（name）和 `clearRetained`（topic 与 confirmTopic 必须完全相同）。
 
-## 已发布版本
+## 版本与入口
 
-本文适用于 WaveTrace 1.3.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 1.4.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
 [OTA 服务](#ota-服务) · [转换与转发](#转换与转发) · [数据处理](#数据处理) · [网络工具](#带宽测试与网络诊断)
 
