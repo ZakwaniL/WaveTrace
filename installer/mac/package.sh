@@ -45,7 +45,18 @@ install -m 755 "$broker" "$bin/mosquitto"
 python3 installer/mac/bundle.py "$app" "$qt" "$broker" "$arch" "$version"
 
 name="WaveTrace-v$version-macos-$arch.dmg"
-hdiutil create -volname "WaveTrace $version" -srcfolder "$stage/image" -fs HFS+ -format UDZO "$stage/$name"
+# DiskImages can briefly keep the staging volume busy on hosted runners.
+for attempt in 1 2 3 4; do
+    if output=$(LC_ALL=C hdiutil create -ov -volname "WaveTrace $version" -srcfolder "$stage/image" -fs HFS+ -format UDZO "$stage/$name" 2>&1); then
+        printf '%s\n' "$output"
+        break
+    fi
+    printf '%s\n' "$output" >&2
+    if [[ "$output" != *"Resource busy"* || "$attempt" == 4 ]]; then
+        exit 1
+    fi
+    sleep "$((attempt * 5))"
+done
 hdiutil verify "$stage/$name"
 mv -f "$stage/$name" "dist/$name"
 (
