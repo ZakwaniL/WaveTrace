@@ -478,7 +478,10 @@ struct HttpClient::Impl {
         if (output) {
             if (code() >= 200 && code() < 300) {
                 response["bytes"] = written;
-                if (error.isEmpty() && !truncated) {
+                // 下载不会用无正文的成功响应覆盖已选择的固件。QSaveFile 未提交时保留原文件。
+                if (error.isEmpty() && (code() == 204 || code() == 205 || !written)) {
+                    response["error"] = "响应没有内容，未保存文件";
+                } else if (error.isEmpty() && !truncated) {
                     if (output->commit()) response["downloaded"] = true;
                     else response["error"] = "保存失败，请检查磁盘空间和权限";
                 } else if (error.isEmpty()) response["error"] = "响应头过大，未保存文件";

@@ -405,9 +405,9 @@
             let n = text.length, error = '';
             if (n > 32768*5) error = '内容过长';
             else if (text && format === 'hex') {
-                const digits = text.replace(/0x/gi,'').replace(/[\s,，]/g,'');
-                if (!/^[a-f0-9]+$/i.test(digits) || digits.length % 2) error = 'HEX 字节不完整';
-                n = digits.length / 2;
+                const parts = text.split(/[\s,，]+/).filter(Boolean);
+                if (!parts.length || parts.some(v => !/^(?:0x)?(?:[a-f0-9]{2})+$/i.test(v))) error = 'HEX 字节不完整';
+                n = parts.reduce((sum,v)=>sum+v.replace(/^0x/i,'').length/2,0);
             } else if (text && format === 'dec') {
                 const parts = text.split(/[\s,，]+/).filter(Boolean);
                 if (!parts.length || parts.some(v => !/^\d+$/.test(v) || +v > 255)) error = '字节范围 0–255';

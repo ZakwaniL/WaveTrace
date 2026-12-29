@@ -1,4 +1,5 @@
 #include "automation.h"
+#include "../protocol/hex_input.h"
 #include "web/web_dialog.h"
 
 #include <QtWidgets>
@@ -14,12 +15,8 @@ constexpr int stepLimit = 128, recordLimit = 50000;
 constexpr qsizetype bufferLimit = 65536;
 
 QByteArray payload(QString s, bool hex) {
-    if (hex) {
-        s.remove(QRegularExpression("\\s+"));
-        if (s.size() % 2 || s.contains(QRegularExpression("[^0-9A-Fa-f]")))
-            return {};
-        return QByteArray::fromHex(s.toLatin1());
-    }
+    if (hex)
+        return parseHexInput(s);
     QString out;
     for (int i = 0; i < s.size(); ++i) {
         auto c = s.at(i);
@@ -225,7 +222,7 @@ struct AutomationPanel::Impl {
             "• "
             "“发送”可在第三列填写同格式的预期回包。留空仅提交发送，不判定设备应答。超时重试会重复发送，请仅用"
             "于可重复执行的指令。\n"
-            "• “等待”在第二列填写预期内容，按接收字节连续匹配，允许跨批次。等待和断言的重试只重新等待。\n"
+            "• “等待”在第二列填写预期内容，串口和 TCP 允许跨批次，MQTT、UDP、CAN 和 HID 按单条消息匹配。等待和断言的重试只重新等待。\n"
             "• “字段断言”对进入步骤后首个含指定字段的有效采样作比较。请填写解析后的字段名，"
             "条件可使用比较运算符或 [下限,上限]。\n"
             "• “延时”在第二列输入毫秒数。每轮从第一步开始，可配置失败停止或继续执行。工位和序列号会写入 "
@@ -513,7 +510,12 @@ struct AutomationPanel::Impl {
         phase = Between;
         timer.start(index == 0 ? interval->value() : 10);
     }
-    void feed(const QByteArray &raw) {
+    void feed(const QByteArray &raw, bool messageBoundary) {
+        // 一条 MQTT 发布、UDP 数据报或设备报告是独立消息，不能拿上条尾部凑成应答。
+        if (messageBoundary) {
+            matcher.pending.clear();
+            autoMatcher.pending.clear();
+        }
         if (raw.isEmpty())
             return;
         if (armed && autoMatcher.accept(trigger, raw)) {
@@ -613,8 +615,8 @@ AutomationPanel::~AutomationPanel() = default;
 void AutomationPanel::stop() {
     d->halt();
 }
-void AutomationPanel::feed(const QByteArray &raw) {
-    d->feed(raw);
+void AutomationPanel::feed(const QByteArray &raw, bool messageBoundary) {
+    d->feed(raw, messageBoundary);
 }
 void AutomationPanel::sample(const QMap<QString, double> &fields) {
     d->sample(fields);

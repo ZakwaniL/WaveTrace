@@ -10,8 +10,8 @@ class AutomationPanel : public QWidget {
 public:
     explicit AutomationPanel(QWidget *parent = nullptr);
     ~AutomationPanel() override;
-    // 按接收顺序输入原始批次，匹配器会保留跨批次的回包前缀。
-    void feed(const QByteArray &raw);
+    // 字节流允许跨读取匹配，消息传输则每条独立匹配。
+    void feed(const QByteArray &raw, bool messageBoundary = false);
     void sample(const QMap<QString, double> &fields);
     void stop();
     QJsonObject settings() const;

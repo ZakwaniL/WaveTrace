@@ -1,5 +1,7 @@
 #include "link.h"
 #include "baud.h"
+#include "../protocol/hex_input.h"
+#include <algorithm>
 #include <QtWidgets>
 #include <QtNetwork>
 #include <QtSerialPort/QSerialPort>
@@ -92,10 +94,9 @@ QString decodeMqttWill(const QJsonValue &value, QByteArray &payload) {
     if (data.size() > 5 * maxWillBytes)
         return "遗嘱消息过长";
     if (will["format"] == "hex") {
-        data.remove(QRegularExpression("0[xX]|[\\s,，]+"));
-        if (data.size() % 2 || data.contains(QRegularExpression("[^a-fA-F0-9]")))
+        payload = parseHexInput(data);
+        if (payload.isEmpty())
             return "遗嘱内容需要完整的 HEX 字节";
-        payload = QByteArray::fromHex(data.toLatin1());
     } else if (will["format"] == "text") {
         payload = data.toUtf8();
     } else {
@@ -136,6 +137,38 @@ QString checkMqttConfig(const QJsonObject &config) {
                               !QMqttTopicName(config["topic"].toString()).isValid()))
         return "请检查 MQTT 发布主题和 QoS";
     return checkMqttFilters(config["subscriptions"].toArray());
+}
+
+// 只保存连接所需的白名单字段。不能把密码、遗嘱正文或动态状态写入工程。
+QJsonObject connectionProfile(const QJsonObject &input) {
+    QJsonObject saved;
+    for (const auto key : {"broker","port","tls","clientId","username","keepAlive","version",
+                           "cleanSession","connectTimeout","sessionExpiry","autoReconnect","topic","qos"})
+        saved[key] = input[key];
+    QJsonArray filters;
+    for (const auto entry : input["subscriptions"].toArray()) {
+        const auto item = entry.toObject();
+        filters.append(QJsonObject{{"topic", item["topic"]}, {"qos", item["qos"]}});
+    }
+    saved["subscriptions"] = filters;
+    return saved;
+}
+
+bool profileNameValid(const QString &name) {
+    return !name.trimmed().isEmpty() && name.size() <= 48 && !name.contains(QChar::Null);
+}
+
+constexpr int maxProfiles = 12, maxProfileBytes = 96 * 1024;
+constexpr int maxPendingSessions = 16, maxPendingFilters = 128;
+QString sessionKey(const QString &host, int port, bool tls, const QString &id, const QString &user) {
+    if (id.isEmpty())
+        return {};
+    return QString::fromUtf8(QJsonDocument(QJsonArray{host.trimmed().toLower(), port, tls, id, user})
+                                 .toJson(QJsonDocument::Compact));
+}
+
+bool persistent(const QString &version, bool clean, quint32 expiry) {
+    return version == "5.0" ? expiry > 0 : !clean;
 }
 } // namespace
 
@@ -297,6 +330,11 @@ QJsonObject LinkPanel::settings() const {
     o["mqttSessionExpiry"] = qint64(mqttSessionExpiry);
     o["mqttConnectTimeout"] = mqttConnectTimeout;
     o["mqttAutoReconnect"] = mqttAutoReconnect;
+    o["mqttProfiles"] = mqttProfiles;
+    QJsonObject removals;
+    for (auto it = mqttRemovals.cbegin(); it != mqttRemovals.cend(); ++it)
+        removals[it.key()] = QJsonArray::fromStringList(it.value());
+    o["mqttRemovals"] = removals;
     o["tcpNoDelay"] = noDelay;
     o["tcpKeepAlive"] = keepAlive;
     return o;
@@ -372,6 +410,27 @@ void LinkPanel::setSettings(const QJsonObject &o) {
         const int timeout = o["mqttConnectTimeout"].toInt();
         mqttConnectTimeout = timeout >= 1 && timeout <= 120 ? timeout : 10;
         mqttAutoReconnect = o["mqttAutoReconnect"].toBool();
+        mqttProfiles = {};
+        const auto profiles = o["mqttProfiles"].toObject();
+        if (profiles.size() <= maxProfiles && QJsonDocument(profiles).toJson(QJsonDocument::Compact).size() <= maxProfileBytes) {
+            for (auto it = profiles.constBegin(); it != profiles.constEnd(); ++it) {
+                const auto v = it.value().toObject();
+                if (profileNameValid(it.key()) && checkMqttConfig(v).isEmpty())
+                    mqttProfiles[it.key()] = connectionProfile(v);
+            }
+        }
+        mqttRemovals.clear();
+        const auto removals = o["mqttRemovals"].toObject();
+        for (auto it = removals.constBegin(); it != removals.constEnd() && mqttRemovals.size() < maxPendingSessions; ++it) {
+            const auto pending = it.value().toArray();
+            if (pending.size() > maxPendingFilters || it.key().size() > 65536)
+                continue;
+            for (const auto entry : pending) {
+                const auto topic = entry.toString();
+                if (checkMqttTopic(topic, 0, true).isEmpty() && !mqttRemovals[it.key()].contains(topic))
+                    mqttRemovals[it.key()].append(topic);
+            }
+        }
         const auto filters = o["mqttSubscriptions"].toArray();
         const auto error = checkMqttFilters(filters);
         setMqttFilters(error.isEmpty() ? filters : QJsonArray{});
@@ -648,8 +707,135 @@ QJsonObject LinkPanel::mqttState() const {
                                  {"format", mqttWillFormat},
                                  {"hasPayload", !mqttWillPayload.isEmpty()}}},
             {"subscriptions", subscriptions},
+            {"profiles", mqttProfiles},
+            {"pendingUnsubscribes", QJsonArray::fromStringList(mqttRemovals.value(mqttSessionKey()))},
             {"topic", get("pub")},
             {"qos", get("qos").toInt()}};
+}
+
+QString LinkPanel::saveMqttProfile(const QString &name, const QJsonObject &options) {
+    if (active())
+        return "请先断开当前连接";
+    if (!profileNameValid(name))
+        return "请填写 1 至 48 个字符的配置名称";
+    auto config = mqttState();
+    for (auto it = options.constBegin(); it != options.constEnd(); ++it)
+        config[it.key()] = it.value();
+    const auto error = checkMqttConfig(config);
+    if (!error.isEmpty())
+        return error;
+    auto next = mqttProfiles;
+    next[name] = connectionProfile(config);
+    if (next.size() > maxProfiles || QJsonDocument(next).toJson(QJsonDocument::Compact).size() > maxProfileBytes)
+        return "服务器配置最多 12 组，总大小不超过 96 KiB";
+    mqttProfiles = next;
+    emit stateChanged();
+    emit message("已保存 MQTT 配置，不含密码和遗嘱", false);
+    return {};
+}
+
+QString LinkPanel::removeMqttProfile(const QString &name) {
+    if (active())
+        return "请先断开当前连接";
+    if (!mqttProfiles.contains(name))
+        return "请选择已保存的 MQTT 配置";
+    mqttProfiles.remove(name);
+    emit stateChanged();
+    emit message("已移除 MQTT 配置", false);
+    return {};
+}
+
+QString LinkPanel::clearRetainedMqtt(const QString &topic) {
+    if (!ready() || !mqttClient || mqttClient->state() != QMqttClient::Connected)
+        return "请先连接 MQTT";
+    const auto error = checkMqttTopic(topic, 1, false);
+    if (!error.isEmpty())
+        return error;
+    // 清除 Retain 是唯一允许发送空载荷的显式操作，不改变常规消息的默认主题、QoS 或保留选项。
+    if (mqttClient->publish(QMqttTopicName(topic), QByteArray(), 1, true) < 0)
+        return "未能提交清除保留消息的请求";
+    emit transmitted({}, topic);
+    emit message("已提交清除保留消息的请求", false);
+    return {};
+}
+
+bool LinkPanel::mqttPersistent() const {
+    return persistent(get("mqttVersion"), mqttCleanSession, mqttSessionExpiry);
+}
+
+QString LinkPanel::mqttSessionKey() const {
+    return sessionKey(get("broker"), port("mqtt"), get("tls") == "TLS", get("mqttClientId"), get("user"));
+}
+
+bool LinkPanel::trackRemoval(const QString &topic) {
+    if (!mqttPersistent())
+        return true;
+    const auto key = mqttSessionKey();
+    if (key.isEmpty() || (!mqttRemovals.contains(key) && mqttRemovals.size() >= maxPendingSessions))
+        return false;
+    // 多服务器累计待退订记录有大小上限，避免把工程撑到超过读取限制。
+    qsizetype bytes = key.size() + topic.size();
+    for (auto it = mqttRemovals.cbegin(); it != mqttRemovals.cend(); ++it) {
+        bytes += it.key().size();
+        for (const auto &item : it.value())
+            bytes += item.size();
+    }
+    if (bytes > 512 * 1024)
+        return false;
+    auto &list = mqttRemovals[key];
+    if (!list.contains(topic)) {
+        if (list.size() >= maxPendingFilters)
+            return false;
+        list.append(topic);
+    }
+    return true;
+}
+
+void LinkPanel::forgetRemoval(const QString &topic) {
+    if (mqttRemovals.isEmpty())
+        return;
+    auto it = mqttRemovals.find(mqttSessionKey());
+    if (it != mqttRemovals.end()) {
+        it->removeAll(topic);
+        if (it->isEmpty())
+            mqttRemovals.erase(it);
+    }
+}
+
+void LinkPanel::restoreRemovals() {
+    if (mqttRemovals.isEmpty())
+        return;
+    const auto key = mqttSessionKey();
+    // MQTT 3.1 无 Session Present 标志。新会话不带旧订阅，无需重新订阅。
+    if (mqttCleanSession || (!mqttRestored && get("mqttVersion") != "3.1")) {
+        mqttRemovals.remove(key);
+        return;
+    }
+    const auto pending = mqttRemovals.value(key);
+    for (const auto &topic : pending) {
+        // Qt 对新客户端没有订阅对象的主题不会发 UNSUBSCRIBE。先绑定本地对象，
+        // 服务器确认后立即退订；此期间丢弃仅命中已删除过滤器的在途消息。
+        auto *client = mqttClient;
+        auto *sub = client->subscribe(QMqttTopicFilter(topic), 0);
+        if (!sub) {
+            emit message("恢复待退订主题失败，请检查服务器权限后重连", true);
+            continue;
+        }
+        auto update = [this, client, topic](QMqttSubscription::SubscriptionState state) {
+            if (client != mqttClient)
+                return;
+            if (state == QMqttSubscription::Subscribed) {
+                client->unsubscribe(QMqttTopicFilter(topic));
+            } else if (state == QMqttSubscription::Unsubscribed) {
+                forgetRemoval(topic);
+                emit stateChanged();
+            } else if (state == QMqttSubscription::Error) {
+                emit message("服务器未确认退订，将保留待退订记录", true);
+            }
+        };
+        connect(sub, &QMqttSubscription::stateChanged, context, update);
+        update(sub->state());
+    }
 }
 
 QString LinkPanel::setMqttVersion(const QString &version) {
@@ -684,6 +870,23 @@ QString LinkPanel::configureMqtt(const QJsonObject &options) {
     const auto willError = decodeMqttWill(options["will"], payload);
     if (!willError.isEmpty())
         return willError;
+    // 同一会话若由 CLI 或保存的配置替换完整订阅列表，也需要撤销不再需要的旧订阅。
+    const auto nextKey = sessionKey(config["broker"].toString(), config["port"].toInt(),
+                                    config["tls"].toBool(), config["clientId"].toString(),
+                                    config["username"].toString());
+    if (!nextKey.isEmpty() && nextKey == mqttSessionKey() && mqttPersistent() && !config["cleanSession"].toBool()) {
+        const auto original = mqttRemovals;
+        QSet<QString> next;
+        for (const auto entry : config["subscriptions"].toArray())
+            next.insert(entry.toObject()["topic"].toString());
+        for (const auto entry : mqttFilters()) {
+            const auto topic = entry.toObject()["topic"].toString();
+            if (!next.contains(topic) && !trackRemoval(topic)) {
+                mqttRemovals = original;
+                return "待退订列表已满，请先恢复原会话并完成退订";
+            }
+        }
+    }
     // 遗嘱与密码只属于本次连接，快捷连接到另一台服务器时禁止沿用。
     const auto will = payload.isEmpty() ? QJsonObject{} : options["will"].toObject();
     mqttWillTopic = will["topic"].toString();
@@ -762,8 +965,10 @@ void LinkPanel::startMqttSubscription(const QString &topic, int qos) {
             mqttStatus[topic] = "unsubscribing";
             break;
         case QMqttSubscription::Unsubscribed:
-            if (mqttStatus.value(topic) == "unsubscribing")
+            if (mqttStatus.value(topic) == "unsubscribing") {
+                forgetRemoval(topic);
                 removeMqttFilter(topic);
+            }
             break;
         case QMqttSubscription::Error:
             mqttStatus[topic] = "error";
@@ -784,6 +989,9 @@ QString LinkPanel::subscribeMqtt(const QString &topic, int qos) {
     const auto error = checkMqttFilters(filters);
     if (!error.isEmpty())
         return error;
+    if (mqttClient && mqttRemovals.value(mqttSessionKey()).contains(topic))
+        return "请等待服务器确认退订或重连后再试";
+    forgetRemoval(topic);
     setMqttFilters(filters);
     if (mqttClient)
         startMqttSubscription(topic, qos);
@@ -803,6 +1011,8 @@ QString LinkPanel::unsubscribeMqtt(const QString &topic) {
     const auto status = mqttStatus.value(topic);
     if (status == "pending" || status == "unsubscribing")
         return "请等待上次订阅操作完成";
+    if (!trackRemoval(topic))
+        return "待退订列表已满，请先重连完成退订";
     if (mqttClient && status == "subscribed") {
         mqttStatus[topic] = "unsubscribing";
         mqttClient->unsubscribe(QMqttTopicFilter(topic));
@@ -875,6 +1085,11 @@ void LinkPanel::mqttFailure(QMqttClient *client, const QString &reason, bool tra
 void LinkPanel::startMqttClient() {
     auto *c = new QMqttClient(context);
     mqttClient = c;
+    mqttRestored = false;
+    connect(c, &QMqttClient::brokerSessionRestored, context, [this, c] {
+        if (mqttClient == c)
+            mqttRestored = true;
+    });
     c->setHostname(get("broker").trimmed());
     c->setPort(port("mqtt"));
     c->setProtocolVersion(mqttVersions.value(get("mqttVersion")));
@@ -911,6 +1126,9 @@ void LinkPanel::startMqttClient() {
             if (mqttClient == c)
                 mqttBackoff = 1;
         });
+        for (const auto entry : mqttFilters())
+            forgetRemoval(entry.toObject()["topic"].toString());
+        restoreRemovals();
         for (const auto &entry : mqttFilters()) {
             if (mqttClient != c)
                 return;
@@ -921,8 +1139,21 @@ void LinkPanel::startMqttClient() {
             connected("MQTT · " + get("broker"));
     });
     connect(c, &QMqttClient::messageReceived, context, [this, c](const QByteArray &b, const QMqttTopicName &t) {
-        if (mqttClient == c)
-            emit received(b, t.name());
+        if (mqttClient != c)
+            return;
+        if (!mqttRemovals.isEmpty()) {
+            const auto pending = mqttRemovals.value(mqttSessionKey());
+            if (std::any_of(pending.cbegin(), pending.cend(), [&t](const auto &f) {
+                    return QMqttTopicFilter(f).match(t);
+                })) {
+                const auto filters = mqttFilters();
+                if (std::none_of(filters.constBegin(), filters.constEnd(), [&t](const auto &f) {
+                        return QMqttTopicFilter(f.toObject()["topic"].toString()).match(t);
+                    }))
+                    return;
+            }
+        }
+        emit received(b, t.name());
     });
     // 等待本轮错误码到齐，认证、协议和客户端标识错误不应持续重试。
     auto closed = [this, c, session = context] {

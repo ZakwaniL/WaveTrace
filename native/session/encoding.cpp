@@ -1,4 +1,5 @@
 #include "session.h"
+#include "../protocol/hex_input.h"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -61,11 +62,7 @@ QString decodeText(const QByteArray &b, const QString &enc) {
 bool parseBytes(const QString &text, const QString &mode, const QString &enc, QByteArray &out) {
     out.clear();
     if (mode == "HEX") {
-        QString v = text;
-        v.remove(QRegularExpression("0[xX]")).remove(QRegularExpression("[\\s,，]+"));
-        if (v.isEmpty() || v.size() % 2 || v.contains(QRegularExpression("[^a-fA-F0-9]")))
-            return false;
-        out = QByteArray::fromHex(v.toLatin1());
+        out = parseHexInput(text);
     } else if (mode == "DEC") {
         for (auto s : text.split(QRegularExpression("[\\s,，]+"), Qt::SkipEmptyParts)) {
             bool ok;

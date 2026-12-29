@@ -86,10 +86,13 @@ QJsonObject scopeData(Scope &scope) {
         }
     }
     QJsonArray rows;
+    int measuring = -1;
     for (int i = 0; i < names.size(); ++i) {
         lines[i].flush();
         const auto &s = scope.stats[i];
         const bool visible = !scope.hidden.contains(names[i]);
+        if (visible && (measuring < 0 || names[i] == scope.metricChannel))
+            measuring = i;
         rows.append(QJsonObject{{"label", names[i].left(128)},
                                 {"visible", visible},
                                 {"color", color(i).name()},
@@ -112,6 +115,9 @@ QJsonObject scopeData(Scope &scope) {
         comparison.flush();
     }
     return {{"channels", rows},
+            {"measurement", scope.measurement(measuring)},
+            {"triggerMs", scope.capture ? QJsonValue(scope.capture->trigger.ms) : QJsonValue(QJsonValue::Null)},
+            {"limited", scope.capture && scope.capture->limited},
             {"end", end},
             {"span", scope.span},
             {"frozen", scope.paused},
@@ -127,7 +133,12 @@ QJsonObject scopeData(Scope &scope) {
 bool scopeAction(Scope &scope, const QJsonObject &action) {
     const auto op = action["op"].toString();
     const auto &data = scope.dataSet();
-    if (op == "channel") {
+    if (op == "measure") {
+        const int index = action["index"].toInt(-1);
+        if (index < 0 || index >= data.names.size() || scope.hidden.contains(data.names[index]))
+            return false;
+        scope.metricChannel = data.names[index];
+    } else if (op == "channel") {
         const int index = action["index"].toInt(-1);
         if (index < 0 || index >= data.names.size())
             return false;
@@ -155,7 +166,7 @@ bool scopeAction(Scope &scope, const QJsonObject &action) {
         if (!(anchor >= 0 && anchor <= 1 && delta && std::abs(delta) <= 16))
             return false;
         scope.freeze();
-        const double span = std::clamp(scope.span * std::pow(.8, delta), 250., 120000.);
+        const double span = std::clamp(scope.span * std::pow(.8, delta), scope.capture ? 1. : 250., 120000.);
         scope.end += (span - scope.span) * (1. - anchor);
         scope.span = span;
         scope.clampEnd();

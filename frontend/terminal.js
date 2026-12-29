@@ -189,10 +189,10 @@
             if (!text) return {error: "请先输入发送内容"};
             let length;
             if (hex) {
-                const digits = text.replace(/0x/gi, "").replace(/[\s,，]/g, "");
-                if (!/^[0-9a-f]+$/i.test(digits) || digits.length % 2)
-                    return {error: "请输入完整的 HEX 字节"};
-                length = digits.length / 2;
+                const parts = text.split(/[\s,，]+/).filter(Boolean);
+                if (!parts.length || parts.some(v => !/^(?:0x)?(?:[0-9a-f]{2})+$/i.test(v)))
+                    return {error: "请输入完整的 HEX 字节，如 01 02"};
+                length = parts.reduce((n,v)=>n+v.replace(/^0x/i,'').length/2,0);
             } else if (dec) {
                 const bytes = text.split(/[\s,，]+/).filter(Boolean);
                 if (!bytes.length || bytes.some(n => !/^\d+$/.test(n) || Number(n) > 255))

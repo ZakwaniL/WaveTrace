@@ -109,6 +109,16 @@
     }
 
     class ScopePlot extends Plot {
+        nextMeasurement(y) {
+            const d = this.d;
+            if (!this.metricBar || y < this.c.clientHeight - 28) return -1;
+            const current = d.measurement.index, count = d.channels.length;
+            for (let n = 1; n < count; n++) {
+                const i = (current + n) % count;
+                if (d.channels[i].visible) return i;
+            }
+            return -1;
+        }
         cursorX(key) {
             const s = this.d[key], r = this.plot;
             if (!s || s.ms < this.d.end - this.d.span || s.ms > this.d.end) return NaN;
@@ -135,6 +145,8 @@
             c.onpointerdown = e => {
                 if (!e.isPrimary || !this.plot || this.drag) return;
                 const index = this.legendAt(e.offsetX, e.offsetY);
+                const next = this.nextMeasurement(e.offsetY);
+                if (!e.button && next >= 0) return this.emit({op:'measure',index:next});
                 if (index >= 0) {
                     this.emit({op: 'channel', index, isolate: e.button === 2});
                 } else if (!e.button) {
@@ -209,7 +221,10 @@
             const cols = this.cols = clamp(Math.floor(w / 144), 2, 8);
             this.cell = w / cols;
             const top = 18 + Math.ceil(d.channels.length / cols) * 26;
-            const r = this.plot = {x:64, y:top, w:Math.max(1, w - 82), h:Math.max(1, h - top - 60)};
+            const m = d.measurement;
+            this.metricBar = !!d.channels[m?.index]?.visible && h - top >= 124;
+            const bottom = this.metricBar ? 88 : 60;
+            const r = this.plot = {x:64, y:top, w:Math.max(1, w - 82), h:Math.max(1, h - top - bottom)};
             const over = this.pointer && this.legendAt(this.pointer.x, this.pointer.y);
             const grabbed = this.drag?.key || (!this.drag && this.pointer && this.cursorAt(this.pointer));
             const hover = inside(this.pointer, r) && !this.drag && !grabbed;
@@ -265,6 +280,14 @@
                 text(g, '参考   ' + d.reference, r.x + r.w - 10, r.y + 16, ink, 'right', r.w / 2);
             }
             for (const ch of d.channels) if (ch.visible) path(g, ch.points, px, py, ch.color);
+            const captured = Number.isFinite(d.triggerMs);
+            if (captured && d.triggerMs !== d.a?.ms && d.triggerMs >= d.end - d.span && d.triggerMs <= d.end) {
+                const x = px(d.triggerMs - d.end + d.span);
+                g.setLineDash([2, 4]);
+                line(g, x, r.y, x, r.y + r.h, amber);
+                g.setLineDash([]);
+                text(g, 'T', x > w - 40 ? x - 14 : x + 6, r.y + 13, amber);
+            }
             const marker = (key, color) => {
                 const s = d[key];
                 if (!s || s.ms < d.end - d.span || s.ms > d.end) return;
@@ -290,7 +313,8 @@
                 line(g, r.x, y, r.x + r.w, y, dim);
             }
             g.restore();
-            let summary = (d.frozen ? '已冻结' : '实时') + '    ·    ' + num(d.span / 1000) + ' s';
+            let summary = (captured ? (d.limited ? '已触发 · 样本受限' : '已触发') : d.frozen ? '已冻结' : '实时')
+                + '    ·    ' + num(d.span / 1000) + ' s';
             if (d.end) summary += '    ·    ' + clock(hover ? d.end - d.span + time : d.end);
             for (const key of ['a', 'b']) {
                 const s = d[key];
@@ -305,7 +329,24 @@
                     Number.isFinite(d.a.values[n]));
                 if (i >= 0) summary += '     Δ' + d.channels[i].label + '  ' + num(d.b.values[i] - d.a.values[i]);
             } else if (w > 670) summary += '       单击选 A    Shift + 单击选 B    拖线测量    滚轮缩放    拖动平移    双击复位';
-            text(g, summary, 14, h - 16, dim, 'left', w - 28);
+            text(g, summary, 14, h - (this.metricBar ? 44 : 16), dim, 'left', w - 28);
+            if (this.metricBar) {
+                const next = this.nextMeasurement(h);
+                const nameWidth = Math.min(150, w * .19);
+                line(g, 12, h - 29, w - 12, h - 29);
+                text(g, m.name + (next >= 0 ? '  ›' : ''), 14, h - 14, d.channels[m.index].color, 'left', nameWidth - 8);
+                const metrics = Number.isFinite(m.frequencyHz)
+                    ? '频率 ' + num(m.frequencyHz) + ' Hz     周期 ' + num(m.periodMs) +
+                      ' ms     占空比 ' + num(m.dutyPercent) + ' %'
+                    : m.hint;
+                text(g, '峰峰值 ' + num(m.peakToPeak) + '     ' + metrics,
+                    14 + nameWidth, h - 14, ink, 'left', w - nameWidth - 28);
+                if (this.pointer?.y >= h - 28) {
+                    this.c.style.cursor = next >= 0 ? 'pointer' : 'default';
+                    this.c.title = m.name + ' · 可见区间按接收时间估算 · ' + m.hint +
+                        (next >= 0 ? '\n单击切换到 ' + d.channels[next].label : '');
+                }
+            }
         }
     }
 
@@ -346,8 +387,36 @@
     }
 
     class LogicPlot extends Plot {
+        track() {
+            super.track();
+            const c=this.c, move=c.onpointermove;
+            this.guides=[]; this.drag=-1;
+            const set=e=>{
+                const rows=this.d.rows, lo=rows[0][0], hi=rows.at(-1)[0];
+                this.guides[this.drag]=lo+(hi-lo)*clamp((e.offsetX-65)/(c.clientWidth-80),0,1);
+                this.draw();
+            };
+            c.onpointerdown=e=>{
+                const rows=this.d?.rows;
+                if(e.button || !rows || rows.length<2 || e.offsetX<65 || c.clientWidth<=80) return;
+                const lo=rows[0][0],hi=rows.at(-1)[0];
+                if(hi<=lo) return;
+                const dist=t=>Math.abs(65+(c.clientWidth-80)*(t-lo)/(hi-lo)-e.offsetX);
+                const near=this.guides.findIndex(t=>dist(t)<8);
+                this.drag=near>=0?near:this.guides.length<2?this.guides.length:
+                    Number(dist(this.guides[1])<dist(this.guides[0]));
+                c.setPointerCapture(e.pointerId);
+                set(e);
+            };
+            c.onpointermove=e=>this.drag<0?move(e):set(e);
+            c.onlostpointercapture=c.onpointercancel=c.onpointerup=()=>{this.drag=-1;};
+            c.ondblclick=()=>{this.guides=[];this.draw();};
+        }
         paint(g, w, h, d) {
             const rows = d.rows;
+            if (this.revision !== d.revision) {
+                this.guides=[]; this.drag=-1; this.revision=d.revision;
+            }
             if (rows.length < 2 || !d.lanes.length) {
                 text(g, '等待数字采样', w / 2, h / 2, dim, 'center');
                 return;
@@ -380,7 +449,20 @@
             if (hover) {
                 g.setLineDash([3, 4]);
                 line(g, this.pointer.x, 4, this.pointer.x, h - 25, dim);
-                text(g, 't = ' + num(rows[pos][0], 8), w / 2, h - 12, ink, 'center');
+                if (this.guides.length < 2)
+                    text(g, 't = ' + num(rows[pos][0], 8), w / 2, h - 12, ink, 'center');
+            }
+            g.setLineDash([]);
+            this.guides.forEach((v,i)=>{
+                if (v<lo || v>hi || hi<=lo) return;
+                const x=65+(w-80)*(v-lo)/(hi-lo),color=i?amber:aqua;
+                line(g,x,0,x,h-26,color,1.25);
+                text(g,i?'B':'A',x+4,10,color);
+            });
+            if(this.guides.length===2){
+                const dt=Math.abs(this.guides[1]-this.guides[0])/(d.units||1);
+                const value=dt<.001?num(dt*1e6)+' µs':dt<1?num(dt*1e3)+' ms':num(dt)+' s';
+                text(g,'Δt '+value+(dt>0?'   ·   1/Δt '+num(1/dt)+' Hz':''),w/2,h-12,ink,'center',Math.max(50,w-260));
             }
         }
     }

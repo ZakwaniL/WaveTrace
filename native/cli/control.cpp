@@ -1,4 +1,5 @@
 #include "control.h"
+#include "tools/common_p.h"
 #include "app/window.h"
 #include "eda/service.h"
 #include "transport/mqtt_broker.h"
@@ -13,7 +14,7 @@ const QStringList toolNames{"terminal", "scope",  "axis",       "spectrum", "mqt
                             "crc",      "modbus", "playback",   "bytes",    "hardware", "glyph",  "firmware",
                             "debug",    "bus",    "automation", "can",      "hid",      "catalog",
                             "ota", "bandwidth", "netdiag", "relay", "codec", "timestamp", "regex"};
-const QStringList labNames{"ota", "bandwidth", "netdiag", "relay"};
+const QStringList labNames{"ota", "bandwidth", "netdiag", "relay", "speed"};
 const QStringList converters{"codec", "timestamp", "regex"};
 const QStringList pages{"bytes", "hardware", "glyph", "firmware", "debug", "bus"};
 
@@ -239,6 +240,8 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
             native["raw"] = window->showRaw->isChecked();
             native["encoding"] = window->encoding->currentText();
             native["display"] = window->viewMode->currentText();
+        } else if (name == "serialRate") {
+            native = window->meter.status();
         } else if (name == "catalog") {
             native = {{"design", window->design},
                       {"pins", QJsonArray::fromStringList(bridge->pinnedTools())},
@@ -271,6 +274,10 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
             native = window->analysis->orientationSettings();
         } else if (name == "scope" || name == "spectrum") {
             native = window->analysis->settings();
+            if (name == "scope") {
+                native["measurements"] = window->analysis->scopeMetrics();
+                native["triggerState"] = window->analysis->scopeTriggerState();
+            }
             if (name == "spectrum")
                 native = subset(native, {"fftField", "fftRate", "fftSize", "hann", "removeDc"});
             else
@@ -409,6 +416,8 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
         return query(cmd, input["tool"].toString(), std::move(reply));
     if (cmd == "http")
         return beginHttp(input, std::move(reply));
+    if (cmd == "action" && lab == "logic" && task["action"] == "run")
+        return reply(wt::tools_private::decodeLogicRequest(task));
     if (cmd == "action" && converters.contains(lab) && task["action"] == "run")
         return query("run", lab, std::move(reply), task);
     if (cmd == "action" && labNames.contains(lab)) {

@@ -137,6 +137,17 @@
             const path = Array.isArray(value.path) ? value.path.map(p => object(p) ? str(p.value) : str(p)).join('/') : str(value.path);
             raw = protocol + host + (value.port ? ':'+value.port : '') + (path ? '/' + path.replace(/^\//,'') : '');
         }
+        // Collection v2.1 将 :id 的值放在 url.variable，不能把占位符原样发给设备。
+        // 只展开完整路径段，未赋值和敏感参数交给发送时的环境解析。
+        if (value.variable != null && !Array.isArray(value.variable)) fail('路径变量格式无效');
+        const variables = new Map();
+        for (const v of value.variable || []) {
+            if (!v?.key || v.disabled || v.value == null || v.value === '') continue;
+            variables.set(str(v.key),safeValue(str(v.value),secretKind(v.key)));
+        }
+        const path = raw.split(/[?#]/,1)[0];
+        raw = path.replace(/\/:([\w.-]{1,128})(?=\/|$)/g, (_,key) =>
+            '/' + (variables.has(key) ? encode(variables.get(key)) : '{{'+key+'}}')) + raw.slice(path.length);
         if (value.query?.length) raw = addQuery(raw.split(/[?#]/)[0], pairs(value.query,false));
         return raw;
     }
@@ -196,7 +207,7 @@
             !/\/v2\.1(?:\.0)?\/collection\.json$/i.test(collection.info.schema)))
             fail('请选择 Postman Collection v2.1 文件');
         const items = [], warnings = [], disabled = new Set();
-        let count = 0, skipped = 0, truncated = false, external = false;
+        let count = 0, skipped = 0, truncated = false, external = false, disabledScripts = false;
         // 保留集合、文件夹、请求的执行顺序。多个脚本共享 pm，各自拥有独立的声明和 return。
         function combine(sources) {
             if (!sources?.length) return '';
@@ -211,6 +222,10 @@
                 const key = event?.listen === 'prerequest' ? 'preScript' : event?.listen === 'test' ? 'testScript' : '';
                 if (!key) continue;
                 const script = event.script;
+                if (event.disabled === true || script?.disabled === true) {
+                    disabledScripts = true;
+                    continue;
+                }
                 if (script?.src || (script?.type && !/^(?:(?:application|text)\/)?javascript$/i.test(script.type))) {
                     external = true;
                     continue;
@@ -253,6 +268,7 @@
         if (skipped > 10) warnings.push('共跳过 ' + skipped + ' 项无效或不支持的请求');
         if (items.some(item => item.parts.some(part => part.type === 'file'))) warnings.unshift(fileWarning);
         if (external) warnings.unshift('已忽略外部或非 JavaScript 脚本');
+        if (disabledScripts) warnings.unshift('已跳过集合中禁用的脚本');
         if (items.some(item => item.preScript || item.testScript))
             warnings.unshift('已保留脚本原文，默认关闭。脚本中可能含密钥等敏感信息，请复核后再启用、收藏或导出');
         if (truncated) warnings.push('已达到导入上限，每次最多导入 80 个请求');

@@ -3,6 +3,7 @@
 #include "session/session.h"
 #include "transport/link.h"
 #include "transport/data_share.h"
+#include "transport/rate_meter.h"
 #include "analysis/analysis.h"
 #include "protocol/protocol.h"
 #include "tools/tools.h"
@@ -45,6 +46,7 @@ private:
     void ingest(Event event);
     void shareAuxiliary(const QString &source, const QString &peer, const QByteArray &data);
     DataShare dataShare;
+    RateMeter meter;
     WaveProtocol::Stream traceStream;
     void flush();
     void reveal(quint64 frame);
@@ -99,6 +101,7 @@ private:
     QTimer tick, cycle, playerTimer;
     QElapsedTimer elapsed, rateClock;
     QString replaySource, replayTransport;
+    qint64 routeGeneration = 0, replayRoute = -1;
     Recorder recorder;
     QVector<Event> visible, queue, rawCache, rawQueue, trace;
     QHash<quint64, Event> references;

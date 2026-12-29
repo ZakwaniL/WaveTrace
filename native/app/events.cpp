@@ -14,6 +14,12 @@ void Workbench::log(Event e) {
 // 先保存传输层的原始批次，再将流交给解析器。一批数据可能不足一帧，也可能包含多帧。
 // 主机时间戳和设备序号都可能重复，波形与原始帧通过会话内的唯一 ID 关联。
 void Workbench::ingest(Event e) {
+    if (!replay) {
+        e.route = routeGeneration;
+        if (e.dir == "RX") e.selected = link->isNetworkSource(e.note);
+        if (e.selected && (e.dir == "TX" || e.dir == "RX"))
+            meter.bytes(e.dir == "RX", e.data.size());
+    }
     if (!replay && recorder.active() && !recorder.append(e))
         finishRecord();
     // 自动应答可能同步触发 TX，需在回调前为本批次及其第一帧占用 ID。
@@ -41,24 +47,25 @@ void Workbench::ingest(Event e) {
     }
     rx += e.data.size();
     // 端点切换时丢弃尚未解出的半帧，防止回放时将不同连接的数据拼成一条报文。
-    if (replay && replaySource != e.note) {
-        protocol->resetStream();
-        replaySource = e.note;
-    }
-    // TCP 服务端和 UDP 记录所有来源，只有选中的对端参与解帧、自动应答与波形分析。
-    if (!replay && !link->isNetworkSource(e.note)) {
+    if (!e.selected) {
         log(e);
         return;
     }
-    if (!replay)
-        automation->feed(e.data);
-    const auto mode = protocol->mode();
+    if (replay && (replaySource != e.note || replayRoute != e.route)) {
+        protocol->resetStream();
+        replaySource = e.note;
+        replayRoute = e.route;
+    }
     const bool messageBoundary = source == "mqtt" || source == "udp" || source == "can" || source == "hid";
+    if (!replay)
+        automation->feed(e.data, messageBoundary);
+    const auto mode = protocol->mode();
     const auto decoded = protocol->feed(e.data, messageBoundary);
     const bool framed = protocol->mode() == "binary" ||
                         protocol->mode() == "justfloat" || protocol->mode().startsWith("modbus");
     for (qsizetype i = 0; i < decoded.size(); ++i) {
         const auto &f = decoded.at(i);
+        if (!replay) meter.frame(f.error, f.values, e.note);
         const auto id = i == 0 ? e.id : ++nextId;
         if (!replay)
             dataShare.publishParsed(source, e, id, mode, f);
@@ -155,6 +162,7 @@ void Workbench::clearSession() {
         webSession->clear();
     rx = tx = prevRx = nextId = selectedId = 0;
     replaySource.clear();
+    replayRoute = -1;
     rate = 0;
     rateClock.restart();
     visible.clear();

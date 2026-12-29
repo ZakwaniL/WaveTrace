@@ -259,8 +259,8 @@ class FirmwarePage final : public QWidget {
         QByteArray bytes;
         if (bin) {
             auto size = current.end() - current.low();
-            if (size > 128 * 1024 * 1024) {
-                warn(this, "跨度超过 128 MiB，请使用 HEX 保留稀疏地址。");
+            if (size > 64 * 1024 * 1024) {
+                warn(this, "BIN 跨度超过 64 MiB 导入上限，请使用 HEX 保留稀疏地址。");
                 return;
             }
             auto pad = parseBytes(fill->text());
@@ -278,6 +278,10 @@ class FirmwarePage final : public QWidget {
                             it.value().size());
         } else
             bytes = asIntelHex(current);
+        if (bytes.size() > 64 * 1024 * 1024) {
+            warn(this, "生成的文件超过 64 MiB 导入上限，请缩小地址范围。");
+            return;
+        }
         auto path = QFileDialog::getSaveFileName(window(), "另存固件",
                                                  "firmware_" + hx(current.low(), 8) + (bin ? ".bin" : ".hex"),
                                                  bin ? "二进制 (*.bin)" : "Intel HEX (*.hex)");

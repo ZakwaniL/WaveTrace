@@ -102,6 +102,40 @@
 #mqSetupTabs button:is([aria-pressed=true],:hover), #mqtt .mq-switch button:is([aria-pressed=true],:hover) { color: var(--mint); }
 #mqSetupTabs button[aria-pressed=true], #mqtt .mq-switch button[aria-pressed=true] { font-weight: 600; }
 
+/* 订阅与按主题分组的预览共享同一个滚动区域。 */
+#mqTopicTabs { flex:1; max-width:254px; }
+#mqTopicTabs button { min-width:0; }
+#mqTree, #mqTopics { margin-top:9px; overflow-y:auto; min-height:0; scrollbar-width:thin; }
+#mqTree .mq-branch { gap:0; padding-block:1px; }
+#mqTree small { font:11px/1.45 var(--mono); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#mqTree .mq-fold {
+    width:20px; height:30px; padding:0; border:none; background:none; color:var(--hint); font-size:17px;
+}
+#mqTree .mq-fold:hover:not(:disabled) { color:var(--mint); }
+.mq-pending { display:grid; gap:2px; font-size:13px; color:var(--hint); }
+.mq-pending small { color:var(--mint); }
+#mqClearRetained { padding-inline:6px; font-size:12px; }
+#mqClearRetained:hover:not(:disabled) { color:var(--red); }
+#mqProfileBar { gap:7px; }
+#mqProfileBar select { flex:1; min-width:0; }
+#mqProfileBar button { padding-inline:10px; height:33px; font-size:13px; }
+#mqProfileRemove:hover:not(:disabled) { color:var(--red); }
+.mq-confirm { width:min(410px,92vw); padding:21px; }
+.mq-confirm h2 { font-size:16px; }
+.mq-confirm p { margin:14px 0; font-size:14px; line-height:1.65; color:var(--hint); overflow-wrap:anywhere; }
+.mq-confirm input { width:100%; }
+.mq-confirm .mq-row { margin-top:18px; justify-content:flex-end; }
+@container (max-width:560px) {
+    #mqtt .mq-composer .mq-row { gap:5px; }
+    #mqtt .mq-composer #mqTopic { min-width:68px; }
+    #mqClearRetained { padding-inline:3px; }
+    #mqtt .mq-composer #mqQos { padding-inline:5px; }
+}
+@media (max-height:720px) {
+    #mqBasic { gap:10px; margin-bottom:16px; }
+    #mqSetup { padding-block:14px; }
+}
+
 /* 在同一套分栏中切换客户端和服务器，保留另一侧的编辑内容。 */
 .mq-stack { display:flex; flex:1; min-height:0; flex-direction:column; }
 #mqtt .mq-sidebar > .mq-heading { flex:none; gap:6px; }

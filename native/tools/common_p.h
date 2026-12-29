@@ -36,6 +36,7 @@ QWidget *makeGlyphPage(ToolsPanel *owner);
 QWidget *makeFirmwarePage();
 QWidget *makeFlashPage();
 QWidget *makeSymbolPage();
+QJsonObject decodeLogicRequest(const QJsonObject &request);
 QWidget *makeTracePage(ToolsPanel *tools);
 QWidget *makeLogicPage();
 QWidget *makeDbcPage();

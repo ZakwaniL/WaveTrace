@@ -64,6 +64,14 @@ QString column(QString name) {
     return names.value(name);
 }
 
+// Only fall back to generic ID columns when the table has no explicit LCSC field.
+QString listColumn(const QString &text) {
+    const auto name = column(text);
+    if (name == "id" && (text.contains("立创") || text.contains("lcsc", Qt::CaseInsensitive)))
+        return "lcsc";
+    return name;
+}
+
 struct ListBuilder {
     QJsonArray items;
     QHash<QString, int> positions;
@@ -119,7 +127,11 @@ struct ListBuilder {
         if (header.isEmpty()) {
             QStringList keys;
             for (const auto &c : cells)
-                keys << column(c);
+                keys << listColumn(c);
+            if (keys.contains("lcsc")) {
+                keys.replaceInStrings(QRegularExpression("^id$"), QString());
+                keys.replaceInStrings(QRegularExpression("^lcsc$"), "id");
+            }
             if (keys.contains("id") || keys.contains("ref")) {
                 header = keys;
                 return;
@@ -134,8 +146,14 @@ struct ListBuilder {
             const auto &key = header[i];
             if (key.isEmpty() || key == "ref")
                 continue;
-            if (key == "id" && !partIds(cells[i], true).isEmpty())
+            if (key == "id" && !partIds(cells[i], true).isEmpty()) {
+                const auto old = partIds(fields[key].toString(), true);
+                if (!old.isEmpty() && old != partIds(cells[i], true)) {
+                    error = QString("第 %1 行的料号列相互冲突，请核对后重试").arg(rows);
+                    return;
+                }
                 fields[key] = cells[i];
+            }
             else if (fields[key].toString().isEmpty())
                 fields[key] = cells[i];
         }
@@ -173,11 +191,21 @@ void jsonRows(const QJsonValue &value, ListBuilder &builder, int depth = 0) {
         }
         QJsonObject fields;
         for (auto it = object.begin(); it != object.end(); ++it) {
-            const auto key = column(it.key());
+            const auto key = listColumn(it.key());
             const auto v = it.value();
-            if (!key.isEmpty() && (v.isString() || v.isDouble()))
-                fields[key] = v.toVariant().toString();
+            if (key.isEmpty() || (!v.isString() && !v.isDouble())) continue;
+            const auto text = v.toVariant().toString();
+            if (key == "lcsc" && fields.contains(key)) {
+                if (text.trimmed().isEmpty()) continue;
+                if (!fields[key].toString().trimmed().isEmpty() &&
+                    partIds(fields[key].toString(), true) != partIds(text, true)) {
+                    builder.error = "JSON 中的立创料号相互冲突，请核对后重试";
+                    return;
+                }
+            }
+            fields[key] = text;
         }
+        if (fields.contains("lcsc")) fields["id"] = fields.take("lcsc");
         builder.collect(fields["id"].toString(), fields);
     } else if (value.isString())
         builder.collect(value.toString());

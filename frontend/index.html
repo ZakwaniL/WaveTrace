@@ -425,6 +425,7 @@
         <i data-icon="http"></i><strong>HTTP 调试</strong>
         <span id="htName" class="ht-name">新请求</span>
         <div class="spacer"></div>
+        <select id="htEnvironment" aria-label="HTTP 环境" title="切换和管理当前窗口的环境"></select>
         <button class="quiet" id="htNew"><i data-icon="plus"></i>新建</button>
         <button class="quiet" id="htSave"><i data-icon="bookmark"></i>收藏</button>
         <button class="quiet" id="htLibrary"><i data-icon="folder"></i>集合</button>
@@ -532,11 +533,42 @@
   <section id="serialRate" class="panel" aria-label="串口速率">
     <div class="bar">
       <h2><i data-icon="speed"></i>串口速率</h2>
-      <span class="tag">RS-485 · RS-422 · RS-232 · UART</span>
+      <div class="switch rate-tabs" role="group" aria-label="速率模式">
+        <button id="rateEstimate" aria-pressed="true">理论试算</button><button id="rateLive" aria-pressed="false">实际测速</button>
+      </div>
+      <span id="rateLink" class="tag">RS-485 · RS-422 · RS-232 · UART</span>
       <div class="spacer"></div>
       <button class="quiet" id="rateReset"><i data-icon="reset"></i>重置参数</button>
       <button id="rateRead" title="只读取终端中的波特率和帧格式"><i data-icon="plug"></i>读取终端参数</button>
       <button class="icon" data-screen="tools" title="返回工具箱 · Esc" aria-label="返回工具箱"><i data-icon="close"></i></button>
+    </div>
+    <div id="rateMonitor" hidden>
+      <div class="rate-control">
+        <span id="rateStatus" role="status">请先连接串口或通信设备</span>
+        <label>序号 <input id="rateSequence" maxlength="64" placeholder="可选字段名" title="填入解析出的递增序号字段名，每帧加一">
+          <select id="rateSeqBits" aria-label="序号位宽"><option value="8">8 位</option><option value="16" selected>16 位</option><option value="32">32 位</option></select></label>
+        <label>应答超时 <input id="rateTimeout" type="number" min="1" max="60000" step="1" value="1000"> ms</label>
+        <button id="rateClear">清零</button>
+        <button id="rateStart" class="primary">开始测速</button>
+      </div>
+      <div class="rate-summary">
+        <div>接收 RX <strong id="rateRxLive">—</strong><small id="rateRxSum">累计 0 B</small></div>
+        <div>发送 TX <strong id="rateTxLive">—</strong><small id="rateTxSum">累计 0 B</small></div>
+        <div>串口占用估算 <strong id="rateLoad">—</strong><small id="rateCapacity">按实际串口帧格式计算</small></div>
+        <div>有效帧率 <strong id="rateFps">—</strong><small id="rateFrames">等待解析</small></div>
+      </div>
+      <div class="rate-plot">
+        <div><b>收发趋势</b><span>最近 60 秒 · B/s</span><span>RX 接收</span><span>TX 发送</span></div>
+        <div class="rate-graph">
+          <span id="rateCeil"></span><span id="rateWaiting">等待收发数据</span>
+          <svg viewBox="0 0 600 120" preserveAspectRatio="none" aria-label="收发速率趋势">
+            <path id="rateRxPath"></path><path id="rateTxPath"></path>
+          </svg>
+        </div>
+      </div>
+      <div class="rate-details" id="rateDetails"></div>
+      <div id="rateGaps" hidden></div>
+      <p>只监听当前连接，切页后继续统计。发送至首批接收的耗时按单问单答估算，连续上报、并发请求或回显会影响结果。串口占用按双向总字节估算，全双工可超过 100%。</p>
     </div>
     <div class="rate-scroll">
       <div class="rate-layout">
@@ -810,11 +842,13 @@
     <p>每个新终端默认只显示收发记录。点「波形」「姿态」或「频谱」展开图表，点对应标题栏的调节按钮进入波形分析、姿态映射或频谱分析设置。</p>
     <p>点收发记录的时钟按钮显示或隐藏时间，原始时间仍保留在报文详情中。单击采样点可定位报文，双击曲线回到实时。双击报文可复制、解析或填入发送区。</p>
     <p>在解析设置粘贴一条收到的指令，或双击报文后选「协议预览」。文本模板可从指令提取数值。自定义二进制可按指令分字节，再按设备协议调整字段、字节序和校验。</p>
-    <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。搜索「485」打开串口速率，按报文长度和等待时间估算传输周期。</p>
-    <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。MQTT 客户端可在连接前选择 3.1、3.1.1 或 5.0。顶栏的＋可另开窗口并行调试。</p>
+    <p>在侧栏底部打开「工具箱」。点工具卡片右侧的图钉，将工具固定到侧栏，再点一次即可移除。搜索「485」打开串口速率，可试算传输周期。连接后切到「实际测速」，统计收发速度、占用和超时。测速不会主动发包。</p>
+    <p>在「总线分析」导入外部采集的数字波形 CSV，选择 UART、I²C 或 SPI。点击两次放置 A、B 游标，双击清除。</p>
+    <p>在「波形分析 → 触发」设置边沿、阈值和迟滞。单次捕获冻结分析窗口，后台继续采集。</p>
+    <p>从工具箱打开 MQTT、TCP、UDP、蓝牙或回放。MQTT 客户端可在连接前选择 3.1、3.1.1 或 5.0。可用主题树筛选消息、查看各主题的收发量。顶栏的＋可另开窗口并行调试。</p>
     <p>在 HTTP 调试中，「发送」最多预览 8 MiB。下载较大固件时，直接点「下载」并选择保存位置，单个文件最多 4 GiB。</p>
     <p>使用「OTA 升级模拟」提供本地固件下载。需要连接两端时，先打开一个通信通道，再到「转换与转发」配置另一端。工具箱还提供带宽测试、网络诊断、编码解码、时间戳转换和正则调试。</p>
-    <p>在「HTTP 调试」输入地址，按 Ctrl+Enter 发送。可在「变量」里填写本窗口使用的值。点「集合」导入或导出 Postman 请求，点「cURL」粘贴命令或复制当前请求。收藏和导出前请核对敏感信息。</p>
+    <p>在「HTTP 调试」输入地址，按 Ctrl+Enter 发送。可在「变量」里填写本窗口使用的值。在顶栏切换环境，点「集合」导入、导出或批量运行请求，点「cURL」粘贴命令或复制当前请求。收藏和导出前请核对敏感信息。</p>
     <p>上传时，在「请求体」选择「文件与表单」，逐行设置字段名、文件或文本。发送的是选择文件时的内容，文件修改后请重新选择。打开「脚本」可以编辑请求前和响应后脚本，确认内容可信后勾选启用，结果在响应区查看。</p>
     <p>预览会滚动更新，需要保存完整数据时请先录制。回放期间设备发送已禁用。</p>
     <p>姿态图中虚线为固定参考轴，彩色轴表示当前姿态。拖动可转动视角，双击可复位。</p>

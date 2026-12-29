@@ -86,12 +86,21 @@
             this.root = document.getElementById('http');
             this.post = (action, props = {}) => {
                 const request = {...props,action};
-                if (JSON.stringify(request).length > limit) fail('内容太大，请缩短请求、正文或集合后重试');
+                const max = action === 'send' ? 7*1024*1024 - 64 : limit;
+                if (JSON.stringify(request).length > max) fail('内容太大，请缩短请求、正文或集合后重试');
                 post('http',request);
             };
             this.items = [];
             this.history = [];
-            this.vars = [];
+            this.environments = [{name:'默认环境',rows:[]}];
+            this.setEnvironment(0);
+            $('Environment').onchange = () => {
+                const value = $('Environment').value;
+                if (value === 'manage') {
+                    $('Environment').value = String(this.environment);
+                    this.manageEnvironment();
+                } else this.setEnvironment(Number(value));
+            };
             this.responseView = 'pretty';
             this.serial = 0;
             this.fileSerial = 0;
@@ -131,7 +140,13 @@
             $('Library').onclick = () => this.library(false);
             $('Curl').onclick = () => this.curl();
             $('Dismiss').onclick = () => $('Dialog').close();
-            $('Dialog').onclose = () => { $('DialogBody').replaceChildren(); $('DialogButtons').replaceChildren(); };
+            $('Dialog').oncancel = event => { if (this.batch) event.preventDefault(); };
+            $('Dialog').onclose = () => {
+                if ($('Dialog').open) return;
+                if (this.batch) this.stopBatch();
+                $('DialogBody').replaceChildren();
+                $('DialogButtons').replaceChildren();
+            };
             for (const b of $('Tabs').querySelectorAll('[data-tab]')) b.onclick = () => this.select(b.dataset.tab);
             for (const b of $('Views').querySelectorAll('[data-tab]')) b.onclick = () => {
                 this.responseView = b.dataset.tab;
@@ -184,6 +199,10 @@
                 headerCount:this.headers.filter(used).length,paramCount:this.params.filter(used).length,
                 timeoutMs:Number($('Timeout').value),followRedirects:$('Follow').checked,
                 collectionCount:this.items.length,historyCount:this.history.length,view:this.responseView,
+                environmentCount:this.environments.length,environmentIndex:this.environment,
+                variableCount:this.vars.filter(v=>v.enabled && v.key.trim()).length,
+                batchRunning:!!this.batch,batchCompleted:this.batchReport?.results.length || 0,
+                batchTotal:this.batchReport?.total || 0,batchFailed:this.batchReport?.results.filter(r=>r.outcome==='failed').length || 0,
                 scriptsEnabled:$('Enable').checked,preScript:!!$('Pre').value.trim(),testScript:!!$('Test').value.trim(),
                 multipartCount:this.kind()==='multipart' ? this.multipart.filter(p=>p.enabled && p.key).length : 0,
                 testsPassed:this.report.filter(t=>t.type==='pass').length,testsFailed:this.report.filter(t=>t.type==='fail').length};
@@ -331,7 +350,7 @@
                     p.value = p.contentType = '';
                     this.files();
                 };
-                const value = p.type === 'text' ? edit('value','文本值','输入值或变量',65536) :
+                const value = p.type === 'text' ? edit('value','文本值','输入值或变量',1024*1024) :
                     button(p.fileId ? p.fileName+' · '+this.size(p.bytes) : '选择文件',()=>{
                         this.post('chooseFile',{row:p.row,fileId:p.fileId});
                     },'quiet ht-picker');
@@ -398,7 +417,7 @@
                 table.append(line);
             });
             host.replaceChildren();
-            if (name === 'vars') host.append(node('p','用 {{变量名}} 引用地址、参数、认证和正文中的值。变量不会保存到磁盘。','ht-muted'));
+            if (name === 'vars') host.append(node('p','用 {{变量名}} 引用当前环境的值。在顶栏切换或管理环境，关闭窗口后清空。','ht-muted'));
             host.append(table);
             if (focus) table.lastChild.children[1].focus();
         }
@@ -423,6 +442,60 @@
         }
         persistent(item) {
             return {...HttpTransfer.sanitize(item),timeoutMs:item.timeoutMs || 15000,followRedirects:item.followRedirects !== false};
+        }
+        get vars() { return this.environments[this.environment].rows; }
+        set vars(rows) { this.environments[this.environment].rows = rows; }
+        setEnvironment(index) {
+            const select = $('Environment');
+            if (this.active || this.batch || !this.environments[index]) {
+                select.value = String(this.environment);
+                return;
+            }
+            this.environment = index;
+            select.replaceChildren(...this.environments.map((env,i)=>new Option(env.name,String(i))),
+                new Option('管理环境…','manage'));
+            select.value = String(index);
+            select.title = '当前环境 · '+this.environments[index].name;
+            if (this.tab === 'vars') this.pairs('vars');
+            if (this.tab) this.counts();
+        }
+        manageEnvironment() {
+            const env = this.environments[this.environment];
+            this.dialog('管理环境');
+            const name = field('环境名称',env.name);
+            name.maxLength = 32;
+            name.placeholder = '输入环境名称';
+            const label = node('label','名称');
+            label.append(name);
+            $('DialogBody').append(label,node('p','切换环境时分别保留变量和脚本写入的值。环境只在本窗口有效，关闭后清空。','ht-muted'));
+            const save = mode => {
+                const value = name.value.trim();
+                if (!value) fail('请输入环境名称');
+                if (this.environments.some(e=>e.name===value && (mode!=='rename' || e!==env))) fail('环境名称已存在');
+                if (mode==='rename') env.name = value;
+                else {
+                    if (this.environments.length >= 20) fail('最多同时使用 20 个环境');
+                    this.environments.push({name:value,rows:mode==='copy' ? env.rows.map(r=>({...r})) : []});
+                }
+                this.setEnvironment(mode==='rename' ? this.environment : this.environments.length-1);
+                $('Dialog').close();
+                this.select('vars');
+            };
+            this.action('删除当前环境',()=>{
+                this.dialog('删除环境');
+                $('DialogBody').append(node('p','确定删除「'+env.name+'」及其中的变量？删除后无法恢复。'));
+                this.action('取消',()=>this.manageEnvironment());
+                this.action('确认删除',()=>{
+                    this.environments.splice(this.environment,1);
+                    this.setEnvironment(0);
+                    $('Dialog').close();
+                },true);
+            }).disabled = this.environments.length===1;
+            this.action('重命名',()=>save('rename'));
+            this.action('复制为新环境',()=>save('copy'));
+            this.action('新建空白环境',()=>save('new'),true);
+            name.focus();
+            name.select();
         }
         variables() {
             const values = new Map();
@@ -463,6 +536,8 @@
             } else body = apply(item.body,item.bodyType === 'form');
             const fields = [];
             if (item.bodyType==='multipart') {
+                const encoder = new TextEncoder();
+                let textBytes = 0;
                 for (const p of item.parts.filter(p=>p.enabled)) {
                     const part = {key:apply(p.key),type:p.type};
                     if (p.contentType) part.contentType = p.contentType.trim();
@@ -472,7 +547,11 @@
                     } else if (p.type==='file') {
                         if (!p.fileId) fail('请为字段 '+p.key+' 选择文件');
                         part.fileId = p.fileId;
-                    } else if (p.type==='text') part.value = apply(p.value);
+                    } else if (p.type==='text') {
+                        part.value = apply(p.value);
+                        textBytes += encoder.encode(part.value).length;
+                        if (textBytes > 1024*1024) fail('表单文本总计不能超过 1 MiB');
+                    }
                     else fail('表单字段类型应为 text 或 file');
                     fields.push(part);
                 }
@@ -572,14 +651,18 @@
             }
         }
         send(download = false) {
+            if (this.batch) return;
             if (this.active) {
                 if (this.flow.controller) return this.flow.controller.abort();
                 return this.post('cancel',{id:this.active});
             }
             const draft = this.draft(), snapshot = this.persistent(draft);
             const env = this.variables();
+            this.startRequest(draft,snapshot,env,$('Enable').checked,download);
+        }
+        startRequest(draft,snapshot,env,enabled,download,local = new Map()) {
             const id = 'r'+Date.now()+'-'+(++this.serial);
-            this.flow = {id,draft,snapshot,env,local:new Map(),enabled:$('Enable').checked,download};
+            this.flow = {id,draft,snapshot,env,local,enabled,download};
             this.active = id;
             this.response = null;
             this.report = [];
@@ -591,7 +674,7 @@
         async dispatch(flow) {
             const {draft,id} = flow;
             try {
-                if (flow.enabled && draft.preScript.trim()) await this.script(flow);
+                if (flow.enabled && draft.preScript?.trim()) await this.script(flow);
                 const data = this.resolve(draft,new Map([...flow.env,...flow.local]));
                 flow.data = data;
                 this.render();
@@ -609,7 +692,7 @@
         async completed(m) {
             clearTimeout(this.guard);
             const flow = this.flow;
-            if (flow.enabled && flow.draft.testScript.trim() && m.status && !m.error) {
+            if (flow.enabled && flow.draft.testScript?.trim() && m.status && !m.error) {
                 if (m.downloaded) {
                     this.report.push({stage:'响应后',type:'skip',label:'下载模式不载入正文，已跳过脚本'});
                 } else if (m.truncated) {
@@ -627,6 +710,7 @@
         finish(m) {
             this.active = '';
             this.flow = null;
+            if (this.batch) return this.recordStep(m);
             this.response = m;
             if (this.report.some(t=>t.type==='fail')) this.responseView = 'tests';
             this.render();
@@ -672,7 +756,8 @@
         }
         render() {
             const busy = !!this.active, r = this.response;
-            for (const key of ['Editor','Tabs','New','Library','History','Save','Curl']) $(key).inert = busy;
+            $('Environment').disabled = busy || !!this.batch;
+            for (const key of ['Editor','Tabs','New','Library','History','Save','Curl']) $(key).inert = busy || !!this.batch;
             $('Url').parentElement.inert = busy;
             const passed = this.report.filter(t=>t.type==='pass').length;
             const failed = this.report.filter(t=>t.type==='fail').length;
@@ -821,10 +906,170 @@
             if (history) {
                 this.action('清空历史',()=>{this.history=[];render();}).disabled = !this.history.length;
             } else {
+                this.action('批量运行',()=>this.batchSetup()).disabled = !this.items.length && !this.batchReport;
                 this.action('导出 Postman 集合',()=>this.post('export',{text:HttpTransfer.exportCollection(this.items)})).disabled = !this.items.length;
                 this.action('导入 Postman 集合',()=>this.post('import'),true);
             }
             search.focus();
+        }
+        batchSetup() {
+            this.dialog('批量运行');
+            const body = $('DialogBody');
+            const check = (title,checked=false) => {
+                const label = node('label'), box = field(title,'','checkbox');
+                box.checked = checked;
+                label.append(box,node('span',title));
+                return label;
+            };
+            const bar = node('div','','ht-row ht-batch-options');
+            const count = node('strong');
+            const list = node('div','','ht-list ht-batch-list');
+            const choices = this.items.map((item,i)=>{
+                const row = check(item.name), box = row.firstChild;
+                box.disabled = item.parts?.some(p=>p.enabled && p.type==='file') || false;
+                box.onchange = ()=>update();
+                row.title = item.url;
+                row.insertBefore(node('b',item.method),box.nextSibling);
+                if (box.disabled) row.append(node('small','需单独选文件'));
+                else if (item.preScript || item.testScript) row.append(node('small','脚本'));
+                list.append(row);
+                return {item,i,box};
+            });
+            const options = node('div','','ht-row ht-batch-options');
+            const stop = check('失败即停',true), scripts = check('启用所选请求的脚本');
+            options.append(stop,scripts);
+            const data = node('details');
+            const rows = node('textarea');
+            rows.placeholder = '粘贴 JSON 对象数组，每个对象运行一轮。字段会覆盖本轮的同名环境变量，不修改环境。';
+            rows.maxLength = 128*1024;
+            rows.setAttribute('aria-label','批量运行数据');
+            rows.spellcheck = false;
+            data.append(node('summary','数据驱动 · 可选'),rows);
+            const update = () => {
+                const n = choices.filter(c=>c.box.checked).length;
+                count.textContent = '已选 '+n+' / '+choices.length;
+                run.disabled = !n;
+            };
+            const toggleAll = flag => {
+                for (const {box} of choices) if (!box.disabled) box.checked = flag;
+                update();
+            };
+            bar.append(count,node('div','','spacer'),button('全选',()=>toggleAll(true),'quiet'),
+                button('清空',()=>toggleAll(false),'quiet'));
+            body.append(node('p','将在「'+this.environments[this.environment].name+'」依次发送真实请求。请先核对地址与写入操作，只启用可信脚本。','ht-muted'),
+                bar,list,options,data);
+            this.action('返回集合',()=>this.library(false));
+            if (this.batchReport) this.action('上次结果',()=>this.showBatch());
+            const run = this.action('开始运行',()=>{
+                const selected = choices.filter(c=>c.box.checked);
+                if (!selected.length) fail('请选择要运行的请求');
+                let table = [{}];
+                if (rows.value.trim()) {
+                    try { table = JSON.parse(rows.value); }
+                    catch { fail('请检查运行数据的 JSON 格式'); }
+                }
+                if (!Array.isArray(table) || !table.length || table.length>100 || table.length*selected.length>500)
+                    fail('请输入 1 至 100 行数据，每次最多发送 500 条请求');
+                const queue = [];
+                table.forEach((row,index)=>{
+                    if (!row || typeof row!=='object' || Array.isArray(row) || Object.keys(row).length>128)
+                        fail('第 '+(index+1)+' 行应是最多 128 个字段的对象');
+                    const values = new Map();
+                    for (const [key,value] of Object.entries(row)) {
+                        if (!key.trim() || key!==key.trim() || key.length>128 || !['string','number','boolean'].includes(typeof value))
+                            fail('第 '+(index+1)+' 行字段需要有效名称和文本、数字或布尔值');
+                        values.set(key,String(value));
+                    }
+                    for (const {item,i} of selected) queue.push({item,i,round:index+1,values});
+                });
+                this.variables();
+                this.batch = {queue,scripts:scripts.firstChild.checked,stop:stop.firstChild.checked};
+                this.batchReport = {total:queue.length,results:[],started:new Date().toISOString()};
+                this.showBatch();
+                this.nextStep();
+            },true);
+            update();
+        }
+        showBatch() {
+            this.dialog('集合运行结果');
+            $('Dismiss').disabled = !!this.batch;
+            const status = this.batchStatus = node('strong');
+            status.setAttribute('role','status');
+            this.batchList = node('div','','ht-list ht-results');
+            $('DialogBody').append(status,this.batchList);
+            for (const step of this.batchReport.results) this.showStep(step);
+            if (this.batch) {
+                this.action('停止运行',()=>this.stopBatch(),true);
+            } else {
+                const report = this.batchReport;
+                const failed = report.results.filter(r=>r.outcome==='failed').length;
+                const passed = report.results.filter(r=>r.outcome==='passed').length;
+                status.textContent = (report.stopped ? '已停止' : '运行完成')+' · 通过 '+passed+' · 失败 '+failed+
+                    ' · 取消或未运行 '+(report.total-passed-failed);
+                $('DialogBody').append(node('p','报告只导出序号、轮次、方法、状态、耗时和测试计数，不包含地址、正文或变量。','ht-muted'));
+                this.action('返回批量运行',()=>this.batchSetup());
+                this.action('导出 JSON 报告',()=>{
+                    const results = report.results.map(({name,detail,...stats})=>stats);
+                    this.post('exportReport',{text:JSON.stringify({...report,results},null,2)});
+                },true);
+            }
+        }
+        showStep(step) {
+            const line = node('div','','ht-result-line');
+            const title = node('span',step.round+' · '+step.method+' '+step.name);
+            const labels = {passed:'通过',failed:'失败',cancelled:'取消'};
+            line.dataset.outcome = step.outcome;
+            line.append(title,node('b',labels[step.outcome]+'  '+(step.status||'—')),node('small',step.elapsedMs+' ms'));
+            if (step.detail) line.append(node('div',step.detail,'ht-detail'));
+            this.batchList.append(line);
+        }
+        nextStep() {
+            const batch = this.batch, report = this.batchReport;
+            const entry = batch.queue[report.results.length];
+            if (batch.cancel || batch.failed || !entry) {
+                report.stopped = !!(batch.cancel || batch.failed);
+                this.batch = null;
+                this.report = [];
+                this.response = null;
+                this.responseView = 'pretty';
+                this.render();
+                $('Dismiss').disabled = false;
+                if ($('Dialog').open) this.showBatch();
+                return;
+            }
+            const {item,values} = entry;
+            this.batchStatus.textContent = '运行中 '+(report.results.length+1)+' / '+report.total+' · '+item.method+' '+item.name;
+            // 请求前脚本可改写请求头。每一轮都使用单独草稿，不能修改收藏或当前编辑器。
+            try {
+                this.startRequest({...item,timeoutMs:item.timeoutMs || 15000},item,this.variables(),batch.scripts,false,new Map(values));
+            } catch (e) {
+                this.finish({error:e.message,status:0,elapsedMs:0});
+            }
+        }
+        recordStep(message) {
+            const batch = this.batch, results = this.batchReport.results;
+            const {item,i,round} = batch.queue[results.length];
+            const failed = this.report.filter(t=>t.type==='fail');
+            const passed = this.report.filter(t=>t.type==='pass');
+            const problem = message.error || message.scriptError || failed[0]?.label;
+            const ok = !problem && !message.truncated && message.status>=200 && message.status<400;
+            const outcome = batch.cancel ? 'cancelled' : ok ? 'passed' : 'failed';
+            const detail = batch.cancel ? '运行已停止' : problem || (message.truncated ? '响应被截断' :
+                failed.length+passed.length ? '测试通过 '+passed.length+' / '+(failed.length+passed.length) : '');
+            const step = {round,index:i+1,method:item.method,name:item.name,outcome,status:message.status || 0,
+                elapsedMs:message.elapsedMs || 0,passed:passed.length,failed:failed.length,detail:detail.slice(0,320)};
+            results.push(step);
+            this.showStep(step);
+            this.batchList.scrollTop = this.batchList.scrollHeight;
+            if (batch.stop && !ok) batch.failed = true;
+            setTimeout(()=>this.nextStep(),0);
+        }
+        stopBatch() {
+            if (!this.batch || this.batch.cancel) return;
+            this.batch.cancel = true;
+            this.batchStatus.textContent = '正在停止…';
+            if (this.flow?.controller) this.flow.controller.abort();
+            else if (this.active) this.post('cancel',{id:this.active});
         }
         curl() {
             this.dialog('cURL');

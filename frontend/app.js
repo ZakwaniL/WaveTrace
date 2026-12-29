@@ -114,7 +114,7 @@
     const mqtt = new MqttView(post, toast);
     const channels = new ChannelViews(post, toast);
     const spectrum = new SpectrumView(post, toast);
-    const serialRate = new SerialRateView(() => state);
+    const serialRate = new SerialRateView(() => state, post);
     const eda = new EdaStudio(post, screen, toast);
     const http = new HttpStudio(post, toast, size);
     const labs = new ToolLabs(post, toast);
@@ -398,12 +398,14 @@
             scope.configure(s.orientation);
             updateAngles();
         }
+        if (s.scopeTrigger) scope.syncTrigger(s.scopeTrigger);
         panes.sync(s,state);
         if (s.spectrum) spectrum.update(s.spectrum);
         const wasLinked = studio.split;
         studio.state(s);
         if (studio.split !== wasLinked) panes.refresh();
         state = s;
+        serialRate.refresh();
         mqtt.update(s);
         channels.update(s);
         text('project', s.project || '本机配置');
@@ -496,6 +498,7 @@
         const msg = event.data;
         if (labs.receive(msg)) return;
         switch (msg.type) {
+        case 'speed': serialRate.receive(msg); break;
         case 'diagnostics': showDiagnostics(msg); break;
         case 'share': share(msg); break;
         case 'cliAccess':

@@ -46,12 +46,12 @@ struct AnalysisPanel::Impl {
     QString mathLeft, mathRight, mathName;
     int mathOp = 0;
     QString triggerName;
-    int triggerMode = 0, post = 0;
-    double level = 0;
-    bool triggered = false, hold = false;
-    // 触发后的冻结时刻使用原始采样毫秒时间，倍速回放不改变触发范围。
-    std::optional<double> stopAt;
-    quint64 triggerId = 0;
+    int triggerMode = 0, pre = 1000, post = 0;
+    double level = 0, hysteresis = 0;
+    bool hold = false;
+    TriggerDetector detector;
+    // 按样本时刻截取，不依赖主机墙钟，回放倍率不改变触发范围。
+    std::optional<Sample> pendingTrigger;
 
     explicit Impl(AnalysisPanel *parent) : q(parent) {
         auto *root = new QVBoxLayout(parent);
@@ -88,11 +88,14 @@ struct AnalysisPanel::Impl {
         pause = button(bar, "暂停", [this] {
             if (scope->paused) {
                 scope->resume();
-                stopAt.reset();
             } else
                 scope->freeze();
         });
-        scope->change = [this] { pause->setText(scope->paused ? "继续" : "暂停"); };
+        scope->change = [this] {
+            pendingTrigger.reset();
+            period->setEnabled(!scope->capture);
+            pause->setText(scope->capture ? "重新布防" : scope->paused ? "继续" : "暂停");
+        };
         scope->select = [this](quint64 id) { emit q->frameSelected(id); };
         period = new QComboBox;
         for (int seconds : {1, 5, 10, 30, 60, 120})
@@ -155,21 +158,24 @@ struct AnalysisPanel::Impl {
         box.setWindowTitle("可见区间统计");
         auto *layout = new QVBoxLayout(&box);
         const auto &names = scope->dataSet().names;
-        auto *table = new QTableWidget(names.size(), 7);
-        table->setHorizontalHeaderLabels({"通道", "样本", "最小值", "最大值", "均值", "峰峰值", "末值"});
+        auto *table = new QTableWidget(names.size(), 11);
+        table->setHorizontalHeaderLabels({"通道", "样本", "峰峰值", "频率 Hz", "周期 ms", "占空比 %", "测量状态",
+                                          "最小值", "最大值", "均值", "末值"});
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table->verticalHeader()->hide();
         for (int j = 0; j < names.size(); ++j) {
             auto s = scope->stats[j];
-            QStringList row{names[j],      QString::number(s.n),           number(s.lo),
-                            number(s.hi),  number(s.n ? s.mean : missing), number(s.hi - s.lo),
-                            number(s.last)};
+            const auto m = measurePulse(scope->dataSet(), j, scope->left(), scope->right(), s);
+            QStringList row{names[j], QString::number(s.n), number(s.hi - s.lo), number(m.frequencyHz),
+                            number(m.periodMs), number(m.dutyPercent), m.hint, number(s.lo), number(s.hi),
+                            number(s.n ? s.mean : missing), number(s.last)};
             for (int k = 0; k < row.size(); ++k)
                 table->setItem(j, k, new QTableWidgetItem(row[k]));
         }
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        layout->addWidget(new QLabel("按可见原始样本的接收时间估算。高电平取幅值中点以上，至少需要两个完整周期。"));
         layout->addWidget(table);
-        box.resize(720, 340);
+        box.resize(980, 360);
         WebDialog::exec(box);
     }
     QComboBox *field(const QString &chosen) {
@@ -209,33 +215,55 @@ struct AnalysisPanel::Impl {
     }
     void triggerDialog() {
         QDialog box(q);
-        box.setWindowTitle("阈值触发");
+        box.setWindowTitle("波形触发");
         auto *form = new QFormLayout(&box);
         auto *fieldName = field(triggerName);
         auto *mode = new QComboBox;
-        mode->addItems({"关闭", "低于阈值", "高于阈值"});
+        mode->addItems({"关闭", "低于阈值", "高于阈值", "上升沿", "下降沿", "双边沿"});
         mode->setCurrentIndex(triggerMode);
         auto *threshold = decimal(level);
-        auto *stop = new QCheckBox("触发后冻结波形，后台继续采集");
+        auto *band = decimal(hysteresis, 0, 1e12);
+        auto *stop = new QCheckBox("单次捕获，冻结分析窗口并继续后台采集");
         stop->setChecked(hold);
-        auto *after = new QSpinBox;
-        after->setRange(0, 60000);
-        after->setSuffix(" ms");
-        after->setValue(post);
+        auto duration = [](int ms) {
+            auto *spin = new QSpinBox;
+            spin->setRange(0, 60000);
+            spin->setSuffix(" ms");
+            spin->setValue(ms);
+            return spin;
+        };
+        auto *before = duration(pre);
+        auto *after = duration(post);
         form->addRow("通道", fieldName);
         form->addRow("条件", mode);
         form->addRow("阈值", threshold);
+        form->addRow("迟滞半宽 ±", band);
+        form->addRow(new QLabel("上升沿从下限到上限，下降沿相反。迟滞填 0 时按阈值判断。"));
         form->addRow(stop);
-        form->addRow("保留触发后数据", after);
+        form->addRow("触发前", before);
+        form->addRow("触发后", after);
+        form->addRow(new QLabel("勾选后，游标 A 定位触发帧。未勾选时只标记事件。"));
         if (!acceptDialog(box, form))
             return;
-        triggerName = fieldName->currentText();
+        if (mode->currentIndex() && fieldName->currentText().trimmed().isEmpty()) {
+            WebDialog::warning(q, "触发条件无效", "请先输入或选择触发通道。");
+            return;
+        }
+        if (mode->currentIndex() && stop->isChecked() && !before->value() && !after->value()) {
+            WebDialog::warning(q, "触发时长无效", "触发前和触发后时长不能同时为 0。");
+            return;
+        }
+        triggerName = fieldName->currentText().trimmed();
         level = threshold->value();
+        hysteresis = band->value();
         triggerMode = mode->currentIndex();
         hold = stop->isChecked();
+        pre = before->value();
         post = after->value();
-        triggered = false;
-        stopAt.reset();
+        detector = {};
+        pendingTrigger.reset();
+        if (scope->capture || (triggerMode && hold))
+            scope->resume();
     }
     void compareDialog() {
         if (!scope->comparison.isEmpty()) {
@@ -443,6 +471,13 @@ struct AnalysisPanel::Impl {
                      !fftWindow->currentIndex(), removeDc->isChecked());
         spectrumDirty = false;
     }
+    void completeCapture(bool limited = false) {
+        const Sample trigger = *pendingTrigger;
+        pendingTrigger.reset();
+        const double start = double(trigger.ms) - pre;
+        const double stop = double(trigger.ms) + post;
+        scope->freezeTrigger(start, stop, trigger, limited || live.samples.front().ms > start);
+    }
     void append(qint64 ms, quint64 id, const QMap<QString, double> &values) {
         if (values.isEmpty())
             return;
@@ -457,6 +492,11 @@ struct AnalysisPanel::Impl {
             if (std::isfinite(result))
                 v.insert(mathName, result);
         }
+        // 间隔很长的下一帧不能进入冻结窗口，也不能在截取前挤掉触发帧。
+        if (pendingTrigger && ms > double(pendingTrigger->ms) + post)
+            completeCapture();
+        if (pendingTrigger && live.samples.size() >= 120000 && live.samples.front().id == pendingTrigger->id)
+            completeCapture(true);
         int before = live.names.size();
         bool changed = live.append(ms, id, v);
         changed = orientation.feed(ms, values) || changed;
@@ -464,27 +504,19 @@ struct AnalysisPanel::Impl {
             return;
         dirty = spectrumDirty = true;
         namesDirty = namesDirty || before != live.names.size();
-        if (triggerMode && v.contains(triggerName)) {
+        if (triggerMode && v.contains(triggerName) && !live.samples.empty() && live.samples.back().id == id) {
             double x = v.value(triggerName);
-            bool hit = triggerMode == 1 ? x < level : x > level;
-            if (hit && !triggered) {
-                if (hold && !scope->paused && !stopAt) {
-                    stopAt = double(ms) + post;
-                    triggerId = id;
-                }
-                emit q->alarm(
-                    id, QString("%1 = %2   %3 %4")
-                            .arg(triggerName, number(x), triggerMode == 1 ? "低于" : "高于", number(level)));
+            const int direction = detector.feed(triggerMode, x, level, hysteresis);
+            if (direction && (!hold || (!scope->paused && !pendingTrigger))) {
+                if (hold)
+                    pendingTrigger = live.samples.back();
+                const QString event = triggerMode == Below ? "低于阈值" : triggerMode == Above ? "高于阈值"
+                                      : direction > 0 ? "上升沿" : "下降沿";
+                emit q->alarm(id, QString("%1 = %2   %3 · %4").arg(triggerName, number(x), event, number(level)));
             }
-            triggered = hit;
         }
-        if (stopAt && ms >= *stopAt) {
-            if (!scope->paused) {
-                scope->freeze();
-                scope->locate(triggerId);
-            }
-            stopAt.reset();
-        }
+        if (pendingTrigger && ms >= double(pendingTrigger->ms) + post)
+            completeCapture();
     }
     void clear() {
         live = History();
@@ -492,8 +524,8 @@ struct AnalysisPanel::Impl {
         zero->setText("相对归零");
         zero->setEnabled(false);
         scope->resume();
-        stopAt.reset();
-        triggered = false;
+        pendingTrigger.reset();
+        detector = {};
         if (fftPause->isChecked())
             fftPause->click();
         namesDirty = dirty = spectrumDirty = true;
@@ -560,9 +592,37 @@ QJsonObject AnalysisPanel::orientationSettings() const {
     return {{"mapping", fields}, {"radians", att.radians}, {"mps", att.mps}, {"blend", att.blend}};
 }
 
+QJsonObject AnalysisPanel::scopeTriggerState() const {
+    if (!d->triggerMode)
+        return {};
+    const auto &capture = d->scope->capture;
+    QJsonObject state{{"field", d->triggerName}, {"mode", d->triggerMode},
+                      {"state", capture ? "captured" : d->pendingTrigger ? "capturing"
+                                : !d->hold ? "mark" : d->scope->paused ? "paused" : "armed"}};
+    if (capture) {
+        state["frame"] = qint64(capture->trigger.id);
+        state["time"] = capture->trigger.ms;
+        state["start"] = capture->start;
+        state["end"] = capture->end;
+        state["limited"] = capture->limited;
+    }
+    return state;
+}
+
+QJsonObject AnalysisPanel::scopeMetrics() const {
+    auto &scope = *d->scope;
+    scope.updateStats();
+    const auto &history = scope.dataSet();
+    QJsonArray rows;
+    for (int i = 0; i < history.names.size(); ++i)
+        rows.append(scope.measurement(i));
+    return {{"channels", rows}, {"start", scope.left()}, {"end", scope.right()}, {"paused", scope.paused}};
+}
+
 QJsonObject AnalysisPanel::settings() const {
     const auto orientation = orientationSettings();
     return {{"window", d->period->currentData().toInt()},
+            {"metricChannel", d->scope->metricChannel},
             {"hidden", QJsonArray::fromStringList(d->scope->hidden.values())},
             {"fixed", d->scope->manual},
             {"yMin", d->scope->yLow},
@@ -584,6 +644,8 @@ QJsonObject AnalysisPanel::settings() const {
             {"trigger", d->triggerMode},
             {"triggerField", d->triggerName},
             {"level", d->level},
+            {"hysteresis", d->hysteresis},
+            {"pre", d->pre},
             {"hold", d->hold},
             {"post", d->post}};
 }
@@ -602,6 +664,7 @@ void AnalysisPanel::setSettings(const QJsonObject &o) {
     int period = d->period->findData(o["window"].toInt(10));
     d->period->setCurrentIndex(period < 0 ? 2 : period);
     scope->hidden.clear();
+    scope->metricChannel = o["metricChannel"].toString();
     if (!o["hidden"].isArray())
         scope->hidden.insert("Seq");
     for (auto entry : o["hidden"].toArray())
@@ -627,10 +690,14 @@ void AnalysisPanel::setSettings(const QJsonObject &o) {
     d->mathRight = o["mathB"].toString();
     d->mathName = o["mathName"].toString();
     d->mathOp = std::clamp(o["mathOp"].toInt(), 0, 4);
-    d->triggerMode = std::clamp(o["trigger"].toInt(), 0, 2);
+    d->triggerMode = std::clamp(o["trigger"].toInt(), 0, int(Either));
     d->triggerName = o["triggerField"].toString();
     d->level = o["level"].toDouble();
+    d->hysteresis = std::clamp(o["hysteresis"].toDouble(), 0., 1e12);
     d->hold = o["hold"].toBool();
+    d->pre = std::clamp(o["pre"].toInt(1000), 0, 60000);
     d->post = std::clamp(o["post"].toInt(), 0, 60000);
+    if (!d->pre && !d->post)
+        d->pre = 1000;
     d->dirty = true;
 }

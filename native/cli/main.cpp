@@ -31,7 +31,7 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   http status               HTTP 编辑器与请求状态，不含认证或报文内容
   ota|bandwidth|netdiag|relay status | start - | stop | clear
                             本地服务、测试与转发，start 从标准输入读取 JSON
-  codec|timestamp|regex run -   从标准输入读取 JSON 并转换
+  codec|timestamp|regex|logic run -   从标准输入读取 JSON 并转换
   http METHOD URL           发送无正文的 HTTP 请求，返回状态、响应头和正文
   http send -               从标准输入读取一条 JSON 请求，不执行脚本
   http run -                从标准输入读取 JSON，执行请求前及响应后脚本并返回测试结果
@@ -46,6 +46,8 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   mqtt version VERSION      连接前选择 3.1、3.1.1（默认）或 5.0
   mqtt connect HOST PORT [ID] | subscribe TOPIC [QOS] | unsubscribe TOPIC
   mqtt publish TOPIC TEXT [QOS] | publish-hex TOPIC HEX [QOS]
+  mqtt clear-retained TOPIC --confirm  清除指定主题的保留消息
+  speed status | start [超时毫秒] | stop | clear    当前通信连接被动测速
   disconnect                断开当前设备连接
   call -                    从标准输入读取一条 UTF-8 JSON 操作
   close                     仅关闭由 new 创建的独立调试窗口
@@ -223,12 +225,14 @@ QJsonObject command(QStringList args) {
 
     QJsonObject action;
     const auto op = args.value(1);
-    const bool lab = QStringList{"ota","bandwidth","netdiag","relay"}.contains(cmd);
-    const bool convert = QStringList{"codec","timestamp","regex"}.contains(cmd);
+    const bool lab = QStringList{"ota","bandwidth","netdiag","relay","speed"}.contains(cmd);
+    const bool convert = QStringList{"codec","timestamp","regex","logic"}.contains(cmd);
     if (lab && n == 2 && QStringList{"status","stop","clear","refresh"}.contains(op)) {
         if (op == "status") return {{"cmd","labStatus"},{"tool",cmd}};
         if (op == "refresh" && (cmd == "ota" || cmd == "relay")) return {};
         action = {{"type",cmd},{"action",op}};
+    } else if (cmd == "speed" && op == "start" && (n == 2 || (n == 3 && args[2] != "-"))) {
+        action = {{"type","speed"},{"action","start"},{"timeoutMs",number(args,2,1000)}};
     } else if (cmd == "share") {
         if (op == "status" && n == 2)
             return {{"cmd", "shareStatus"}};
@@ -287,6 +291,8 @@ QJsonObject command(QStringList args) {
             action = {{"type", "mqtt"}, {"action", op}, {"config", config}};
         } else if ((op == "subscribe" && (n == 3 || n == 4)) || (op == "unsubscribe" && n == 3)) {
             action = {{"type", "mqtt"}, {"action", op}, {"topic", args[2]}, {"qos", number(args, 3, 0)}};
+        } else if (op == "clear-retained" && n == 4 && args[3] == "--confirm") {
+            action = {{"type","mqtt"},{"action","clearRetained"},{"topic",args[2]},{"confirmTopic",args[2]}};
         } else if ((op == "publish" || op == "publish-hex") && (n == 4 || n == 5)) {
             action = {{"type", "mqtt"},
                       {"action", "publish"},

@@ -193,6 +193,7 @@ void SessionBridge::publishState() {
         {"network", link->networkState()},
         {"bluetooth", link->bluetoothState()},
         {"orientation", owner->analysis->orientationSettings()},
+        {"scopeTrigger", owner->analysis->scopeTriggerState()},
         {"design", owner->design},
         {"layout", terminalLayout},
         {"timestamps", timestamps},
@@ -307,6 +308,10 @@ void SessionBridge::publish() {
         emit message({{"type", "reset"}});
     }
     publishState();
+    if ((owner->meter.active() && (++meterTicks % 3 == 0)) ||
+        (meterWasRunning && !owner->meter.active()))
+        publishLab("speed");
+    meterWasRunning = owner->meter.active();
     publishPage();
     publishPackets(mqttMessages, true);
     publishPackets(channelMessages, false);
@@ -585,6 +590,14 @@ void SessionBridge::mqttAction(const QJsonObject &request) {
         error = link->subscribeMqtt(topic, qos);
     } else if (op == "unsubscribe") {
         error = link->unsubscribeMqtt(topic);
+    } else if (op == "clearRetained") {
+        if (topic.isEmpty() || request["confirmTopic"].toString() != topic)
+            return notice("请明确确认要清除的保留主题");
+        error = link->clearRetainedMqtt(topic);
+    } else if (op == "saveProfile") {
+        error = link->saveMqttProfile(request["name"].toString().trimmed(), request["config"].toObject());
+    } else if (op == "removeProfile") {
+        error = link->removeMqttProfile(request["name"].toString().trimmed());
     } else if (op == "publish") {
         if (!link->ready() || link->type() != "mqtt")
             return notice("请先连接 MQTT 服务器");
@@ -653,7 +666,7 @@ void SessionBridge::handle(const QJsonObject &request) {
         return brokerAction(request);
     if (type == "http" && !cliAction)
         return httpAction(request);
-    if (!cliAction && (type == "ota" || type == "bandwidth" || type == "netdiag" || type == "relay")) {
+    if (!cliAction && (type == "ota" || type == "bandwidth" || type == "netdiag" || type == "relay" || type == "speed")) {
         labAction(request, false);
         return;
     }

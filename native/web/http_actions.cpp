@@ -119,11 +119,12 @@ void SessionBridge::httpAction(const QJsonObject &request) {
                     result["text"] = QString::fromUtf8(data);
             }
         }
-    } else if (op == "export") {
+    } else if (op == "export" || op == "exportReport") {
         const auto bytes = request["text"].toString().toUtf8();
         if (!QJsonDocument::fromJson(bytes).isObject())
-            return notice("无法导出无效的集合");
-        const auto status = saveAs(owner, "WaveTrace.postman_collection.json", bytes);
+            return notice("导出内容不是有效的 JSON 对象");
+        const auto status = saveAs(owner, op == "exportReport" ? "WaveTrace-http-report.json" :
+                                   "WaveTrace.postman_collection.json", bytes);
         if (!status.isEmpty())
             notice(status, status != "文件已保存");
         return;

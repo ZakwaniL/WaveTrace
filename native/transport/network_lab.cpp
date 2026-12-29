@@ -247,6 +247,12 @@ class Bandwidth final : public QObject {
     {
         p.socket = socket;
         socket->setReadBufferSize(queueLimit);
+        // Refill when the transport drains instead of imposing a 4 ms ceiling on fast links.
+        // Queue the callback to avoid re-entering a write. The timer still owns end-of-test checks.
+        connect(socket, &QTcpSocket::bytesWritten, this, [this, socket, &p](qint64) {
+            if (p.socket == socket && p.phase == Peer::Data && tick.isActive() &&
+                socket->bytesToWrite() < queueLimit / 2) pump();
+        }, Qt::QueuedConnection);
         connect(socket, &QTcpSocket::readyRead, this, [this, &p] { read(p); });
         connect(socket, &QTcpSocket::errorOccurred, this, [this, socket](auto code) {
             if (code != QAbstractSocket::RemoteHostClosedError)

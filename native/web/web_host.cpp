@@ -261,15 +261,15 @@ private:
     }
 
     void receive(ICoreWebView2WebMessageReceivedEventArgs *args) {
-        // 按 UTF-16 代码单元限定消息总长，为正文和 JSON 转义预留空间。
-        constexpr size_t maxMessage = 512 * 1024;
         WebString source, data;
         if (FAILED(args->get_Source(&source.value)) || !source.local() ||
-            FAILED(args->get_WebMessageAsJson(&data.value)) || !data.value || wcslen(data.value) > maxMessage)
+            FAILED(args->get_WebMessageAsJson(&data.value)) || !data.value || pending >= 64)
             return;
+        const auto units = wcslen(data.value);
+        if (units > maxHttpMessage) return;
         const auto object = QJsonDocument::fromJson(QString::fromWCharArray(data.value).toUtf8()).object();
         const auto type = object.value("type").toString();
-        if (type.isEmpty() || pending >= 64)
+        if (type.isEmpty() || !allowedSize(units, object))
             return;
         if (!ready) {
             if (type != "ready")

@@ -45,6 +45,11 @@
             this.theme = chartTheme();
             this.orientation = {};
             this.guides = new ScopeGuides(this);
+            this.trigger = document.createElement('button');
+            this.trigger.id = 'scopeTriggerStatus';
+            this.trigger.hidden = true;
+            this.trigger.onclick = () => $('scopeAnalysis').click();
+            canvas.parentElement.append(this.trigger);
             this.reset();
             this.observe = new ResizeObserver(() => this.draw());
             this.observe.observe(canvas);
@@ -73,6 +78,23 @@
             this.orientation = orientation;
             this.menu();
             this.draw();
+        }
+
+        // 终端继续跟随新数据，单次捕获由分析页持有，保留原始采样供导出。
+        syncTrigger(info) {
+            const labels = {armed:'等待触发', capturing:'触发后采集', captured:'查看捕获', paused:'触发暂停', mark:'触发标记'};
+            const label = labels[info.state];
+            this.trigger.hidden = !label;
+            if (!label) return;
+            const mode = ['','低于阈值','高于阈值','上升沿','下降沿','双边沿'][info.mode] || '';
+            const title = info.field + ' · ' + mode + ' · ' + label +
+                (info.state === 'captured' ? ' #' + info.frame + ' · ' + clock(info.time) : '') +
+                (info.limited ? ' · 可用历史样本不足' : '') + ' · 点击打开波形分析';
+            if (this.trigger.title !== title) {
+                this.trigger.title = title;
+                this.trigger.textContent = label;
+                this.trigger.classList.toggle('captured', info.state === 'captured');
+            }
         }
 
         unit(key) {

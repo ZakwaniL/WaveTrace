@@ -145,6 +145,18 @@ void SessionBridge::formAction(const QJsonObject &action) {
 }
 
 void SessionBridge::options(const QJsonObject &obj) {
+    const auto layoutName = obj["layout"].toString();
+    if (obj.contains("layout") && !terminalLayouts.contains(layoutName) && !spectrumLayouts.contains(layoutName))
+        return notice("layout 不是支持的终端布局");
+    if (obj.contains("splitY") && splitPercent(obj["splitY"].toInt(), -1) < 0)
+        return notice("splitY 必须是 10 到 90 之间的整数");
+    for (auto key : {"raw","split","timestamps","spectrumVisible","railCollapsed","sidebar"})
+        if (obj.contains(key) && !obj[key].isBool())
+            return notice(QString::fromLatin1(key) + " 须为布尔值");
+    if (obj.contains("encoding") && owner->encoding->findText(obj["encoding"].toString()) < 0)
+        return notice("encoding 不支持该编码");
+    if (obj.contains("display") && owner->viewMode->findText(obj["display"].toString()) < 0)
+        return notice("display 不支持该显示格式");
     const auto oldEncoding = owner->encoding->currentText();
     const bool raw = owner->showRaw->isChecked();
     if (obj.contains("raw"))

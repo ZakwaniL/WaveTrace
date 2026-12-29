@@ -25,6 +25,12 @@ protected:
 #endif
 
 private:
+    // 普通消息保持 512 Ki 字符。HTTP 的 1 MiB 文本经过 JSON 转义后每字节最多占六个字符。
+    static constexpr int maxHttpMessage = 7 * 1024 * 1024;
+    static bool allowedSize(qsizetype units, const QJsonObject &object) {
+        return units <= 512 * 1024 ||
+               (units <= maxHttpMessage && object["type"] == "http" && object["action"] == "send");
+    }
     class State;
     std::unique_ptr<State> state;
 };

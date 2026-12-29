@@ -50,6 +50,8 @@ private:
     QJsonObject shareStatus(bool includeUrls) const;
     QJsonObject lastShare;
     int statusTicks = 0;
+    int meterTicks = 0;
+    bool meterWasRunning = false;
     void initialize();
     void publish();
     void publishState();

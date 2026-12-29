@@ -1,4 +1,5 @@
 #include "streamdecoder.h"
+#include "hex_input.h"
 #include "checksum.h"
 #include "modbus.h"
 
@@ -24,12 +25,7 @@ QString hnum(quint64 v, int digits) {
     return QString::number(v, 16).rightJustified(digits, '0').toUpper();
 }
 Bytes parseHex(QString s) {
-    static const Regex separators(R"([\s,;]+)");
-    static const Regex invalid("[^a-fA-F0-9]");
-    s.remove("0x", Qt::CaseInsensitive).remove(separators);
-    if (s.size() % 2 || s.contains(invalid))
-        return {};
-    return Bytes::fromHex(s.toLatin1());
+    return parseHexInput(s, true);
 }
 Bytes packed(quint64 value, int count, bool little) {
     Bytes out(count, 0);
@@ -107,7 +103,8 @@ DecodedFrame BinaryFormat::decode(const Bytes &raw) const {
     if (check) {
         Bytes expected = checkBytes(raw.mid(checkFrom, end - checkFrom), check);
         if (expected != raw.mid(end)) {
-            f.error = QString("校验失败 · 期望 %1 · 收到 %2").arg(hex(expected), hex(raw.mid(end)));
+            f.error = (check == 5 ? QStringLiteral("LRC ") : QStringLiteral("CRC ")) +
+                      QString("校验失败 · 期望 %1 · 收到 %2").arg(hex(expected), hex(raw.mid(end)));
             return f;
         }
     }

@@ -3,6 +3,7 @@
 #include "analysis_common.h"
 
 #include <QSet>
+#include <QJsonObject>
 #include <optional>
 
 namespace wavetrace::analysis {
@@ -15,7 +16,14 @@ struct Scope : QWidget {
     QSet<QString> hidden{"Seq"};
     QVector<QPointF> comparison;
     QString comparisonName;
+    QString metricChannel;
     std::optional<Sample> a, b;
+    struct Capture {
+        double start, end;
+        Sample trigger;
+        bool limited;
+    };
+    std::optional<Capture> capture;
     std::function<void()> change;
     std::function<void(quint64)> select;
     std::array<Stats, maxChannels> stats;
@@ -25,11 +33,13 @@ struct Scope : QWidget {
     double left() const;
     void clampEnd();
     void freeze();
+    void freezeTrigger(double start, double stop, const Sample &trigger, bool limited);
     void resetView();
     void resume();
     void locate(quint64 id);
     QByteArray csv() const;
     void updateStats();
+    QJsonObject measurement(int channel) const;
     QImage renderImage();
     void renderPlot(QPainter &p, QSize size);
 };

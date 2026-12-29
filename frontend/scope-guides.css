@@ -4,6 +4,13 @@
     --guide-y: #ffbc75;
 }
 .light #scope { --guide-y: #ad5109; }
+#scopeTriggerStatus {
+    position:absolute; top:2px; left:58px;
+    height:20px; padding:0 7px; font-size:11px;
+    background:var(--panel); color:var(--mint); border-color:var(--edge);
+}
+#scopeTriggerStatus.captured { color:var(--guide-y); border-color:currentColor; }
+#scope.measuring #scopeTriggerStatus { top:auto; bottom:5px; left:6px; }
 #scopeGuidesLayer {
     position: absolute;
     inset: 0;

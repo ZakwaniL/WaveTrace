@@ -13,12 +13,21 @@
     const encoder = new TextEncoder();
     const validTopic = topic => !!topic && !/[+#\0]/.test(topic) && encoder.encode(topic).length <= 65535;
     function payloadInfo(format, input) {
-        const raw = format === 'hex' ? input.replace(/0x/gi,'').replace(/[\s,，]/g,'') : '';
-        const count = format === 'hex' ? raw.length / 2 : encoder.encode(input).length;
-        let error = '';
-        if (format === 'hex' && (/[^a-f0-9]/i.test(raw) || count % 1)) error = 'HEX 字节不完整';
-        if (format === 'json' && input) {
-            try { JSON.parse(input); } catch { error = 'JSON 格式无效'; }
+        let error = '', count = 0;
+        if (format === 'hex') {
+            for (const token of input.split(/[\s,，]+/).filter(Boolean)) {
+                const digits = token.replace(/^0x/i,'');
+                if (!/^[0-9a-f]+$/i.test(digits) || digits.length % 2) {
+                    error = 'HEX 字节不完整';
+                    break;
+                }
+                count += digits.length / 2;
+            }
+        } else {
+            count = encoder.encode(input).length;
+            if (format === 'json' && input) {
+                try { JSON.parse(input); } catch { error = 'JSON 格式无效'; }
+            }
         }
         if (count > 32768 || (format === 'hex' && input.length > 163840)) error = '超过发送上限';
         return {count,error};
@@ -243,12 +252,104 @@
         }
     };
 
+    // 主题计数只使用本窗口收到的预览事件，不将它当成服务端投递总量。
+    // 预览正文可淘汰；每个主题独立保留收发计数和最近一秒的 100 ms 分桶。
+    class TopicCounter {
+        constructor() {
+            this.rx = this.tx = this.last = 0;
+            this.rate = new Map();
+        }
+        add(item, tick) {
+            if (item.dir === 'TX') this.tx++; else this.rx++;
+            this.last = item.time;
+            this.prune(tick);
+            this.rate.set(tick, (this.rate.get(tick) || 0) + 1);
+        }
+        prune(tick) {
+            for (const index of this.rate.keys()) if (index <= tick - 10) this.rate.delete(index);
+        }
+        values(tick) {
+            this.prune(tick);
+            let perSecond = 0;
+            for (const count of this.rate.values()) perSecond += count;
+            return {rx:this.rx,tx:this.tx,last:this.last,perSecond};
+        }
+    }
+
+    function topicNode(name, path) {
+        return {name,path,rx:0,tx:0,last:0,perSecond:0,children:new Map()};
+    }
+
+    function topicTree(stats, tick) {
+        const root = topicNode('', null);
+        for (const [topic,stat] of stats) {
+            const value = stat.values(tick);
+            let node = root;
+            const levels = topic.split('/');
+            // 极深的主题将尾部折叠为一段，限制每次刷新生成的节点数。
+            if (levels.length > 10) levels.push(levels.splice(9).join('/'));
+            for (const name of levels) {
+                const path = node.path === null ? name : node.path + '/' + name;
+                if (!node.children.has(name)) node.children.set(name, topicNode(name,path));
+                node = node.children.get(name);
+                node.rx += value.rx;
+                node.tx += value.tx;
+                node.last = Math.max(node.last,value.last);
+                node.perSecond += value.perSecond;
+            }
+        }
+        return root;
+    }
+
+    // 单独确认变更操作，按 Esc 或取消不会发送请求。
+    function confirmAction(title, note, action, accept, editName) {
+        const dialog = make('dialog','','mq-confirm');
+        dialog.id = 'mqConfirm';
+        dialog.setAttribute('aria-label',title);
+        const form = make('form','');
+        form.append(make('h2',title),make('p',note));
+        let name;
+        if (editName !== undefined) {
+            name = make('input','');
+            name.id = 'mqProfileName';
+            name.maxLength = 48;
+            name.required = true;
+            name.value = editName;
+            name.placeholder = '填写配置名称';
+            name.setAttribute('aria-label','配置名称');
+            form.append(name);
+        }
+        const row = make('div','','mq-row');
+        const cancel = make('button','取消');
+        cancel.type = 'button';
+        cancel.onclick = () => dialog.close();
+        const ok = make('button',action,'primary');
+        ok.type = 'submit';
+        row.append(cancel,ok);
+        form.append(row);
+        form.onsubmit = e => {
+            e.preventDefault();
+            const value = name?.value.trim();
+            if (name && !value) return name.focus();
+            dialog.close();
+            accept(value);
+        };
+        dialog.append(form);
+        dialog.onclose = () => dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+        if (name) name.select();
+        else cancel.focus();
+    }
+
     window.MqttView = class MqttView {
         constructor(post, toast) {
             this.request = (action, values) => post('mqtt', {action, ...values});
             this.toast = toast;
             this.broker = new BrokerView(post,this);
             this.templates = new Map();
+            this.buildTopicView();
+            this.buildProfiles();
             this.items = [];
             this.filter = '';
             this.follow = true;
@@ -268,6 +369,8 @@
                 tab.onclick = () => this.setupPage(tab.getAttribute('aria-controls'));
             }
             $('mqSetup').onclose = () => {
+                this.profile = null;
+                if (this.settings) this.showVersion(this.settings.version || '3.1.1');
                 $('mqPassword').value = '';
                 $('mqWillPayload').value = '';
             };
@@ -280,23 +383,9 @@
             $('mqForm').onsubmit = e => {
                 e.preventDefault();
                 if (!this.settings || this.connected || this.blocked) return;
-                for (const field of $('mqForm').elements) {
-                    field.setCustomValidity?.('');
-                    if (field.willValidate && !field.validity.valid) return this.invalid(field);
-                }
-                const {cleanSession, autoReconnect, connectTimeout, sessionExpiry, will} = this.extraSettings();
-                const config = {
-                    broker:$('mqHost').value.trim(), port:Number($('mqPort').value),
-                    username:$('mqUser').value, password:$('mqPassword').value,
-                    tls:$('mqTLS').value === 'tls', clientId:$('mqClient').value,
-                    keepAlive:Number($('mqKeep').value), version:$('mqProtocol').value,
-                    cleanSession, autoReconnect, connectTimeout, sessionExpiry,
-                    topic:$('mqTopic').value, qos:Number($('mqQos').value)
-                };
-                if (!config.broker || /[\s/@?#]/.test(config.broker))
-                    return this.invalid($('mqHost'),'请输入主机名或 IP 地址，不含协议前缀');
-                if ((!cleanSession || (config.version === '5.0' && sessionExpiry > 0)) && !config.clientId.trim())
-                    return this.invalid($('mqClient'),'保留或恢复会话需填写固定 Client ID');
+                if (!this.validConnection(true)) return;
+                const {will} = this.extraSettings();
+                const config = {...this.connection(),password:$('mqPassword').value};
                 if (will.enabled) {
                     if (!validTopic(will.topic)) return this.invalid($('mqWillTopic'),'遗嘱主题不能含有 + 或 #');
                     const payload = $('mqWillPayload').value;
@@ -363,6 +452,206 @@
                 e.preventDefault();
                 if (!e.repeat) $('mqPublish').click();
             };
+        }
+
+        buildTopicView() {
+            const header = $('mqAdd').parentElement;
+            const tabs = make('div','','mq-switch');
+            tabs.id = 'mqTopicTabs';
+            tabs.setAttribute('role','group');
+            tabs.setAttribute('aria-label','主题视图');
+            header.querySelector('h2').replaceWith(tabs);
+            const tree = make('div','');
+            tree.id = 'mqTree';
+            tree.hidden = true;
+            $('mqTopics').after(tree);
+            this.treeRows = new Map();
+            this.collapsed = new Set();
+            this.topicStats = new Map();
+            this.total = new TopicCounter();
+            this.topicView = 'subscriptions';
+            for (const [id,label] of [['subscriptions','订阅主题'],['tree','主题树']]) {
+                const button = make('button',label);
+                button.type = 'button';
+                button.dataset.view = id;
+                button.setAttribute('aria-pressed', String(id === this.topicView));
+                button.onclick = () => {
+                    if (this.topicView === id) return;
+                    this.topicView = id;
+                    for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab === button));
+                    $('mqTopics').hidden = id === 'tree';
+                    tree.hidden = id !== 'tree';
+                    this.filter = '';
+                    if (this.settings) this.topics();
+                    this.render();
+                };
+                tabs.append(button);
+            }
+            $('mqClear').title = '清空消息预览和主题统计';
+            $('mqClear').setAttribute('aria-label',$('mqClear').title);
+            // 仅在树视图可见且有新消息时短时刷新，静止期间不保留定时器。
+            this.rateTick = () => {
+                this.rateTimer = null;
+                if (this.topicView !== 'tree' || this.broker.visible || $('panels').dataset.screen !== 'mqtt') return;
+                this.drawTree();
+            };
+        }
+
+        topicSummary() {
+            const tick = Math.floor(performance.now() / 100);
+            const topics = [...this.topicStats].sort((a,b)=>b[1].last-a[1].last).slice(0,24)
+                .map(([topic,stat]) => ({topic,...stat.values(tick)}));
+            return {...this.total.values(tick),tracked:this.topicStats.size,topics};
+        }
+
+        drawTree() {
+            const target = $('mqTree');
+            const tick = Math.floor(performance.now() / 100);
+            if (this.rateTimer && this.lastTreeTick === tick && this.lastTreeFilter === this.filter) return;
+            this.lastTreeTick = tick;
+            this.lastTreeFilter = this.filter;
+            const total = this.total.values(tick);
+            const root = topicTree(this.topicStats,tick);
+            const old = this.treeRows;
+            const rows = new Map();
+            let next = target.firstElementChild;
+            const add = (node,level) => {
+                const {path,name,rx,tx,last,perSecond,children} = node;
+                const top = path === null;
+                const branch = !top && children.size > 0;
+                const collapsed = branch && this.collapsed.has(path);
+                const filter = top ? '' : branch ? path + '/#' : path;
+                const row = old.get(path) || make('div','','mq-topic mq-branch');
+                if (!row.firstChild) {
+                    const toggle = make('button','','mq-fold');
+                    toggle.onclick = () => {
+                        if (!this.collapsed.delete(path)) this.collapsed.add(path);
+                        this.lastTreeTick = -1;
+                        this.drawTree();
+                    };
+                    const select = make('button','','mq-filter');
+                    select.append(make('span',top ? '全部消息' : name || '（空层）'),make('small',''));
+                    select.onclick = () => { this.filter = select.dataset.filter; this.render(); };
+                    row.append(toggle,select);
+                }
+                const [toggle,select] = row.children;
+                row.style.paddingLeft = (top ? 8 : Math.min(level * 11,56)) + 'px';
+                row.classList.toggle('selected',filter === this.filter);
+                toggle.hidden = top;
+                toggle.disabled = !branch;
+                toggle.textContent = !branch ? '·' : collapsed ? '›' : '⌄';
+                toggle.setAttribute('aria-expanded',String(!collapsed));
+                toggle.setAttribute('aria-label',(collapsed ? '展开 ' : '收起 ') + (path || '主题'));
+                const stamp = last ? new Date(last).toTimeString().slice(0,8) : '—';
+                select.title = (top ? '本窗口预览，最多跟踪最近 256 个主题' : filter) +
+                    '\n接收 ' + rx + ' · 发布 ' + tx + ' · 最近 ' + stamp;
+                select.dataset.filter = filter;
+                select.setAttribute('aria-pressed',String(filter === this.filter));
+                const meta = (rx+tx) + ' 条 · ' + perSecond + '/s · ' + stamp;
+                if (select.lastChild.textContent !== meta) select.lastChild.textContent = meta;
+                if (row !== next) target.insertBefore(row,next);
+                next = row.nextElementSibling;
+                rows.set(path,row);
+                if (!collapsed) for (const child of children.values()) add(child,level + 1);
+            };
+            add({...root,...total},-1);
+            while (next) {
+                const obsolete = next;
+                next = next.nextElementSibling;
+                obsolete.remove();
+            }
+            this.treeRows = rows;
+            if (!this.rateTimer && total.perSecond) this.rateTimer = setTimeout(this.rateTick,300);
+        }
+
+        buildProfiles() {
+            const row = make('div','','wide mq-row');
+            row.id = 'mqProfileBar';
+            const select = make('select','');
+            select.id = 'mqProfiles';
+            select.setAttribute('aria-label','服务器配置');
+            select.onchange = () => {
+                this.profile = this.settings?.profiles?.[select.value];
+                this.fillConnection(this.profile || this.settings);
+                this.profileControls();
+            };
+            const save = make('button','另存配置');
+            save.type = 'button';
+            save.id = 'mqProfileSave';
+            save.onclick = () => {
+                if (!this.validConnection(false)) return;
+                const config = this.connection();
+                confirmAction('保存服务器配置','保存连接参数、订阅列表和发布主题。同名配置将被覆盖，不保存密码和遗嘱。','保存',name => {
+                    this.savedName = name;
+                    this.request('saveProfile',{name,config});
+                },select.value);
+            };
+            const remove = make('button','删除');
+            remove.type = 'button';
+            remove.id = 'mqProfileRemove';
+            remove.onclick = () => {
+                const name = select.value;
+                if (name) confirmAction('删除服务器配置','删除「' + name + '」？当前连接参数仍可编辑。','删除',
+                    () => this.request('removeProfile',{name}));
+            };
+            row.append(select,save,remove);
+            $('mqBasic').prepend(row);
+
+            const clear = make('button','清除保留','quiet');
+            clear.id = 'mqClearRetained';
+            clear.title = '发布一条空的保留消息，清除服务器上该主题的保留值';
+            clear.disabled = true;
+            clear.onclick = () => {
+                const topic = $('mqTopic').value;
+                if (!this.ready || !validTopic(topic)) return;
+                confirmAction('清除服务器保留消息','向 ' + $('mqAddress').textContent + ' 的主题「' + topic +
+                    '」发布空的 QoS 1 保留消息。在线订阅者也会收到空消息。','确认清除',() => {
+                    if (this.ready && $('mqTopic').value === topic)
+                        this.request('clearRetained',{topic,confirmTopic:topic});
+                });
+            };
+            $('mqRetain').closest('label').after(clear);
+        }
+
+        profileControls() {
+            const select = $('mqProfiles');
+            const saved = this.settings?.profiles || {};
+            const previous = this.savedName || select.value;
+            this.savedName = '';
+            select.replaceChildren(new Option('当前连接参数', ''));
+            for (const name of Object.keys(saved)) select.add(new Option(name,name));
+            select.value = Object.hasOwn(saved,previous) ? previous : '';
+            $('mqProfileRemove').disabled = !select.value;
+            $('mqProfileSave').textContent = select.value ? '保存配置' : '另存配置';
+            if (!select.value) this.profile = null;
+        }
+
+        connection() {
+            const {cleanSession, autoReconnect, connectTimeout, sessionExpiry} = this.extraSettings();
+            const m = this.profile;
+            const config = {
+                broker:$('mqHost').value.trim(), port:Number($('mqPort').value),
+                username:$('mqUser').value, tls:$('mqTLS').value === 'tls', clientId:$('mqClient').value,
+                keepAlive:Number($('mqKeep').value), version:$('mqProtocol').value,
+                cleanSession, autoReconnect, connectTimeout, sessionExpiry,
+                topic:m ? m.topic : $('mqTopic').value, qos:m ? m.qos : Number($('mqQos').value)
+            };
+            if (m) config.subscriptions = m.subscriptions;
+            return config;
+        }
+
+        validConnection(includeWill) {
+            for (const field of $('mqForm').elements) {
+                if (!includeWill && field.closest('#mqWill')) continue;
+                field.setCustomValidity?.('');
+                if (field.willValidate && !field.validity.valid) return this.invalid(field);
+            }
+            const config = this.connection();
+            if (!config.broker || /[\s/@?#]/.test(config.broker))
+                return this.invalid($('mqHost'),'请输入主机名或 IP 地址，不含协议前缀');
+            if ((!config.cleanSession || (config.version === '5.0' && config.sessionExpiry > 0)) && !config.clientId.trim())
+                return this.invalid($('mqClient'),'保留或恢复会话需填写固定 Client ID');
+            return true;
         }
 
         draft() {
@@ -457,6 +746,7 @@
                     format: editing ? $('mqWillFormat').value : w.format || 'text',
                     hasPayload: editing ? !!$('mqWillPayload').value : !!w.hasPayload
                 },
+                topicView:this.topicView, topicStats:this.topicSummary(),
                 templateCount:this.templates.size, templateNames:[...this.templates.keys()]
             };
         }
@@ -478,6 +768,18 @@
                 $('mqTopic').focus();
                 return this.toast('请先修改编辑区的发布主题，不能含有 + 或 #', true);
             }
+            this.profile = null;
+            this.savedName = '';
+            $('mqProfiles').value = '';
+            this.profileControls();
+            this.fillConnection(m);
+            $('mqSetup').showModal();
+            $('mqHost').focus();
+        }
+
+        fillConnection(m) {
+            $('mqProtocol').value = m.version || '3.1.1';
+            $('mqPassword').value = '';
             $('mqHost').value = m.broker;
             $('mqPort').value = m.port;
             $('mqClient').value = m.clientId;
@@ -500,8 +802,6 @@
             $('mqWillTopic').value = $('mqWillPayload').value = '';
             this.willControls();
             this.setupPage('mqBasic');
-            $('mqSetup').showModal();
-            $('mqHost').focus();
         }
 
         update(s) {
@@ -528,7 +828,8 @@
             $('mqAddress').textContent = m.broker + ':' + m.port;
             $('mqAddress').title = $('mqAddress').textContent;
             $('mqTransport').textContent = m.tls ? 'TLS' : 'TCP';
-            this.showVersion(m.version || '3.1.1');
+            if (!$('mqSetup').open) this.showVersion(m.version || '3.1.1');
+            if (!this.ready && !$('mqSetup').open) $('mqConfirm')?.close();
             if ((connected || blocked) && $('mqSetup').open) $('mqSetup').close();
             $('mqId').textContent = m.effectiveClientId || m.clientId || '自动生成 Client ID';
             $('mqId').title = $('mqId').textContent;
@@ -536,7 +837,8 @@
             if (!this.settings || this.settings.qos !== m.qos) $('mqQos').value = m.qos;
             this.settings = m;
             this.broker.updateClient(s);
-            if (!m.subscriptions.some(t => t.topic === this.filter)) this.filter = '';
+            if ($('mqSetup').open) this.profileControls();
+            if (this.topicView !== 'tree' && !m.subscriptions.some(t => t.topic === this.filter)) this.filter = '';
             this.topics();
             this.validate();
             this.render();
@@ -545,6 +847,13 @@
         topics() {
             const list = $('mqTopics');
             list.replaceChildren();
+            for (const topic of this.settings.pendingUnsubscribes || []) {
+                if (this.settings.subscriptions.some(item => item.topic === topic)) continue;
+                const row = make('div','','mq-topic mq-pending');
+                row.title = topic;
+                row.append(make('span',topic),make('small',this.ready ? '等待退订确认' : '重连后退订'));
+                list.append(row);
+            }
             for (const entry of [null,...this.settings.subscriptions]) {
                 const topic = entry?.topic || '';
                 const row = make('div','','mq-topic');
@@ -577,6 +886,7 @@
             if (topic && !validTopic(topic)) error = '发布主题无效';
             $('mqPretty').hidden = format !== 'json';
             $('mqBytes').textContent = error || count + ' B';
+            $('mqClearRetained').disabled = !this.ready || !validTopic(topic);
             $('mqPublish').disabled = !!error || !count || !topic || !this.ready;
             return !$('mqPublish').disabled;
         }
@@ -584,13 +894,31 @@
         clear() {
             this.items = [];
             this.bytes = this.skipped = 0;
+            this.total = new TopicCounter();
+            this.topicStats.clear();
+            this.collapsed.clear();
+            this.lastTreeTick = -1;
+            if (this.topicView === 'tree') this.filter = '';
             this.render();
         }
 
         append(msg) {
-            this.skipped = (this.skipped || 0) + msg.skipped;
+            this.skipped = (this.skipped || 0) + (msg.skipped || 0);
+            const tick = Math.floor(performance.now() / 100);
             for (const item of msg.items) {
                 const bytes = Uint8Array.from(atob(item.payload), x => x.charCodeAt(0));
+                this.total.add(item,tick);
+                if (!this.topicStats.has(item.topic)) {
+                    if (this.topicStats.size >= 256) {
+                        let oldest;
+                        for (const [name,stat] of this.topicStats)
+                            if (oldest === undefined || stat.last < this.topicStats.get(oldest).last) oldest = name;
+                        this.topicStats.delete(oldest);
+                        if (this.collapsed.size > 256) this.collapsed.clear();
+                    }
+                    this.topicStats.set(item.topic,new TopicCounter());
+                }
+                this.topicStats.get(item.topic).add(item,tick);
                 this.items.push({...item, payload:bytes, text:utf8.decode(bytes)});
                 this.bytes = (this.bytes || 0) + bytes.length;
                 while (this.items.length > 500 || this.bytes > 4 * 1024 * 1024) {
@@ -630,7 +958,7 @@
                 };
                 meta.append(edit);
             }
-            el.append(meta,make('pre',value + (cut ? '\n… 仅预览前 32 KiB' : '')));
+            el.append(meta,make('pre',item.size ? value + (cut ? '\n… 仅预览前 32 KiB' : '') : '（空消息）'));
             item.mode = mode;
             item.node = el;
             return el;
@@ -639,6 +967,7 @@
         render() {
             if ($('panels').dataset.screen !== 'mqtt') return;
             if (this.broker.visible) return this.broker.render();
+            if (this.topicView === 'tree') this.drawTree();
             const query = $('mqSearch').value.toLowerCase(), dir = $('mqDirection').value;
             const rows = this.items.filter(it => (!dir || it.dir === dir) && matches(it.topic, this.filter) &&
                 (!query || it.text.toLowerCase().includes(query) || it.topic.toLowerCase().includes(query)));

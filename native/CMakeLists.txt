@@ -70,6 +70,8 @@ target_sources(WaveTrace PRIVATE
     transport/ota_server.cpp
     transport/network_lab.h
     transport/network_lab.cpp
+    transport/rate_meter.cpp
+    transport/rate_meter.h
     transport/relay.h
     transport/relay.cpp
     transport/http_client.h

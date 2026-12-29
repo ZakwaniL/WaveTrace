@@ -105,4 +105,88 @@ void Stats::add(double x) {
     last = x;
 }
 
+// 返回本次触发方向。沿触发先等待另一侧的有效样本，初始高电平不会触发上升沿。
+int TriggerDetector::feed(int mode, double value, double level, double hysteresis) {
+    if (!mode || !std::isfinite(value))
+        return 0;
+    const int before = side;
+    if (hysteresis > 0) {
+        if (value >= level + hysteresis)
+            side = 1;
+        else if (value <= level - hysteresis)
+            side = -1;
+    } else if (value == level) {
+        // 零迟滞时，等于阈值可为单向触发重新布防，双沿模式则保持原方向。
+        if (mode != Either)
+            side = mode == Above || mode == Rising ? -1 : 1;
+        return 0;
+    } else
+        side = value > level ? 1 : -1;
+    if (before == side || (!before && mode >= Rising))
+        return 0;
+    if ((side > 0 && (mode == Above || mode == Rising)) ||
+        (side < 0 && (mode == Below || mode == Falling)) || mode == Either)
+        return side;
+    return 0;
+}
+
+PulseMetrics measurePulse(const History &h, int channel, double start, double stop, const Stats &stats) {
+    PulseMetrics m;
+    auto fail = [&](const QString &why) {
+        m.hint = why;
+        return m;
+    };
+    if (stats.n < 2)
+        return fail("样本不足");
+    const double range = stats.hi - stats.lo;
+    if (!(range > 0 && std::isfinite(range)))
+        return fail("无有效幅值变化");
+    const double mid = stats.lo + range * .5;
+    // 45%/55% 双门限去抖。用线性插值得到 50% 交越时刻，避免把迟滞计入脉宽。
+    TriggerDetector detector;
+    double prev = missing, prevMs = 0, firstMs = 0, maxGap = 0, cross = 0;
+    double rise = missing, fall = missing, high = 0, total = 0;
+    double shortest = std::numeric_limits<double>::infinity(), longest = 0;
+    for (auto it = h.beginAt(start); it != h.samples.end() && it->ms <= stop; ++it) {
+        const double v = it->v[channel], ms = it->ms;
+        if (!std::isfinite(v))
+            continue;
+        if (std::isfinite(prev)) {
+            if (ms <= prevMs)
+                return fail("时间戳重复，无法估计");
+            maxGap = std::max(maxGap, ms - prevMs);
+            if ((prev < mid && v >= mid) || (prev > mid && v <= mid))
+                cross = prevMs + (ms - prevMs) * ((mid - prev) / (v - prev));
+        } else
+            firstMs = ms;
+        const int edge = detector.feed(Either, v, mid, range * .05);
+        if (edge > 0) {
+            if (std::isfinite(rise) && fall > rise && cross > fall) {
+                const double cycle = cross - rise;
+                shortest = std::min(shortest, cycle);
+                longest = std::max(longest, cycle);
+                high += fall - rise;
+                total += cycle;
+                ++m.cycles;
+            }
+            rise = cross;
+        } else if (edge < 0)
+            fall = cross;
+        prev = v;
+        prevMs = ms;
+    }
+    if (m.cycles < 2)
+        return fail("需至少两个完整周期");
+    const double period = total / m.cycles;
+    if (maxGap > 3 * (prevMs - firstMs) / (stats.n - 1) || maxGap > period * .4)
+        return fail("采样间隔过大");
+    if (longest - shortest > period * .2)
+        return fail("周期波动过大");
+    m.periodMs = period;
+    m.frequencyHz = 1000. / period;
+    m.dutyPercent = 100. * high / total;
+    m.hint = QString("%1 个周期").arg(m.cycles);
+    return m;
+}
+
 } // namespace wavetrace::analysis

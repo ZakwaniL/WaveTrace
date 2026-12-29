@@ -3,7 +3,8 @@
 
 namespace {
 constexpr auto csvHeader = "unix_ms,direction,bytes,hex";
-constexpr int maxLineBytes = 8 * 1024 * 1024;
+// One record can fill the entire write queue. QIODevice reserves one extra byte.
+constexpr int maxLineBytes = 16 * 1024 * 1024 + 2;
 
 CaptureFormat captureFormat(const QString &path) {
     if (path.endsWith(".bin", Qt::CaseInsensitive))
@@ -52,7 +53,7 @@ bool Recorder::append(const Event &e) {
         b = line({{"t", e.time},
                   {"dir", e.dir},
                   {"data", QString::fromLatin1(e.data.toBase64())},
-                  {"note", e.note}});
+                  {"selected",e.selected},{"route",e.route},{"note", e.note}});
     else if (format == CaptureFormat::Csv && (e.dir == "RX" || e.dir == "TX"))
         b = QByteArray::number(e.time) + "," + e.dir.toLatin1() + "," + QByteArray::number(e.data.size()) +
             "," + e.data.toHex(' ').toUpper() + "\r\n";
@@ -186,7 +187,8 @@ bool loadCapture(QIODevice &f, CaptureFormat format, QVector<Event> &events, QJs
                     return bad();
                 e.time = cols[0].toLongLong(&ok);
                 e.dir = QString::fromLatin1(cols[1]);
-                if (!ok || (e.dir != "RX" && e.dir != "TX") || !parseBytes(cols[3], "HEX", "", e.data))
+                if (!ok || (e.dir != "RX" && e.dir != "TX") ||
+                    (!cols[3].isEmpty() && !parseBytes(cols[3], "HEX", "", e.data)))
                     return bad();
                 if (cols[2].toLongLong(&ok) != e.data.size() || !ok)
                     return bad();
@@ -197,6 +199,8 @@ bool loadCapture(QIODevice &f, CaptureFormat format, QVector<Event> &events, QJs
                 e.dir = o["dir"].toString();
                 e.time = o["t"].toInteger();
                 e.note = o["note"].toString();
+                e.selected = o["selected"].toBool(true);
+                e.route = o["route"].toInteger();
                 auto b = QByteArray::fromBase64Encoding(o["data"].toString().toLatin1(),
                                                         QByteArray::AbortOnBase64DecodingErrors);
                 if (!b || e.dir.isEmpty())

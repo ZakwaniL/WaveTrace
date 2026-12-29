@@ -29,7 +29,7 @@ ToolsPanel::ToolsPanel(QWidget *parent) : QWidget(parent), pages(new QStackedWid
     debug->addTab(scrolled(makeTracePage(this)), "RTT / SWO 日志");
     pages->addWidget(debug);
     auto *bus = new QTabWidget;
-    bus->addTab(scrolled(makeLogicPage()), "I²C / SPI 逻辑分析");
+    bus->addTab(scrolled(makeLogicPage()), "UART / I²C / SPI 逻辑分析");
     bus->addTab(scrolled(makeDbcPage()), "CAN / DBC 解码");
     pages->addWidget(bus);
 }

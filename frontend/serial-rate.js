@@ -91,7 +91,23 @@
     }
 
     window.SerialRateView = class SerialRateView {
-        constructor(state) {
+        constructor(state, post) {
+            this.post = post;
+            this.trend = [];
+            this.live = {};
+            $('Estimate').onclick = () => this.switchView(false);
+            $('Live').onclick = () => this.switchView(true);
+            $('Clear').onclick = () => this.post('speed',{action:'clear'});
+            $('Start').onclick = () => {
+                if (this.live.running) return this.post('speed',{action:'stop'});
+                const ms = $('Timeout').valueAsNumber;
+                if (!Number.isInteger(ms) || ms < 1 || ms > 60000) {
+                    text('Status','应答超时须为 1 至 60000 毫秒的整数');
+                    return;
+                }
+                this.post('speed',{action:'start',timeoutMs:ms,sequenceField:$('Sequence').value.trim(),
+                    sequenceBits:Number($('SeqBits').value)});
+            };
             this.state = state;
             this.baud = new BaudControl($('BaudField'), 'rateBaud');
             for (const key of ['Bits','Parity','Stop']) {
@@ -112,7 +128,79 @@
             $('Wire').oninput = measure;
         }
 
+        switchView(live) {
+            $('Monitor').hidden = !live;
+            document.querySelector('#serialRate .rate-scroll').hidden = live;
+            $('Reset').hidden = $('Read').hidden = live;
+            $('Live').setAttribute('aria-pressed',String(live));
+            $('Estimate').setAttribute('aria-pressed',String(!live));
+            this.refresh();
+            if (live) this.post('speed',{action:'status'});
+        }
+
+        refresh() {
+            const s=this.state(), m=this.live;
+            if ($('Monitor').hidden) {
+                text('Link','RS-485 · RS-422 · RS-232 · UART');
+                return;
+            }
+            text('Link',m.source ? m.source.toUpperCase() : s.ready ? s.caption : '未连接');
+            $('Start').disabled = !m.running && (!s.ready || !!s.replay);
+            text('Status',m.running ? '测速中 · '+format(m.seconds,1)+' s' : m.reason ||
+                (m.source ? '已停止 · '+format(m.seconds,1)+' s' : s.ready && !s.replay ? '已连接 · 开始后统计新数据' : '请先连接串口或通信设备'));
+        }
+
+        receive(m) {
+            const prev=this.live;
+            this.live=m;
+            if (!m.source || m.seconds < prev.seconds || (m.running && !prev.running)) this.trend=[];
+            if (m.source && (m.running || prev.running)) {
+                this.trend.push([m.seconds,m.rxBps,m.txBps]);
+                this.trend=this.trend.filter(p=>p[0]>=m.seconds-60).slice(-320);
+            }
+            this.refresh();
+            if (m.error) text('Status',m.error);
+            if (m.running || (m.source && document.activeElement !== $('Timeout'))) $('Timeout').value=m.timeoutMs;
+            $('Timeout').disabled=$('Sequence').disabled=$('SeqBits').disabled=!!m.running;
+            if (m.running || (m.source && !prev.source)) {
+                $('Sequence').value=m.sequenceField||'';
+                $('SeqBits').value=String(m.sequenceBits||16);
+            }
+            $('Gaps').hidden=!m.sequenceField;
+            if (m.sequenceField) text('Gaps','序号 '+m.sequenceField+' · 缺帧估算 '+
+                (m.gapPercent==null?'等待连续序号':f(m.gapPercent,2)+'%')+
+                '　缺失 '+m.gaps+'　重复 '+m.duplicates+'　逆序或重置 '+m.backwards+'　未识别 '+m.ignored);
+            $('Clear').disabled=!!m.running || !m.source;
+            text('Start',m.running?'停止测速':'开始测速');
+            const f=(v,d=1)=>Number.isFinite(v)?format(v,d):'—';
+            const full=m.seconds>=1;
+            for(const [name,key] of [['Rx','rx'],['Tx','tx']]) {
+                text(name+'Live',full?f(m[key+'Bps'])+' B/s':'—');
+                text(name+'Sum','累计 '+f(m[key])+' B · 平均 '+f(m['avg'+name+'Bps'])+' B/s');
+            }
+            text('Load',m.capacity && full?f(m.utilization)+'%':'—');
+            text('Capacity',m.capacity?'单向理论 '+f(m.capacity)+' B/s':'仅串口连接可用');
+            text('Fps',m.frames ? f(m.frameRate)+' 帧/s':'—');
+            text('Frames','已解析 '+m.frames+' · 错误 '+m.errors+' · CRC '+m.crcErrors);
+            const done=m.replies+m.timeouts;
+            const fields=[['平均延迟',m.meanMs],['P50',m.p50Ms],['P95',m.p95Ms],['最长延迟',m.maxMs],
+                ['应答 / 超时',m.replies+' / '+m.timeouts],['超时率',done?f(100*m.timeouts/done)+'%':'—'],['重叠请求',String(m.overlaps)]];
+            $('Details').replaceChildren(...fields.map(([k,v])=>{
+                const el=document.createElement('div'),b=document.createElement('b');
+                b.textContent=typeof v==='string'?v:v==null?'—':f(v,2)+' ms';
+                el.append(k,b);return el;
+            }));
+            const max=Math.max(1,...this.trend.flatMap(p=>p.slice(1)));
+            text('Ceil',this.trend.length?f(max):'');
+            $('Waiting').hidden=!!(m.rx || m.tx);
+            for (const [id,n] of [['RxPath',1],['TxPath',2]]) {
+                const d=this.trend.map((p,i)=>(i?'L':'M')+(600-10*(m.seconds-p[0]))+' '+(118-114*p[n]/max)).join(' ');
+                $(id).setAttribute('d',d);
+            }
+        }
+
         open() {
+            if (!$('Monitor').hidden) this.post('speed',{action:'status'});
             if (this.mode) return;
             this.setMode('round', true);
             this.read(this.state());

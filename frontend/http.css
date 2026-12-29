@@ -14,6 +14,7 @@
 #http .ht-bar > i {color:var(--mint)}
 #http .ht-name {margin-left:6px; padding-left:14px; border-left:1px solid var(--edge); overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; color:var(--hint); min-width:0}
+#http #htEnvironment {width:clamp(100px,11vw,154px);height:30px;flex:none;text-overflow:ellipsis;font-size:13px}
 #http button:focus-visible, #htSplit:focus-visible {outline:2px solid var(--mint);outline-offset:-2px}
 #http button i {width:16px;height:16px}
 #http .ht-urlbar, #http .ht-address, #http .ht-row, #http .ht-tabs, #http .ht-fields label {
@@ -109,7 +110,28 @@
 #htDialogBody textarea {height:160px}
 #htDialogBody label {display:flex;gap:12px;align-items:center}
 #htDialogBody label input {flex:1}
-#htDialogButtons {padding:10px var(--pad);border-top:1px solid var(--edge);justify-content:flex-end}
+#htDialogButtons {padding:10px var(--pad);border-top:1px solid var(--edge);justify-content:flex-end;flex-wrap:wrap}
+#htDialogBody strong {overflow-wrap:anywhere}
+#htDialogBody .ht-batch-options {gap:18px;flex-wrap:wrap}
+#htDialogBody .ht-batch-options label, #htDialogBody .ht-batch-list label {gap:8px;cursor:pointer}
+#htDialogBody label input[type="checkbox"] {flex:none}
+#htDialogBody :is(.ht-batch-list,.ht-results) {border:1px solid var(--edge);border-radius:9px}
+#htDialogBody .ht-batch-list {max-height:32vh}
+#htDialogBody .ht-batch-list label {padding:9px 10px}
+#htDialogBody .ht-batch-list label:hover {background:var(--soft)}
+#htDialogBody .ht-batch-list label:has(input:disabled) {color:var(--hint);cursor:default}
+#htDialogBody .ht-batch-list b {width:66px;flex:none;color:var(--http-good);font:600 13px var(--mono)}
+#htDialogBody .ht-batch-list span {min-width:0;flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#htDialogBody .ht-batch-list small {flex:none;color:var(--hint)}
+#htDialogBody :is(.ht-batch-list,.ht-results)>*+* {border-top:1px solid var(--edge)}
+#htDialogBody details summary {color:var(--mint);cursor:pointer}
+#htDialogBody details textarea {width:100%;height:90px;margin-top:8px}
+#htDialogBody .ht-result-line {display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px 15px;
+    padding:10px 12px;overflow-wrap:anywhere;user-select:text}
+#htDialogBody .ht-result-line b {color:var(--http-good)}
+#htDialogBody [data-outcome="failed"] b {color:var(--red)}
+#htDialogBody :is(.ht-result-line small,[data-outcome="cancelled"] b,.ht-detail) {color:var(--hint)}
+#htDialogBody .ht-detail {grid-column:1/-1;font-size:12px}
 .ht-list {overflow:auto;min-height:84px;max-height:42vh}
 #http .ht-item {display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--edge);padding:4px 0}
 #http .ht-select {display:grid;grid-template-columns:72px 1fr;gap:10px;padding:8px 6px;flex:1;min-width:0;height:auto;justify-items:start;text-align:left;

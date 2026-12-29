@@ -72,13 +72,14 @@ double Scope::left() const {
 void Scope::clampEnd() {
     if (frozen.samples.empty())
         return;
-    end =
-        std::clamp(end, double(frozen.samples.back().ms) - 120000. + span, double(frozen.samples.back().ms));
+    const double last = capture ? capture->end : double(frozen.samples.back().ms);
+    end = std::clamp(end, last - 120000. + span, last);
 }
 
 // 冻结的是一份独立快照。后台采集继续淘汰旧数据，游标和 CSV 导出仍使用快照。
 void Scope::freeze() {
     if (!paused) {
+        capture.reset();
         end = right();
         frozen = *live;
         paused = true;
@@ -87,7 +88,31 @@ void Scope::freeze() {
     }
 }
 
+void Scope::freezeTrigger(double start, double stop, const Sample &trigger, bool limited) {
+    if (paused)
+        return;
+    frozen.names = live->names;
+    auto first = live->beginAt(start);
+    const auto last = std::upper_bound(first, live->samples.cend(), stop,
+                                      [](double t, const Sample &s) { return t < s.ms; });
+    frozen.samples.assign(first, last);
+    if (frozen.samples.empty())
+        return;
+    capture = Capture{start, stop, trigger, limited};
+    paused = true;
+    resetView();
+    if (change)
+        change();
+}
+
 void Scope::resetView() {
+    if (capture) {
+        span = std::max(1., capture->end - capture->start);
+        end = capture->end;
+        a = capture->trigger;
+        b.reset();
+        return;
+    }
     span = seconds * 1000;
     end = paused && !frozen.samples.empty() ? frozen.samples.back().ms : 0;
     a.reset();
@@ -96,6 +121,7 @@ void Scope::resetView() {
 
 void Scope::resume() {
     frozen = History();
+    capture.reset();
     paused = false;
     resetView();
     if (change)
@@ -153,6 +179,19 @@ void Scope::updateStats() {
     for (auto it = h.beginAt(left()); it != h.samples.end() && it->ms <= stop; ++it)
         for (int i = 0; i < h.names.size(); ++i)
             stats[i].add(it->v[i]);
+}
+
+QJsonObject Scope::measurement(int channel) const {
+    const auto &h = dataSet();
+    if (channel < 0 || channel >= h.names.size())
+        return {};
+    const auto &s = stats[channel];
+    const auto pulse = measurePulse(h, channel, left(), right(), s);
+    auto value = [](double x) { return std::isfinite(x) ? QJsonValue(x) : QJsonValue(QJsonValue::Null); };
+    return {{"name", h.names[channel]}, {"count", s.n}, {"index", channel},
+            {"peakToPeak", value(s.hi - s.lo)}, {"frequencyHz", value(pulse.frequencyHz)},
+            {"periodMs", value(pulse.periodMs)}, {"dutyPercent", value(pulse.dutyPercent)},
+            {"cycles", pulse.cycles}, {"hint", pulse.hint}};
 }
 
 QImage Scope::renderImage() {
@@ -284,13 +323,13 @@ void Scope::renderPlot(QPainter &p, QSize target) {
                     p.drawEllipse(QPointF(xx, y(s->v[i])), 4, 4);
                 }
         };
-        marker(a, ink, "A");
+        marker(a, ink, capture && a && a->id == capture->trigger.id ? "触发" : "A");
         marker(b, color(2), "B");
         p.restore();
     }
     p.setPen(dim);
     QString desc = QString("%1   ·   %2 s   ·   %3")
-                       .arg(paused ? "已冻结" : "实时", number(span / 1000.),
+                       .arg(capture ? "触发冻结" : paused ? "已冻结" : "实时", number(span / 1000.),
                             QDateTime::fromMSecsSinceEpoch(qint64(stop)).toString("HH:mm:ss.zzz"));
     if (current)
         desc += QString("    #%1   %2")

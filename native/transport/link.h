@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QTimer>
 #include <QMap>
+#include <QStringList>
 #include <QPointer>
 #include <functional>
 
@@ -41,6 +42,9 @@ public:
     QString configureMqtt(const QJsonObject &options);
     QString subscribeMqtt(const QString &topic, int qos);
     QString unsubscribeMqtt(const QString &topic);
+    QString clearRetainedMqtt(const QString &topic);
+    QString saveMqttProfile(const QString &name, const QJsonObject &options);
+    QString removeMqttProfile(const QString &name);
     QString setMqttPublish(const QString &topic, int qos, bool retain);
     void clearMqttPublish() {
         mqttTopic.clear();
@@ -85,6 +89,14 @@ private:
     void startMqttSubscription(const QString &topic, int qos);
     void removeMqttFilter(const QString &topic);
     void resetMqttSubscriptions();
+    bool mqttPersistent() const;
+    QString mqttSessionKey() const;
+    bool trackRemoval(const QString &topic);
+    void forgetRemoval(const QString &topic);
+    void restoreRemovals();
+    QMap<QString, QStringList> mqttRemovals;
+    QJsonObject mqttProfiles;
+    bool mqttRestored = false;
     void clearMqttWill();
     void startMqttClient();
     void mqttFailure(QMqttClient *client, const QString &reason, bool transient);

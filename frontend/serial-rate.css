@@ -124,3 +124,32 @@
     .rate-output { padding-block:var(--pad); }
     .rate-section :is(th,td) { padding-block:7px; }
 }
+.rate-tabs button[aria-pressed=true] { background:var(--panel); color:var(--mint); box-shadow:0 1px 4px #17243a18 }
+#rateMonitor { display:flex; flex-direction:column; min-height:0; flex:1; padding:var(--pad); gap:clamp(12px,2vh,25px); font-size:13px; overflow:auto }
+.rate-control,.rate-control label,.rate-plot>div:first-child { display:flex; align-items:center; gap:10px }
+.rate-control span { margin-right:auto; color:var(--mint) }
+.rate-control label,.rate-summary,.rate-details,#rateMonitor p,.rate-plot span { color:var(--hint) }
+#rateTimeout { width:86px }
+#rateSequence { width:103px }
+#rateSeqBits { width:78px }
+#rateGaps { color:var(--text); overflow-wrap:anywhere; font-size:13px }
+.rate-summary,.rate-details { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px }
+.rate-summary>div { border-radius:10px; border:1px solid var(--edge); padding:14px; background:color-mix(in srgb,var(--soft) 45%,var(--panel)); overflow-wrap:anywhere }
+.rate-summary strong { display:block; margin:9px 0; color:var(--text); font:600 clamp(16px,1.45vw,24px) var(--mono) }
+.rate-summary small { font-size:12px }
+#rateRxLive,.rate-plot span:nth-child(3) { color:var(--mint) }
+#rateTxLive,.rate-plot span:last-child { color:#d97706 }
+.rate-plot { flex:1; min-height:135px; display:flex; flex-direction:column; gap:14px }
+.rate-plot b { font-size:15px }
+.rate-plot span:nth-child(3) { margin-left:auto }
+.rate-graph { position:relative; flex:1; background:linear-gradient(to bottom,var(--edge) 1px,transparent 1px) 0 0 / 100% 25%,linear-gradient(to right,var(--edge) 1px,transparent 1px) 0 0 / 10% 100%; border-right:1px solid var(--edge); border-bottom:1px solid var(--edge) }
+.rate-graph svg { width:100%; height:100%; position:absolute; inset:0 }
+.rate-graph path { vector-effect:non-scaling-stroke; stroke:var(--mint); stroke-width:2; fill:none }
+#rateTxPath { stroke:#d97706; stroke-dasharray:5 2 }
+#rateCeil { position:absolute; left:6px; top:4px; font:12px var(--mono) }
+#rateWaiting { position:absolute; top:48%; text-align:center; width:100% }
+.rate-details { grid-template-columns:repeat(7,minmax(0,1fr)); font-size:12px }
+.rate-details div { padding-left:12px; border-left:1px solid var(--edge) }
+.rate-details b { color:var(--text); display:block; margin-top:8px; font:600 14px var(--mono); overflow-wrap:anywhere }
+#rateMonitor p { line-height:1.55; font-size:12px; margin:0; }
+@media(max-width:1180px) { #rateLink { display:none } .rate-summary>div { padding:10px } .rate-control,.rate-control label { gap:6px } }

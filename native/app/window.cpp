@@ -139,6 +139,8 @@ void Workbench::bindSession() {
     connect(link, &LinkPanel::stateChanged, this, &Workbench::updateState);
     // 更换网络对端或 MQTT 意外掉线后不能沿用此前的半帧或自动发送任务。
     connect(link, &LinkPanel::routingChanged, this, [this] {
+        ++routeGeneration;
+        meter.stop("通信目标已切换，测速已停止");
         loop->setChecked(false);
         cycle.stop();
         protocol->stopPolling();
@@ -238,6 +240,7 @@ void Workbench::notify(const QString &message, bool error) {
 void Workbench::updateState() {
     if (!projectName)
         return;
+    if (!link->ready()) meter.stop("连接已断开，保留最后一次结果");
     if (wasActive && !link->active()) {
         loop->setChecked(false);
         cycle.stop();

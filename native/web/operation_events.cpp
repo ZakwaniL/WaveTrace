@@ -30,6 +30,9 @@ QString actionName(const QJsonObject &request) {
         {"http.cancel", "取消 HTTP 请求"}, {"http.import", "导入接口集合"},
         {"http.export", "导出接口集合"}, {"http.store", "保存接口集合"},
         {"mqtt.unsubscribe", "MQTT 取消订阅"}, {"mqtt.publish", "MQTT 发布"},
+        {"mqtt.clearRetained", "清除 MQTT 保留消息"}, {"mqtt.saveProfile", "保存 MQTT 连接"},
+        {"mqtt.removeProfile", "删除 MQTT 连接"}, {"speed.start", "开始实际测速"},
+        {"speed.stop", "停止实际测速"}, {"speed.clear", "清空实际测速"},
         {"mqttBroker.start", "启动本机服务器"}, {"mqttBroker.stop", "停止本机服务器"},
         {"share.start", "启动本机数据共享"}, {"share.stop", "停止本机数据共享"},
         {"ota.start", "启动 OTA 服务"}, {"ota.stop", "停止 OTA 服务"},
@@ -49,7 +52,7 @@ QString actionName(const QJsonObject &request) {
     if (type.contains('.')) return {};
     if (type == "eda" || type == "mqtt" || type == "mqttBroker" || type == "channel" || type == "share" ||
         type == "frame" || type == "update" || type == "http" || type == "ota" || type == "bandwidth" ||
-        type == "netdiag" || type == "relay")
+        type == "netdiag" || type == "relay" || type == "speed")
         return names.value(type + '.' + request["action"].toString());
     return names.value(type);
 }
@@ -65,7 +68,7 @@ bool sending(const QJsonObject &request) {
     const auto type = request["type"].toString();
     return type == "send" || type == "transmit" ||
            (type == "channel" && request["action"] == "send") ||
-           (type == "mqtt" && request["action"] == "publish");
+           (type == "mqtt" && (request["action"] == "publish" || request["action"] == "clearRetained"));
 }
 } // namespace
 

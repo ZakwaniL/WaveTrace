@@ -8,8 +8,8 @@
     ];
     const tools = {
         communicationTools: [
-            ['mqtt','MQTT','radio','订阅 · 发布 · 服务端','客户端 · 本机服务器','Broker Mosquitto 订阅 发布 QoS TLS 服务端'],
-            ['http','HTTP 调试','http','请求 · 响应 · 收藏','HTTP / HTTPS · 接口测试','Postman REST API curl JSON GET POST 接口 请求头 认证'],
+            ['mqtt','MQTT','radio','订阅 · 发布 · 服务端','客户端 · 本机服务器','Broker Mosquitto 订阅 发布 QoS TLS 服务端 主题树 服务器配置 保留消息'],
+            ['http','HTTP 调试','http','请求 · 环境 · 集合','HTTP / HTTPS · 接口测试','Postman REST API curl JSON GET POST 接口 请求头 认证 收藏 批量运行 脚本'],
             ['tcp','TCP 调试','tcp','客户端 · 服务端','客户端 · 服务端 · 多连接'],
             ['udp','UDP 调试','udp','数据报 · 快速回复','数据报 · 端口绑定 · 快速回复'],
             ['ble','蓝牙 BLE','bluetooth','特征值读写 · 通知','GATT 服务 · 特征读写 · 通知'],
@@ -23,7 +23,7 @@
             ['2-2','Modbus 调试','net','RTU · ASCII · TCP','RTU · ASCII · TCP · 轮询'],
             ['7-can','CAN 调试','can','CAN FD · 帧 ID','CAN FD · 位速率 · 帧 ID'],
             ['7-hid','USB HID','usb','设备枚举 · 报告 ID','设备枚举 · 报告 ID · 载荷'],
-            ['serialRate','串口速率','speed','波特率 · 轮询周期','RS-485 · 波特率 · 轮询周期','UART RS-232 RS-422 baud bps 吞吐量 位宽 线长 速率计算 传输耗时']
+            ['serialRate','串口速率','speed','速率试算 · 实际测速','RS-485 · 波特率 · 轮询周期 · 实际测速','UART RS-232 RS-422 baud bps 吞吐量 位宽 线长 速率计算 传输耗时 应答延迟 缺帧 超时 串口占用']
         ],
         dataTools: [
             ['codec','编码解码','codec','Base64 · URL','文本 · HEX · URL 编码','UTF-8 表单 百分号 URL-safe'],
@@ -41,7 +41,7 @@
             ['4-0','录制与回放','history','WTR · CSV · BIN','WTR · CSV · BIN · 事件标记'],
             ['6-0','自动化测试','test','步骤编排 · 自动应答','步骤编排 · 自动应答 · 产测'],
             ['5-4','烧录与调试','chip','STM32 · ST-LINK','STM32 · ST-LINK · RTT / SWO'],
-            ['5-5','总线分析','bus','I²C · SPI · CAN','I²C · SPI · CAN / DBC 解码']
+            ['5-5','总线分析','bus','UART · I²C · SPI · CAN','UART · I²C · SPI · CAN / DBC 解码','逻辑分析仪 数字采样 串行总线 I2C 游标 校验']
         ]
     };
     const analysis = [['波形分析','pulse'],['姿态映射','axis'],['频谱分析','spectrum']];

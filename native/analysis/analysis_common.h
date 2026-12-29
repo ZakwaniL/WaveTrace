@@ -53,4 +53,18 @@ struct Stats {
     void add(double x);
 };
 
+// 同一通道跨越中点的完整周期。时间不可靠时保留峰峰值，时域读数置空。
+struct PulseMetrics {
+    double frequencyHz = missing, periodMs = missing, dutyPercent = missing;
+    int cycles = 0;
+    QString hint;
+};
+PulseMetrics measurePulse(const History &history, int channel, double start, double stop, const Stats &stats);
+
+enum TriggerMode { Disabled, Below, Above, Rising, Falling, Either };
+struct TriggerDetector {
+    int side = 0;
+    int feed(int mode, double value, double level, double hysteresis);
+};
+
 } // namespace wavetrace::analysis

@@ -266,6 +266,7 @@ void Workbench::saveSlice() {
         return;
     Recorder out;
     auto err = out.start(path, {{"protocol", protocol->settings()},
+                                {"source", replayTransport},
                                 {"encoding", encoding->currentText()},
                                 {"display", viewMode->currentText()}});
     if (!err.isEmpty()) {

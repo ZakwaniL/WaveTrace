@@ -269,7 +269,7 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
         if (!m.exception) {
             if (!m.frame.error.isEmpty() || !m.response)
                 return;
-            if (m.code >= 1 && m.code <= 4) {
+            if ((m.code >= 1 && m.code <= 4) || m.code == 0x17) {
                 int qty = word(waiting, 3);
                 if (m.registers.size() != (m.code > 2 ? qty : ((qty + 7) / 8) * 8)) {
                     item.values.clear();

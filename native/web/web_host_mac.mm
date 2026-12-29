@@ -154,7 +154,8 @@ public:
                 webview.platform = 'mac';
                 webview.postMessage = message => {
                     const json = JSON.stringify(message);
-                    if (json.length <= 524288) window.webkit.messageHandlers.waveTrace.postMessage(json);
+                    const limit = message.type === 'http' && message.action === 'send' ? 7 * 1024 * 1024 : 524288;
+                    if (json.length <= limit) window.webkit.messageHandlers.waveTrace.postMessage(json);
                 };
                 window.chrome = window.chrome || {};
                 Object.defineProperty(window.chrome, 'webview', {value:webview});
@@ -210,11 +211,11 @@ public:
 
 private:
     void receive(NSString *json) {
-        if (stopped || pending >= 64 || json.length > 512 * 1024)
+        if (stopped || pending >= 64 || json.length > maxHttpMessage)
             return;
         const auto object = QJsonDocument::fromJson(QString::fromNSString(json).toUtf8()).object();
         const auto type = object.value("type").toString();
-        if (type.isEmpty() || (!ready && type != "ready") || (ready && type == "ready"))
+        if (type.isEmpty() || !allowedSize(json.length, object) || (!ready && type != "ready") || (ready && type == "ready"))
             return;
         if (!ready) {
             ready = true;

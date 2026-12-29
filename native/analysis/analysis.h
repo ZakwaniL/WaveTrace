@@ -15,6 +15,8 @@ public:
     void clearData();
     void setPage(int page); // 0 波形，1 姿态，2 频谱。
     QJsonObject orientationSettings() const;
+    QJsonObject scopeMetrics() const;
+    QJsonObject scopeTriggerState() const;
     void refreshSpectrum();
     QJsonObject spectrumState();
     void setSpectrumChannel(const QString &name);
