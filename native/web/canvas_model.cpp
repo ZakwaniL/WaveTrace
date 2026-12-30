@@ -114,7 +114,19 @@ QJsonObject scopeData(Scope &scope) {
         }
         comparison.flush();
     }
+    QJsonArray markers;
+    auto mark = [&](const Scope::Link &link, bool fault) {
+        if (!link.anchor || link.ms < start || link.ms > end || history.samples.empty() ||
+            link.ms < history.samples.front().ms || link.ms > history.samples.back().ms)
+            return;
+        markers.append(QJsonObject{{"ms", link.ms}, {"frame", qint64(link.id)}, {"error", fault}});
+    };
+    for (const auto &record : scope.captures)
+        mark(record.info.link, false);
+    for (const auto &fault : scope.faults)
+        mark(fault, true);
     return {{"channels", rows},
+            {"clock", history.clockLabel}, {"markers", markers},
             {"measurement", scope.measurement(measuring)},
             {"triggerMs", scope.viewingCapture() ? QJsonValue(scope.capture->trigger.ms) : QJsonValue(QJsonValue::Null)},
             {"limited", scope.viewingCapture() && scope.capture->limited},
@@ -133,7 +145,13 @@ QJsonObject scopeData(Scope &scope) {
 bool scopeAction(Scope &scope, const QJsonObject &action) {
     const auto op = action["op"].toString();
     const auto &data = scope.dataSet();
-    if (op == "measure") {
+    if (op == "inspect") {
+        const auto frame = action["frame"].toInteger();
+        const auto type = frame > 0 ? scope.details(frame).value("kind").toString() : QString();
+        if (!scope.inspect || (type != "error" && type != "capture"))
+            return false;
+        scope.inspect(frame);
+    } else if (op == "measure") {
         const int index = action["index"].toInt(-1);
         if (index < 0 || index >= data.names.size() || scope.hidden.contains(data.names[index]))
             return false;
@@ -166,7 +184,8 @@ bool scopeAction(Scope &scope, const QJsonObject &action) {
         if (!(anchor >= 0 && anchor <= 1 && delta && std::abs(delta) <= 16))
             return false;
         scope.freeze();
-        const double span = std::clamp(scope.span * std::pow(.8, delta), scope.viewingCapture() ? 1. : 250., 120000.);
+        const double minimum = !data.clockLabel.isEmpty() ? .001 : scope.viewingCapture() ? 1. : 250.;
+        const double span = std::clamp(scope.span * std::pow(.8, delta), minimum, 120000.);
         scope.end += (span - scope.span) * (1. - anchor);
         scope.span = span;
         scope.clampEnd();

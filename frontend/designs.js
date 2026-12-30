@@ -3,8 +3,8 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const presets = [
-        ['mist', '晴空', '浅色'],
-        ['night', '深海', '深色']
+        ['mist', '浅色', '云白'],
+        ['night', '深色', '石墨']
     ];
 
     window.Designs = class Designs {

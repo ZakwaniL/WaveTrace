@@ -2,8 +2,7 @@
 (() => {
     'use strict';
 
-    const bg = '#0e182a', ink = '#e6efff', dim = '#99b0cd', grid = '#2d425e';
-    const mint = '#4be2c4', orange = '#ffb573', blue = '#71b3ff', red = '#ff8a82';
+    let theme = window.chartPalette();
     const number = (n, digits = 5) => String(+n.toPrecision(digits));
     const hex = (n, length) => n.toString(16).toUpperCase().padStart(length, '0');
     const duration = seconds => {
@@ -13,8 +12,8 @@
         return number(seconds * factor) + ' ' + unit;
     };
 
-    function label(g, message, x, y, color = dim, align = 'left', size = 12, limit = 1000, bold = false) {
-        g.font = (bold ? '600 ' : '') + size + 'px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    function label(g, message, x, y, color = theme.dim, align = 'left', size = 12, limit = 1000, bold = false) {
+        g.font = (bold ? '600 ' : '') + size + 'px system-ui, sans-serif';
         g.textBaseline = 'middle';
         g.textAlign = align;
         g.fillStyle = color;
@@ -27,7 +26,7 @@
         g.beginPath();
     }
 
-    function line(g, x1, y1, x2, y2, color = grid, weight = 1) {
+    function line(g, x1, y1, x2, y2, color = theme.grid, weight = 1) {
         pen(g, color, weight);
         g.moveTo(x1, y1);
         g.lineTo(x2, y2);
@@ -41,7 +40,7 @@
         g.fill();
     }
 
-    function ruler(g, left, right, y, value, color = dim) {
+    function ruler(g, left, right, y, value, color = theme.dim) {
         line(g, left, y - 4, left, y + 4, color);
         line(g, right, y - 4, right, y + 4, color);
         line(g, left, y, right, y, color);
@@ -49,8 +48,8 @@
     }
 
     function heading(g, w, title, reading) {
-        label(g, title, 20, 23, ink, 'left', 14, w * .52, true);
-        label(g, reading, w - 20, 23, mint, 'right', 13, w * .42, true);
+        label(g, title, 20, 23, theme.ink, 'left', 14, w * .52, true);
+        label(g, reading, w - 20, 23, theme.blue, 'right', 13, w * .42, true);
     }
 
     function foot(g, w, first, second) {
@@ -58,17 +57,17 @@
         for (const [i, item] of [first, second].entries()) {
             const x = i ? w / 2 + 8 : 21;
             line(g, x, 230, x, 242, item[1], 3);
-            label(g, item[0], x + 10, 236, ink, 'left', 13, w / 2 - 42);
+            label(g, item[0], x + 10, 236, theme.ink, 'left', 13, w / 2 - 42);
         }
     }
 
     function signalGrid(g, x, right, high, low, divisions) {
         for (let i = 0; i <= divisions; ++i) {
             const pos = x + (right - x) * i / divisions;
-            line(g, pos, high - 12, pos, low + 12, i % 2 ? '#1e3046' : grid);
+            line(g, pos, high - 12, pos, low + 12);
         }
         for (const [y, name] of [[high, '1'], [low, '0']]) {
-            label(g, name, x - 16, y, dim, 'right', 13);
+            label(g, name, x - 16, y, theme.dim, 'right', 13);
             line(g, x - 7, y, right + 7, y);
         }
     }
@@ -89,6 +88,7 @@
     }
 
     function pwm(g, w, [clockMHz, target, duty]) {
+        const {blue, green:mint, amber:orange} = theme;
         const {hz, n} = timer(clockMHz * 1e6, target);
         const compare = Math.round(n * duty / 100), ratio = compare / n;
         heading(g, w, '边沿对齐 PWM', number(hz, 6) + ' Hz    ' + number(ratio * 100) + '%');
@@ -96,7 +96,7 @@
         signalGrid(g, x, right, high, low, 16);
         ruler(g, x, x + period, 69, '周期  ' + duration(1 / hz), blue);
         g.setLineDash([3, 4]);
-        for (const pos of [x, x + period, right]) line(g, pos, 78, pos, 190, '#5678a3');
+        for (const pos of [x, x + period, right]) line(g, pos, 78, pos, 190, theme.dim);
         g.setLineDash([]);
         g.fillStyle = mint + '1b';
         for (let i = 0; i < 2; ++i) g.fillRect(x + i * period, high, period * ratio, low - high);
@@ -124,6 +124,7 @@
     }
 
     function uart(g, w, [clockMHz, target, samples]) {
+        const {ink, dim, blue, green:mint, amber:orange} = theme;
         const divider = Math.max(1, Math.round(clockMHz * 1e6 / (samples * target)));
         const bit = divider * samples / (clockMHz * 1e6);
         const start = 49, right = w - 32, dx = (right - start) / 10, high = 92, low = 154;
@@ -149,6 +150,7 @@
     }
 
     function adc(g, w, [bits, reference, code, voltage]) {
+        const {bg, dim, blue, green:mint, amber:orange, red} = theme;
         const full = 2 ** bits - 1;
         const codeOK = code <= full, voltageOK = voltage <= reference;
         const selected = Math.round(voltage * full / reference);
@@ -161,7 +163,7 @@
         const y = n => 165 - 102 * (n - lo) / span;
         heading(g, w, span < full ? 'ADC 局部量化阶梯' : 'ADC 量化阶梯', bits + ' bit    ' + number(reference) + ' V');
         for (let n = lo; n <= hi; ++n) {
-            line(g, x(n), 56, x(n), 171, '#1b2d44');
+            line(g, x(n), 56, x(n), 171);
             if (n === lo || n === hi || (n - lo) % 2 === 0) {
                 line(g, left, y(n), right, y(n));
                 label(g, String(n), left - 10, y(n), dim, 'right', 11);
@@ -196,14 +198,15 @@
     }
 
     function divider(g, w, [supply, r1, r2, cap, rise, current, low]) {
+        const {bg, ink, dim, blue, green:mint, amber:orange, red} = theme;
         const split = Math.floor(w * .43), x = Math.round(split * .28);
         const vout = supply * r2 / (r1 + r2);
         const minR = (supply - low) / current, maxR = rise / (.8473 * cap);
         const valid = minR > 0 && minR <= maxR;
         label(g, '空载分压', 20, 23, ink, 'left', 14, split - 30, true);
         line(g, split, 16, split, 244);
-        line(g, x, 59, x, 190, '#bfd4ed', 1.7);
-        line(g, x - 10, 59, x + 10, 59, '#bfd4ed', 1.7);
+        line(g, x, 59, x, 190, dim, 1.7);
+        line(g, x - 10, 59, x + 10, 59, dim, 1.7);
         label(g, number(supply) + ' V', x, 46, dim, 'center', 12, 2 * x - 6);
         for (const [i, value] of [r1, r2].entries()) {
             const y = i ? 159 : 91;
@@ -220,7 +223,7 @@
         label(g, number(vout) + ' V', x + 38, 125, mint, 'left', 14, split - x - 48, true);
         for (let i = 0; i < 3; ++i) {
             const offset = 12 - 4 * i;
-            line(g, x - offset, 190 + i * 4, x + offset, 190 + i * 4, '#bfd4ed', 1.6);
+            line(g, x - offset, 190 + i * 4, x + offset, 190 + i * 4, dim, 1.6);
         }
         label(g, '静态电流    ' + number(supply / (r1 + r2)) + ' mA', 20, 232, dim, 'left', 12, split - 30);
 
@@ -256,6 +259,7 @@
     }
 
     function rgb(g, w, [r, green, b]) {
+        const {ink, dim, blue, red} = theme;
         const fields = [r >> 3, green >> 2, b >> 3];
         const word = fields[0] << 11 | fields[1] << 5 | fields[2];
         const original = '#' + [r, green, b].map(n => hex(n, 2)).join('');
@@ -268,12 +272,12 @@
             label(g, i ? '0x' + hex(word, 4) : original, x + width - 3, 24, dim, 'right', 13, width * .5);
             g.fillStyle = fill;
             g.fillRect(x, 46, width, 83);
-            g.strokeStyle = '#ffffff30';
+            g.strokeStyle = theme.grid;
             g.lineWidth = 1;
             g.strokeRect(x + .5, 46.5, width - 1, 82);
         }
         const channels = [
-            [5, '#ff8a82', 'R', '15–11'], [6, mint, 'G', '10–5'], [5, blue, 'B', '4–0']
+            [5, red, 'R', '15–11'], [6, theme.green, 'G', '10–5'], [5, blue, 'B', '4–0']
         ];
         const unit = (w - 40 - gap * 2) / 16;
         let bit = 15, start = 20;
@@ -295,6 +299,15 @@
 
     const sheets = [pwm, uart, adc, divider, rgb];
     const models = new WeakMap();
+    new MutationObserver(() => {
+        const next = window.chartPalette();
+        if (theme === next) return;
+        theme = next;
+        const canvas = document.getElementById('calculatorView');
+        const state = models.get(canvas);
+        if (state) render(canvas, state);
+    }).observe(document.documentElement, {attributes:true, attributeFilter:['data-design']});
+
     // 编辑中的空字段不产生虚假的时序或电压。ADC 的上限交由绘图函数提示。
     function validInput(which, v) {
         if (!Number.isInteger(which) || v.length !== [3, 3, 4, 7, 3][which] ||
@@ -322,13 +335,13 @@
         // 多参数页的画布更高，保留示意图比例并在面板内居中。
         const scale = Math.min(py / 260, px / w);
         g.setTransform(1, 0, 0, 1, 0, 0);
-        g.fillStyle = bg;
+        g.fillStyle = theme.bg;
         g.fillRect(0, 0, px, py);
         g.setTransform(px / w, 0, 0, scale, 0, (py - 260 * scale) / 2);
         g.lineJoin = 'round';
         const {which, values} = state;
         if (!validInput(which, values)) {
-            label(g, '请填写有效参数', w / 2, 130, dim, 'center', 14);
+            label(g, '请填写有效参数', w / 2, 130, theme.dim, 'center', 14);
             return;
         }
         sheets[which](g, w, values);

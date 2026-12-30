@@ -29,6 +29,8 @@ constexpr int maxReply = 24 * 1024 * 1024;
 constexpr int maxClients = 16;
 constexpr int maxLifetime = 5000;
 int lifetime(const QJsonObject &request) {
+    if (request["cmd"] == "playback" && request["action"] != "status")
+        return playbackTimeout;
     if (request["cmd"] != "http")
         return maxLifetime;
     return request["runScripts"].toBool() ? httpScriptTimeout : httpTimeout;
@@ -165,9 +167,9 @@ void acceptRequest(QLocalSocket *socket, const QString &id, const Handler &handl
             socket->abort();
             return;
         }
-        // Only a complete, authenticated HTTP command may hold an IPC connection longer.
+        // Only complete, authenticated HTTP or recording commands may extend the deadline.
         const auto request = message.value("request").toObject();
-        if (request["cmd"] == "http")
+        if (lifetime(request) > maxLifetime)
             deadline->start(int(qBound(qint64(1), expires - nowMs(), qint64(lifetime(request)))));
         // Each connection carries exactly one request. A late WebView callback
         // must never write to a disconnected socket or to a subsequent request.

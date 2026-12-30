@@ -41,6 +41,7 @@ class LocalControl final : public QObject {
         bool scripts = false;
         QString id, stage, testScript;
         QJsonObject request, context;
+        QJsonValue collectionRow;
         QJsonArray tests;
     } http;
     QString accessMode = "off";

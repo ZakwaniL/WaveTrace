@@ -1,85 +1,74 @@
-/* 深海使用默认深色控件，晴空覆盖浅色样式。波形与姿态图共享标尺配色。 */
+/* 桌面外观。画布、原生工具表单和 HTML 工具共享同一组语义色。 */
 :root {
-    --chart-bg: #0e1828;
-    --chart-line: #23354c;
-    --chart-text: #97abc4;
-    --chart-ink: #e4efff;
+    color-scheme: dark;
+    --text: #f4f4f6;
+    --hint: #b1b2bb;
+    --base: #1b1b1e;
+    --bar: #252528;
+    --panel: #29292c;
+    --panel-raised: #343438;
+    --surface-raised: #414145;
+    --soft: #36363a;
+    --field: #212124;
+    --edge: #404044;
+    --hairline: #535359;
+    --mint: #70b7ff;
+    --tint: #0869d5;
+    --on-tint: #fff;
+    --blue: #8bc6ff;
+    --success: #5cde8b;
+    --red: #ff827a;
+    --amber: #ffc16a;
+    --chip: #213f61;
+    --focus: #69afff;
+    --chart-bg: #1e1e21;
+    --chart-line: #37373d;
+    --chart-text: #a8a9b3;
+    --chart-ink: #f4f4f7;
+    --shadow: 0 1px 3px #0002, 0 4px 10px #0001;
+    --control-shadow: 0 1px 3px #0003, inset 0 1px #ffffff12;
+    --popup-shadow: 0 12px 48px #0006, 0 2px 8px #0002, inset 0 1px #ffffff0e;
+    --rail-bg: #242428;
+    --rail-selection: #343f51;
+    --scrim: #0006;
+    --accent-ink: #0a223a;
+    --ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
 }
 :root.light {
     color-scheme: light;
-    --base: #f1f5fa;
-    --bar: #fff;
+    --text: #1d1d20;
+    --hint: #64646d;
+    --base: #f5f5f7;
+    --bar: #fafafb;
     --panel: #fff;
-    --edge: #dce5f0;
-    --soft: #edf3fb;
-    --hint: #607490;
-    --text: #172e4d;
-    --mint: #2064dc;
-    --blue: #185db9;
-    --red: #ca3f50;
-    --field: #f8fafd;
     --panel-raised: #fff;
-    --amber: #ae5b1b;
-    --chip: #e7f0ff;
-    --hairline: #cfdaea;
-    --focus: #7eadef;
-    --chart-bg: #fcfdff;
-    --chart-line: #dfe7f1;
-    --chart-text: #647c9b;
-    --chart-ink: #233c5b;
-    --shadow: 0 2px 5px #314a6710;
+    --surface-raised: #fff;
+    --soft: #eeeef1;
+    --field: #f8f8fa;
+    --edge: #e2e2e6;
+    --hairline: #cfcfd5;
+    --mint: #0064cd;
+    --tint: #006be0;
+    --blue: #2358ac;
+    --success: #147340;
+    --red: #c32c29;
+    --amber: #975200;
+    --chip: #e2efff;
+    --focus: #2485ec;
+    --chart-bg: #fdfdfe;
+    --chart-line: #e7e7eb;
+    --chart-text: #696973;
+    --chart-ink: #222227;
+    --shadow: 0 1px 3px #14141e08, 0 4px 14px #14141e04;
+    --control-shadow: 0 1px 3px #14141e13, 0 0 0 .5px #14141e09;
+    --popup-shadow: 0 14px 48px #15152426, 0 2px 9px #15152410, inset 0 1px #fff;
+    --rail-bg: #eeeef1;
+    --rail-selection: #d9e6fa;
+    --scrim: #19192033;
+    --accent-ink: #fff;
 }
 
-.light .brand, .light #log, .light #detailBody pre { color: var(--text); }
-.light .brand svg rect { fill: var(--mint); }
-.light .brand svg path { stroke: #fff; }
-.light button.on, .light nav button.chosen { color: var(--mint); background: var(--chip); }
-.light .brand::after { background: var(--edge); }
-.light .panel { box-shadow: var(--shadow); }
-.light :where(button, input, select, textarea) { color: var(--text); border-color: var(--hairline); background: var(--field); }
-.light button, .light select { background: var(--panel); color: var(--text); border-color: var(--hairline); }
-.light input, .light textarea { background: var(--field); color: var(--text); border-color: var(--hairline); }
-.light input::placeholder, .light textarea::placeholder { color: #8491a3; }
-.light :is(button.quiet,button.icon,nav button,.switch button) { background: none; color: var(--hint); border-color: transparent; }
-.light :is(button,select):hover:not(:disabled) { background: var(--soft); border-color: var(--edge); color: var(--mint); }
-.light button.primary { color: #fff; background: var(--mint); border-color: transparent; }
-.light button.primary:hover:not(:disabled) { color: #fff; background: color-mix(in srgb,var(--mint) 88%,black); border-color: transparent; }
-.light :is(button.icon.on,button.on,.switch button.on) { color: var(--mint); background: var(--chip); border-color: transparent; }
-.light nav button.chosen { border-color: transparent; font-weight: 650; }
-.light #connect.live, .light #record.on { color: var(--red); border-color: #f1cad1; background: #fff6f5; }
-.light #connect.live:hover { background: #ffebec; }
-.light .led.live { background: #10aa79; box-shadow: 0 0 0 4px #0eaa791c; }
-.light #status.live { color: #078363; }
-.light #skip { color: var(--amber); }
-.light .scene { background: var(--chart-bg); }
-.light .axis-scene { background: radial-gradient(ellipse, var(--soft) 1%,var(--chart-bg) 72%); }
-.light .tag, .light .switch, .light .find { color: var(--hint); background: var(--soft); border-color: transparent; }
-.light .switch button.on { background: var(--panel); box-shadow: 0 1px 3px #152b451a; }
-.light .find input { background: transparent; border: 0; }
-.light .empty { background: color-mix(in srgb, var(--panel) 15%, transparent); }
-.light .empty p, .light .hint, .light .metrics span, .light .log-empty, .light #legend small { color: var(--hint); }
-.light #legend button { background: transparent; }
-.light #legend button:hover { background: var(--soft); }
-.light .flyout, .light dialog { border-color: var(--edge); background: var(--panel); box-shadow: 0 15px 60px #25344a32; }
-.light .flyout label:hover, .light .line:hover { background: var(--soft); }
-.light dialog::backdrop { background: #27394e40; }
-.light #log { background: var(--panel); }
-.light .stamp, .light .length { color: var(--hint); }
-.light .line.selected { background: var(--chip); }
-.light .dir { background: #fcf1cf; color: #885716; }
-.light .dir.RX { background: #dff6ed; color: #007356; }
-.light .dir.TX { background: #e2edff; color: #2456a3; }
-.light .dir.ERR { background: #ffe8ea; color: #b73039; }
-.light .f-cell, .light .f-number input { background: transparent; border-color: transparent; }
-.light .f-combo select, .light .f-combo select:hover:not(:disabled) { color: transparent; }
-.light #quickCheck { background: color-mix(in srgb,var(--base) 38%,var(--panel)); }
-.light #toast { background: var(--text); color: var(--panel); border: 0; box-shadow: 0 6px 20px #23354a25; }
-.light #toast.error { background: #973044; }
-.light ::-webkit-scrollbar-thumb { background: var(--hairline); }
-.light ::-webkit-scrollbar-thumb:hover { background: var(--hint); }
-
 /* 终端和工具箱常驻，固定工具较多时只滚动列表。 */
-[data-design="mist"] .panel { border-radius:12px; }
 /* 展开时优先使用 250px，小窗口为终端和图表留出可用宽度。 */
 :root[data-design] { --rail:clamp(140px, 100vw - 980px, 250px); }
 :root nav { --rail-inset:11px; padding:15px var(--rail-inset) 12px; gap:5px; overflow:hidden; min-height:0; }
@@ -93,9 +82,9 @@
 :root nav > .spacer { flex:1 0 0; }
 #pinTitle {
     display:flex; align-items:center; gap:10px; color:var(--hint); width:100%;
-    padding:15px 14px 4px; font-size:12px; line-height:18px; flex:none;
+    padding:14px 14px 4px; font-size:12px; font-weight:600; line-height:18px; flex:none;
 }
-#pinTitle::after { content:""; height:1px; flex:1; background:var(--edge); }
+.rail-collapsed #pinTitle::after { content:""; height:1px; flex:1; background:var(--edge); }
 #pinList {
     display:flex; flex:0 1 auto; gap:3px; flex-direction:column; overflow:hidden auto;
     /* 让滚动区域覆盖侧栏左缘，选中条随快捷方式滚动，按钮仍与终端对齐。 */
@@ -107,7 +96,7 @@
 #pinList button.pin-drag, #pinList button.pin-drag:hover:not(:disabled) {
     position:relative; z-index:1; cursor:grabbing; transition:none;
     transform:translateY(var(--pin-dy,0px)); background:var(--panel); color:var(--mint);
-    border-color:var(--mint); box-shadow:0 3px 9px #20304a25;
+    border-color:var(--mint); box-shadow:0 3px 9px color-mix(in srgb, var(--text) 13%, transparent);
 }
 #pinList button.pin-drag::after {
     content:''; position:absolute; pointer-events:none; inset:0;
@@ -118,13 +107,15 @@ nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hi
 #railToggle { height:36px; font-size:13px; }
 #pinList button:focus-visible { outline-offset:-2px; }
 #pinList::-webkit-scrollbar { width:4px; }
-@media (min-width:1370px) { :root[data-design="mist"] { --gap:16px; } }
 @media (max-width:1170px) {
     :root nav { --rail-inset:8px; }
     :root nav button { gap:9px; padding-inline:10px; font-size:13px; }
     #pinTitle { padding-inline:10px; }
     #pinList button { gap:7px; padding-inline:9px 2px; }
     #pinList button i { width:16px; height:16px; }
+    #pinList button span { font-size:12px; }
+    #pinList button span[data-short] { font-size:0; }
+    #pinList button span[data-short]::after { content:attr(data-short); font-size:12px; }
 }
 @media (max-height:780px) {
     :root nav { gap:2px; padding-block:8px; }
@@ -148,7 +139,7 @@ nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hi
 #theme[aria-expanded="true"] { background: var(--chip); color: var(--mint); }
 #designMenu {
     position: absolute; z-index: 8; top: calc(100% + 9px); right: 0; width: 310px; padding: 14px;
-    background: var(--panel); box-shadow: 0 14px 45px #17243c26; border-radius: 14px; border: 1px solid var(--hairline);
+    background: var(--panel); box-shadow: var(--popup-shadow); border-radius: 14px; border: 1px solid var(--hairline);
 }
 #designMenu h2 { margin: 0 0 12px 2px; font-size: 14px; }
 #designOptions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -162,9 +153,9 @@ nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hi
 #designOptions strong { font-size: 13px; }
 #designOptions small { font-size: 12px; color: var(--hint); }
 .miniature {
-    --accent: #377de9; --surface: #fff;
+    --accent: #007aff; --surface: #fff;
     display: grid; grid-column: 1 / -1; grid-template-columns: 12px 1.6fr 1fr; grid-template-rows: 1.3fr 1fr;
-    gap: 3px; height: 65px; padding: 5px; background: #e0eaf9; border-radius: 6px;
+    gap: 3px; height: 65px; padding: 5px; background: #e5e5ea; border-radius: 6px;
 }
 .miniature b { display: block; background: var(--surface); position: relative; border-radius: 3px; }
 .miniature b:first-child { grid-row: 1 / 3; background: var(--accent); }
@@ -182,7 +173,7 @@ nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hi
     background: repeating-linear-gradient(180deg,var(--accent) 0 2px,transparent 2px 5px);
 }
 [data-choice="night"] .miniature {
-    --accent: #4be2c4; --surface: #203049; background: #0d1624; grid-template-columns: 7px 1.6fr 1fr;
+    --accent: #65adff; --surface: #3a3a3d; background: #1c1c1e;
 }
 @media (max-width: 1170px) {
     .project span { max-width: 100px; }
@@ -193,10 +184,6 @@ nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hi
     #terminal .bar select { padding-inline: 4px; }
     #terminal .bar button.icon { width: 27px; }
 }
-@media (max-height: 799px) {
-    nav { gap: 1px; padding-block: 6px; }
-    nav button { height: clamp(42px,7.2vh,52px); }
-}
 
 /* 切换外观后，长配置名和大量未读报文也不挤占工具按钮。 */
 #eventCount { max-width: 128px; text-overflow: ellipsis; overflow: hidden; }
@@ -204,4 +191,63 @@ nav button > span, #pinTitle span { min-width:0; white-space:nowrap; overflow:hi
     #terminal .bar #eventCount { max-width: 70px; }
     #terminal .bar .find { min-width: 66px; }
     #terminal .bar .find input { min-width: 0; }
+}
+
+/* 让顶部命令形成两组。弹出层单独处理材质，数据面板始终不透明。 */
+.toolbar-group {
+    display:flex; flex:none; align-items:center; gap:1px; padding:2px;
+    border:1px solid var(--edge); border-radius:22px;
+    background:var(--panel); box-shadow:var(--control-shadow);
+}
+.toolbar-group > button, .toolbar-group #theme, #about, .project, #quickLaunch {
+    color:var(--text); font-size:13px; height:31px; border-radius:18px;
+}
+.toolbar-group > button.icon { width:33px; }
+.toolbar-group :is(#share,#record) { height:31px; padding:0 12px; border:0; min-width:74px; }
+.toolbar-group :is(#share,#record):not(.on,:hover) { background:transparent; }
+.toolbar-group :is(#share,#record):disabled { background:transparent; }
+#share i, .project i:first-child { color:var(--mint); }
+#about i, .project i:last-child, #theme i:last-child { color:var(--hint); }
+#railToggle, #railToggle i { color:var(--hint); }
+#quickLaunch { flex:0 1 232px; height:35px; margin-right:3px; background:var(--soft); border-color:transparent; }
+#quickLaunch kbd { margin-left:auto; }
+#quickLaunch:hover { background:var(--panel); }
+#quickOpen { border-radius:20px; }
+#quickSearch { font-size:17px; }
+#quickSearch:focus-visible { outline:none; }
+.quick-field:focus-within { border-color:var(--focus); }
+#quickResults > div { border-radius:11px; }
+#quickResults .current button[data-jump] { color:var(--text); }
+#quickResults [data-jump]:focus-visible, #catalog button:focus-visible { outline-offset:-2px; }
+@media (max-width:1250px) {
+    #quickLaunch { flex:0 0 auto; padding-inline:12px; }
+    header { gap:6px; padding-inline:14px; }
+}
+@media (max-width:1120px) { #quickLaunch { padding:0; } }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    #aboutPanel, #updatePanel, #designMenu, .flyout, #quickOpen {
+        background:color-mix(in srgb,var(--panel) 90%,transparent);
+        -webkit-backdrop-filter:saturate(135%) blur(22px);
+        backdrop-filter:saturate(135%) blur(22px);
+        box-shadow:var(--popup-shadow);
+    }
+}
+@media (prefers-reduced-transparency:reduce), (prefers-contrast:more), (forced-colors:active) {
+    #aboutPanel, #updatePanel, #designMenu, .flyout, #quickOpen, dialog::backdrop {
+        -webkit-backdrop-filter:none; backdrop-filter:none;
+    }
+    #aboutPanel, #updatePanel, #designMenu, .flyout, #quickOpen { background:var(--panel); }
+}
+@media (prefers-contrast:more) {
+    :root, :root.light {
+        --hint:color-mix(in srgb,var(--text) 86%,var(--panel));
+        --edge:color-mix(in srgb,var(--text) 38%,var(--panel));
+        --hairline:color-mix(in srgb,var(--text) 56%,var(--panel));
+        --chart-line:var(--edge); --chart-text:var(--text);
+    }
+}
+@media (forced-colors:active) {
+    button:is(.chosen,.on,[aria-pressed="true"]), [aria-selected="true"] {
+        outline:2px solid Highlight; outline-offset:-2px;
+    }
 }

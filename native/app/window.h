@@ -59,10 +59,20 @@ private:
 
     // 录制、定位与区间导出
     void record();
-    void finishRecord();
-    void loadTrace(const QString &path);
+    QString startRecord(const QString &path, bool exclusive);
+    QString finishRecord();
+    QString loadTrace(const QString &path);
+    QString exportSlice(const QString &path, int start, int end);
+    QJsonObject playbackState() const;
+    QJsonObject playbackCommand(const QJsonObject &request);
+    QJsonObject recordSettings() const;
+    void setRecordSettings(const QJsonObject &settings);
+    void refreshPlayer();
+    void restoreTraceSeed(const TraceSeed &seed);
+    void importMark(const QString &text, int n, qint64 time, bool imported);
+    void playbackFailed();
     void exitReplay();
-    void step(int to);
+    void step(int to, qint64 target = -1);
     void seek(int to);
     void play();
     double playbackTime() const;
@@ -104,8 +114,18 @@ private:
     QString replaySource, replayTransport;
     qint64 routeGeneration = 0, replayRoute = -1;
     Recorder recorder;
-    QVector<Event> visible, queue, rawCache, rawQueue, trace;
+    QVector<Event> visible, queue, rawCache, rawQueue;
+    TraceArchive trace;
+    QComboBox *volumeMode;
+    QSpinBox *volumeLimit;
+    QLineEdit *timeOffset;
+    QLabel *volumeHint, *offsetInfo;
+    QPushButton *locateTime, *saveClip, *previousPart, *nextPart;
+    qint64 cursorTime = 0;
+    bool replayCustom = false;
+    QString replayError;
     QHash<quint64, Event> references;
+    qsizetype referenceBytes = 0;
     QQueue<quint64> refOrder;
     QString recordName;
     QJsonObject defaults;

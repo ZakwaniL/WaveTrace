@@ -82,6 +82,7 @@ target_sources(WaveTrace PRIVATE
     transport/link.cpp
     session/session.h
     session/session.cpp
+    session/trace_index.cpp
     session/encoding.cpp
     session/event_model.cpp
 
@@ -97,10 +98,14 @@ target_sources(WaveTrace PRIVATE
     protocol/editor.cpp
     protocol/crcpage.cpp
     protocol/modbuspage.cpp
+    protocol/modbus_lab.cpp
+    protocol/modbus_slave.h
+    protocol/modbus_slave.cpp
 
     analysis/analysis.h
     analysis/analysis.cpp
     analysis/analysis_common.h
+    analysis/sampling.h
     analysis/analysis_common.cpp
     analysis/wave_scope.h
     analysis/wave_scope.cpp

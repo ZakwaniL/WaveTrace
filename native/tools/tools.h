@@ -9,8 +9,9 @@ class ToolsPanel final : public QWidget {
     Q_OBJECT
 public:
     explicit ToolsPanel(QWidget *parent = nullptr);
-    // 页号由主工作台约定，依次为字节、硬件、点阵、固件、调试与总线。
+    // 页号与 WorkbenchUi::sections 及侧栏固定项保持一致。
     void setPage(int page);
+    bool selectSubpage(int page, int tab);
     void inspectBytes(const QByteArray &data);
 
 signals:

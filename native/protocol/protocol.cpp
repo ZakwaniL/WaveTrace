@@ -139,7 +139,9 @@ QJsonObject ProtocolPanel::Impl::save() const {
 }
 
 void ProtocolPanel::Impl::restore(const QJsonObject &obj) {
-    q->stopPolling();
+    q->stopModbus();
+    clearStats();
+    renderBank();
     loading = true;
     updating = true;
     auto select = [](QComboBox *box, int index) {
@@ -216,6 +218,12 @@ ProtocolPanel::~ProtocolPanel() = default;
 void ProtocolPanel::setPage(int page) {
     d->pages->setCurrentIndex(qBound(0, page, 2));
 }
+bool ProtocolPanel::selectModbusTab(int tab) {
+    if (tab < 0 || tab >= d->modbusTabs->count() || !d->modbusTabs->isTabEnabled(tab))
+        return false;
+    d->modbusTabs->setCurrentIndex(tab);
+    return true;
+}
 WaveProtocol::Stream ProtocolPanel::independentStream() const {
     auto copy = d->stream;
     copy.pending.clear();
@@ -229,6 +237,12 @@ Frames ProtocolPanel::feed(const Bytes &data, bool messageBoundary) {
             d->accept(frame);
     }
     return frames;
+}
+const QByteArray &ProtocolPanel::pendingBytes() const {
+    return d->stream.pending;
+}
+void ProtocolPanel::restorePending(const QByteArray &bytes) {
+    d->stream.pending = bytes;
 }
 void ProtocolPanel::resetStream() {
     d->stream.pending.clear();
@@ -260,10 +274,15 @@ QJsonObject ProtocolPanel::settings() const {
     return d->save();
 }
 void ProtocolPanel::setSettings(const QJsonObject &obj) {
+    d->slave.clearValues();
+    d->restore(obj);
+}
+void ProtocolPanel::setPlaybackSettings(const QJsonObject &obj) {
     d->restore(obj);
 }
 void ProtocolPanel::stopPolling() {
     bool busy = d->pollTimer->isActive() || !d->waiting.isEmpty();
+    if (!d->waiting.isEmpty()) d->lastResult["state"] = "cancelled";
     d->pollTimer->stop();
     d->deadline->stop();
     d->waiting.clear();

@@ -8,7 +8,7 @@ if(CMAKE_HOST_WIN32)
     endforeach()
 endif()
 
-project(WaveTrace VERSION 1.4.1 LANGUAGES C CXX)
+project(WaveTrace VERSION 1.5.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 17)
@@ -40,7 +40,7 @@ target_link_libraries(WaveTrace PRIVATE
 target_compile_definitions(WaveTrace PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 if(WIN32 OR APPLE)
-    add_executable(WaveTrace-cli native/cli/main.cpp native/cli/ipc.cpp native/cli/ipc.h)
+    add_executable(WaveTrace-cli native/cli/main.cpp native/cli/http_collection.cpp native/cli/http_collection.h native/cli/ipc.cpp native/cli/ipc.h)
     target_include_directories(WaveTrace-cli PRIVATE native)
     target_link_libraries(WaveTrace-cli PRIVATE Qt6::Core Qt6::Network Qt6::Mqtt)
     target_compile_definitions(WaveTrace-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)

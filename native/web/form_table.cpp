@@ -125,6 +125,8 @@ QJsonObject FormModel::collection(QAbstractItemView *view, int id, QWidget *root
         rows.append(cells);
     }
     out["kind"] = "table";
+    const auto scope = view->property("webCommitScope").toString();
+    if (!scope.isEmpty()) out["commitScope"] = scope;
     out["headers"] = headers;
     out["rows"] = rows;
     out["col"] = view->currentIndex().column();
@@ -144,6 +146,9 @@ bool FormModel::changeCell(QAbstractItemView *view, const Entry &entry, const QJ
     if (hiddenCell(view, cell) || !cell.flags().testFlag(Qt::ItemIsEnabled))
         return false;
     if (op == "cell") {
+        // 切换模拟区或起始地址后，延迟到达的编辑不能写入新地址。
+        const auto scope = view->property("webCommitScope").toString();
+        if (!scope.isEmpty() && action["commitScope"] != scope) return false;
         const auto value = action["value"];
         if (view->indexWidget(cell))
             return false;

@@ -1,4 +1,5 @@
 #include "ipc.h"
+#include "http_collection.h"
 #include "release.h"
 
 #include <QCoreApplication>
@@ -35,7 +36,10 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   http METHOD URL           发送无正文的 HTTP 请求，返回状态、响应头和正文
   http send -               从标准输入读取一条 JSON 请求，不执行脚本
   http run -                从标准输入读取 JSON，执行请求前及响应后脚本并返回测试结果
+  http collection --dry-run FILE|-    仅检查集合，预览执行顺序，不执行脚本或发送请求
+  http collection FILE|-    顺序执行可信集合及脚本，默认失败即停，输出逐条断言
   mqtt check                核对全部可见窗口当前发布主题与已确认订阅的匹配关系
+  playback status           分卷设置、录制状态、时间索引和回放位置
   panel                     当前原生工具表单与可用控件编号
 
 新窗口默认允许以下操作。按 F1 → 本机命令行可切换为只读或关闭。
@@ -48,6 +52,11 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   mqtt publish TOPIC TEXT [QOS] | publish-hex TOPIC HEX [QOS]
   mqtt clear-retained TOPIC --confirm  清除指定主题的保留消息
   speed status | start [超时毫秒] | stop | clear    当前通信连接被动测速
+  modbus status | start - | set - | read - | request - | poll - | stop | clear
+                            Modbus 从站、模拟值、主站请求和站点统计
+  playback record PATH [size MiB|time 秒|none] | stop  新建 .wtr 录制或停止
+  playback open PATH | play | pause | seek 序号 | time 相对毫秒 | exit
+  playback export PATH 起始序号 结束序号  跨卷导出片段，文件路径使用绝对路径
   disconnect                断开当前设备连接
   call -                    从标准输入读取一条 UTF-8 JSON 操作
   close                     仅关闭由 new 创建的独立调试窗口
@@ -210,6 +219,32 @@ QJsonObject command(QStringList args) {
         return {{"cmd", cmd}, {"tool", args[1]}};
     if (cmd == "settings" && n <= 2)
         return {{"cmd", cmd}, {"tool", args.value(1)}};
+    if (cmd == "playback") {
+        const auto action = args.value(1);
+        QJsonObject request{{"cmd",cmd},{"action",action}};
+        if (n == 2 && QStringList{"status","stop","play","pause","exit"}.contains(action))
+            return request;
+        if (n == 3 && action == "seek")
+            request["position"] = number(args,2,-1);
+        else if (n == 3 && action == "time") {
+            bool ok;
+            const auto ms = args[2].toLongLong(&ok);
+            if (!ok) return {};
+            request["offsetMs"] = ms;
+        } else if (n == 3 && action == "open")
+            request["path"] = args[2];
+        else if (action == "record" && (n == 3 || (n == 4 && args[3] == "none") ||
+                 (n == 5 && (args[3] == "size" || args[3] == "time")))) {
+            request["path"] = args[2];
+            if (n >= 4) request["split"] = args[3];
+            if (n == 5) request["limit"] = number(args,4,-1);
+        } else if (action == "export" && n == 5) {
+            request["path"] = args[2];
+            request["start"] = number(args,3,-1);
+            request["end"] = number(args,4,-1);
+        } else return {};
+        return request;
+    }
     if (cmd == "messages") {
         const bool body = args.last() == "--payload";
         if (body)
@@ -227,7 +262,10 @@ QJsonObject command(QStringList args) {
     const auto op = args.value(1);
     const bool lab = QStringList{"ota","bandwidth","netdiag","relay","speed"}.contains(cmd);
     const bool convert = QStringList{"codec","timestamp","regex","logic"}.contains(cmd);
-    if (lab && n == 2 && QStringList{"status","stop","clear","refresh"}.contains(op)) {
+    if (cmd == "modbus" && n == 2 && QStringList{"status","stop","clear"}.contains(op)) {
+        if (op == "status") return {{"cmd","modbusStatus"}};
+        action = {{"type",cmd},{"action",op}};
+    } else if (lab && n == 2 && QStringList{"status","stop","clear","refresh"}.contains(op)) {
         if (op == "status") return {{"cmd","labStatus"},{"tool",cmd}};
         if (op == "refresh" && (cmd == "ota" || cmd == "relay")) return {};
         action = {{"type",cmd},{"action",op}};
@@ -250,6 +288,8 @@ QJsonObject command(QStringList args) {
     } else if (cmd == "http" && n == 3 && op != "send" && op != "run") {
         return {{"cmd", "http"}, {"request", QJsonObject{{"method", op.toUpper()}, {"url", args[2]}}}};
     } else if ((cmd == "call" && n == 2 && op == "-") ||
+               (cmd == "modbus" && n == 3 && args[2] == "-" &&
+                QStringList{"start","set","read","request","poll"}.contains(op)) ||
                (n == 3 && args[2] == "-" && ((lab && op == "start") || (convert && op == "run"))) ||
                (cmd == "http" && n == 3 && (op == "send" || op == "run") && args[2] == "-")) {
         QFile in;
@@ -261,7 +301,7 @@ QJsonObject command(QStringList args) {
             return {};
         const auto doc = QJsonDocument::fromJson(data);
         action = doc.object();
-        if (lab || convert) {
+        if (lab || convert || cmd == "modbus") {
             if (!doc.isObject()) return {};
             action["type"] = cmd;
             action["action"] = op;
@@ -340,7 +380,11 @@ int main(int argc, char **argv) {
         }
         return output({{"ok", true}, {"windows", entries}});
     }
-    const auto request = command(args);
+    const bool collection = args.size() >= 2 && args[0] == "http" && args[1] == "collection";
+    const bool dryRun = collection && args.size() == 4 && args[2] == "--dry-run";
+    if (collection && !dryRun && (args.size() != 3 || args[2].startsWith("--")))
+        return fail("用法为 http collection [--dry-run] FILE|-");
+    const auto request = collection ? QJsonObject{{"cmd","collection"}} : command(args);
     if (request.isEmpty())
         return fail("无效命令、参数或 JSON，请用 --help 查看用法");
     if (id.isEmpty()) {
@@ -351,6 +395,10 @@ int main(int argc, char **argv) {
     }
     if (!windows.contains(id))
         return fail("窗口不存在或已关闭");
+    if (collection)
+        return output(WtCli::runCollection(id, args.last(), dryRun));
+    if (request["cmd"] == "playback")
+        return output(WtCli::call(id, request, WtCli::playbackTimeout));
     if (request["cmd"] == "http")
         return output(WtCli::call(id, request, request["runScripts"].toBool() ? WtCli::httpScriptTimeout
                                                                             : WtCli::httpTimeout));

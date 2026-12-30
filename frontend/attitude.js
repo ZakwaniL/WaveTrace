@@ -16,34 +16,16 @@
         ['gy', 'gyroy', 'gyroscopey', 'wy', 'omegay'],
         ['gz', 'gyroz', 'gyroscopez', 'wz', 'omegaz']
     ];
-    // 保留 X 红、Y 绿、Z 蓝的方向约定。浅色底上的文字使用箭头的深色端。
-    const axesByDesign = {
-        night: [
-            { line: '#ff755e', lit: '#ffb69c', shade: '#b6403a' },
-            { line: '#46dfab', lit: '#a4ffe2', shade: '#138465' },
-            { line: '#49b9ff', lit: '#9fddff', shade: '#2175ce' }
-        ],
-        mist: [
-            { line: '#dc4e43', lit: '#ff9281', shade: '#af302c' },
-            { line: '#099779', lit: '#61d2b4', shade: '#046c57' },
-            { line: '#2177d9', lit: '#77baff', shade: '#1458ad' }
-        ]
-    };
-    const night = {
-        axes: axesByDesign.night, ring: '#9bc8f841', inner: '#9bc8f81c', tick: '#aad3ff88',
-        minor: '#aad3ff46', hub: '#0e182a', label: '#111f33', reference: '#a1bad4'
-    };
-
+    // X 红、Y 绿、Z 蓝。读数和箭头明暗分开，保持轴标与画布之间的对比度。
     function axisTheme() {
-        const root = document.documentElement;
-        if (root.dataset.design === 'night') return night;
-        const style = getComputedStyle(root);
-        const line = style.getPropertyValue('--chart-line').trim() || '#dce6ee';
-        const text = style.getPropertyValue('--chart-text').trim() || '#536a7f';
+        const {dark, red, green, blue, grid, dim, bg} = window.chartPalette();
         return {
-            axes: axesByDesign.mist, ring: line, inner: line, tick: text, minor: text, reference: text,
-            hub: style.getPropertyValue('--chart-ink').trim() || '#23364e',
-            label: style.getPropertyValue('--chart-bg').trim() || '#ffffff'
+            ring: grid, reference: dim, label: bg,
+            axes: [
+                { ink:red, line:dark ? red : '#e2494c', lit:'#ff999e', shade:'#ab3339' },
+                { ink:green, line:dark ? green : '#10925a', lit:'#7be3a4', shade:'#087648' },
+                { ink:blue, line:dark ? blue : '#197ce1', lit:'#84c5ff', shade:'#0659b0' }
+            ]
         };
     }
 
@@ -202,16 +184,15 @@
                 ctx.beginPath();
                 ctx.ellipse(0, 0, radius * fraction, radius * fraction * Math.abs(flatten), 0, 0, 2 * Math.PI);
                 ctx.stroke();
-                ctx.strokeStyle = theme.inner;
-                if (theme !== night) ctx.globalAlpha = .58;
+                ctx.globalAlpha = .58;
             }
             for (let d = 0; d < 360; d += 5) {
                 const a = (d + azimuth) * DEG;
                 const tick = d % 30 === 0;
                 const ratio = tick ? .94 : .976;
                 const x = Math.cos(a) * radius, y = -Math.sin(a) * radius * flatten;
-                if (theme !== night) ctx.globalAlpha = tick ? .64 : .3;
-                line(ctx, [x * ratio, y * ratio], [x, y], tick ? theme.tick : theme.minor, tick ? 1.4 : 1);
+                ctx.globalAlpha = tick ? .64 : .3;
+                line(ctx, [x * ratio, y * ratio], [x, y], theme.reference, tick ? 1.4 : 1);
             }
         }
         ctx.restore();
@@ -226,7 +207,7 @@
         ctx.lineJoin = 'round';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '600 ' + clamp(13 * scale, 11, 15) + 'px "Segoe UI", sans-serif';
+        ctx.font = '600 ' + clamp(13 * scale, 11, 15) + 'px system-ui, sans-serif';
         fixedBasis.forEach(([a, b], i) => {
             const x = a * radius, y = -b * radius;
             const length = Math.hypot(x, y), u = x / length, v = y / length;
@@ -322,14 +303,14 @@
 
         const r = 9 * size;
         const hub = ctx.createRadialGradient(-.35 * r, -.4 * r, 0, -.35 * r, -.4 * r, 1.45 * r);
-        hub.addColorStop(0, '#ffffff');
-        hub.addColorStop(.55, '#c0d4ea');
-        hub.addColorStop(1, '#547290');
-        circle(ctx, 0, 0, r + 1.5, theme.hub);
+        hub.addColorStop(0, '#f4f4f6');
+        hub.addColorStop(.55, '#c3c3c8');
+        hub.addColorStop(1, '#77777e');
+        circle(ctx, 0, 0, r + 1.5, theme.reference);
         circle(ctx, 0, 0, r, hub);
 
         const diameter = radius < 90 ? 19 : 27;
-        ctx.font = 'bold ' + (radius < 90 ? 11 : 14) + 'px "Segoe UI", sans-serif';
+        ctx.font = '600 ' + (radius < 90 ? 11 : 14) + 'px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const labels = markers.map(([x, y, r]) => [x - pan.x, y - pan.y, r]);
@@ -360,7 +341,7 @@
             ctx.lineWidth = 1.3;
             ctx.strokeStyle = color.line;
             ctx.stroke();
-            ctx.fillStyle = theme === night ? color.lit : color.shade;
+            ctx.fillStyle = color.ink;
             ctx.fillText(name, lx, ly + .6);
             if (endOn) {
                 if (depth > 0) circle(ctx, 0, 0, r * .37, color.shade);
@@ -410,11 +391,10 @@
         get relative() { return this.model.reference !== null; }
 
         applyTheme() {
-            // 高级分析面板由 canvas.js 设置深色底；只有工作台三轴跟随外观切换。
-            this.theme = this.canvas.id === 'triad' ? axisTheme() : night;
+            this.theme = axisTheme();
             if (this.canvas.id === 'triad') {
                 document.querySelectorAll('#angles b').forEach((label, index) => {
-                    label.style.color = this.theme === night ? '' : this.theme.axes[index].shade;
+                    label.style.color = this.theme.axes[index].ink;
                 });
             }
             if (this.pan) this.draw();
@@ -448,8 +428,8 @@
         drawReadings(w, h) {
             const {ctx, telemetry} = this;
             const values = Object.values(angles(telemetry.quaternion));
-            ctx.fillStyle = '#afc4df';
-            ctx.font = '12px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+            ctx.fillStyle = this.theme.reference;
+            ctx.font = '12px system-ui, sans-serif';
             ctx.textBaseline = 'middle';
             ctx.textAlign = 'left';
             ctx.fillText(telemetry.source + (telemetry.relative ? '  ·  相对姿态' : ''), 16, 19, w - 32);
@@ -458,9 +438,9 @@
                 ctx.fillText('拖动旋转   ·   滚轮缩放   ·   双击复位', w - 16, 19);
             }
             ctx.textAlign = 'center';
-            ctx.font = 'bold 14px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+            ctx.font = '600 14px system-ui, sans-serif';
             ['横滚 Roll', '俯仰 Pitch', '偏航 Yaw'].forEach((name, i) => {
-                ctx.fillStyle = night.axes[i].line;
+                ctx.fillStyle = this.theme.axes[i].ink;
                 const text = telemetry.valid ? values[i].toFixed(2) + '°' : '—';
                 ctx.fillText((w < 550 ? name.slice(0, 2) : name) + '   ' + text,
                     (i + .5) * w / 3, h - 22, w / 3 - 12);
@@ -554,7 +534,7 @@
             const half = Math.min(bounds.x, bounds.y);
             const radius = Math.max(16, half - clamp(half * .36, 32, 37)) * this.zoom;
             const camera = product(rotation(-this.tilt, 0, 0), rotation(0, 0, this.azimuth));
-            const theme = this.telemetry ? night : this.theme;
+            const theme = this.theme;
             const markers = referenceAxes(ctx, half, theme);
             ctx.translate(this.pan.x, this.pan.y);
             if (this.guides) dial(ctx, this.tilt, this.azimuth, radius, theme);

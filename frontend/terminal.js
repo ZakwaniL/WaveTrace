@@ -337,8 +337,12 @@
                 if (!this.frozen) this.bottom();
             } else {
                 const empty = (this.frozen || this.items).length ? "没有匹配的报文" : "等待收发数据";
-                if (this.log.firstElementChild?.textContent !== empty)
-                    this.log.replaceChildren(element("div", "log-empty", empty));
+                if (this.log.firstElementChild?.textContent.trim() !== empty) {
+                    const message = element("div", "log-empty", empty);
+                    if (!(this.frozen || this.items).length)
+                        message.prepend(byId("idleSignal").content.cloneNode(true));
+                    this.log.replaceChildren(message);
+                }
             }
             if (!this.visible.has(this.selected)) this.log.removeAttribute("aria-activedescendant");
             this.count();

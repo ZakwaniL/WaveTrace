@@ -198,7 +198,7 @@
         const auth = request.auth?.type === 'inherit' ? inherited : request.auth || inherited;
         return normalize({name,method:request.method,url:postmanUrl(request.url),headers,bodyType,body,parts,auth:postmanAuth(auth)});
     }
-    function importCollection(text) {
+    function importCollection(text, strict = false) {
         if (typeof text !== 'string' || text.length > 4 * 1024 * 1024) fail('集合为空或超过大小限制');
         let collection;
         try { collection = JSON.parse(text.replace(/^\uFEFF/,'')); }
@@ -264,6 +264,8 @@
             }
         }
         visit(collection,'',null,0);
+        if (strict && (skipped || truncated || external))
+            fail(warnings[0] || (truncated ? '集合超过 80 项或目录过大' : '集合包含不支持的外部脚本'));
         if (disabled.size) warnings.unshift(managedWarning(disabled));
         if (skipped > 10) warnings.push('共跳过 ' + skipped + ' 项无效或不支持的请求');
         if (items.some(item => item.parts.some(part => part.type === 'file'))) warnings.unshift(fileWarning);
@@ -590,5 +592,133 @@
         }
         return args.join(' ');
     }
-    window.HttpTransfer = Object.freeze({importCollection,exportCollection,parseCurl,toCurl,sanitize});
+    // 批处理不接受会在编辑器中被容错转换为空正文或 "[object Object]" 的字段。
+    function collectionItem(source) {
+        if (!object(source) || typeof source.url !== 'string' ||
+            (source.method !== undefined && (typeof source.method !== 'string' || !source.method.trim())))
+            fail('请求地址或方法格式无效');
+        const kind = source.bodyType === undefined ? 'none' : source.bodyType;
+        if (!bodyTypes.has(kind)) fail('不支持此请求正文格式');
+        if (kind === 'none' || kind === 'multipart') {
+            if (source.body !== undefined && source.body !== '') fail('有正文时请指定正确的 bodyType');
+        } else if (typeof source.body !== 'string') fail('请求正文须为文本');
+        if (source.auth !== undefined && (!object(source.auth) ||
+            ['type','username','password','token'].some(k=>source.auth[k]!==undefined && typeof source.auth[k]!=='string')))
+            fail('认证信息格式无效');
+        for (const key of ['critical','followRedirects'])
+            if (source[key] !== undefined && typeof source[key] !== 'boolean') fail(key+' 应为布尔值');
+        if (source.timeoutMs !== undefined &&
+            (!Number.isInteger(source.timeoutMs) || source.timeoutMs<100 || source.timeoutMs>120000))
+            fail('超时须为 100 到 120000 毫秒');
+        for (const key of ['headers','parts']) {
+            if (source[key]===undefined) continue;
+            if (!Array.isArray(source[key]) || source[key].some(entry=>!object(entry) ||
+                typeof entry.key!=='string' || (entry.enabled!==undefined && typeof entry.enabled!=='boolean') ||
+                ((key==='headers' || entry.type==='text') && typeof entry.value!=='string')))
+                fail(key+' 字段格式无效');
+        }
+        if (kind!=='multipart' && source.parts?.length) fail('附件需要 multipart 正文');
+        const item = normalize(source);
+        if (source.critical) item.critical = true;
+        if (source.timeoutMs!==undefined) item.timeoutMs = source.timeoutMs;
+        item.parts.forEach((part,j)=>{
+            const original = source.parts[j];
+            if (['fileId','filePath','path','src'].some(k=>k in original)) fail('附件只支持内联数据，不能使用本地路径或文件标识');
+            if (part.type!=='file' || !part.enabled) return;
+            const {fileName,dataBase64} = original;
+            if (typeof fileName!=='string' || !fileName || typeof dataBase64!=='string')
+                fail('文件字段需要内联 fileName 和 dataBase64');
+            Object.assign(part,{fileName,dataBase64});
+        });
+        return item;
+    }
+    // 两端的批处理都要检查逐行展开后的值。原生预检收到的是未展开的模板，
+    // 不能据此判断认证、报头和表单字段最终是否合法。错误信息不回显变量内容。
+    function validateResolved({url,headers,auth,parts,bodyType,body}) {
+        const encoder = new TextEncoder();
+        const bytes = s=>encoder.encode(s).length;
+        const unsafe = /[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]/u;
+        let parsed;
+        try { parsed = new URL(url); } catch { fail('请求网址格式无效'); }
+        if (!['http:','https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+            parsed.port==='0' || unsafe.test(url) || bytes(url)>8192 || parsed.href.length>8192 ||
+            /%(?:[01][0-9a-f]|7f)/i.test(parsed.href)) fail('请检查 HTTP 地址和认证信息');
+        let size = 0, count = headers.length;
+        for (const {key,value} of headers) {
+            if (unsafe.test(value)) fail('请求头内容含控制字符');
+            size += key.length + bytes(value) + 4;
+        }
+        if (auth.type==='basic') {
+            const {username,password=''} = auth;
+            if (!username || username.includes(':') || unsafe.test(username) || unsafe.test(password))
+                fail('Basic 认证需要有效用户名，用户名不能含冒号');
+            size += 17 + 6 + 4*Math.ceil(bytes(username+':'+password)/3);
+            ++count;
+        } else if (auth.type==='bearer') {
+            if (!auth.token || auth.token.includes(' ') || unsafe.test(auth.token)) fail('Bearer 认证需要有效令牌');
+            size += 17 + 7 + bytes(auth.token);
+            ++count;
+        }
+        // 与 HttpClient::parseContent 一样计入自动添加的 Authorization 和 Content-Type。
+        if (bodyType!=='none' && !headers.some(h=>h.key.toLowerCase()==='content-type')) {
+            const lengths = {json:'application/json'.length,form:formMime.length,text:'text/plain; charset=utf-8'.length,
+                multipart:'multipart/form-data; boundary=WaveTrace-'.length+32};
+            size += 16 + lengths[bodyType];
+            ++count;
+        }
+        if (size>65536 || count>128) fail('含认证的请求头不能超过 128 项或 64 KiB');
+        if (bytes(body)>1024*1024) fail('请求正文不能超过 1 MiB');
+        for (const part of parts) {
+            if (!part.key.trim() || bytes(part.key)>256 || unsafe.test(part.key) || /["\\]/.test(part.key))
+                fail('表单字段名格式无效或超过 256 字节');
+            if (part.type==='text' && part.value.includes('\0')) fail('表单文本不能含空字符');
+        }
+    }
+    // 命令行在第一条网络请求之前验证整批输入，不允许静默跳过断言或省略已有文件。
+    function planCollection(spec) {
+        const checked = (vars,label) => {
+            if (!object(vars) || Object.keys(vars).length > 128) fail(label+'需要不超过 128 项的对象');
+            const result = Object.create(null);
+            for (const [key,value] of Object.entries(vars)) {
+                if (!key || key.trim() !== key || key.length>128 || !['string','boolean','number'].includes(typeof value))
+                    fail(label+'含无效的名称或变量类型');
+                if (typeof value==='number' && (!Number.isFinite(value) ||
+                    (Number.isInteger(value) && !Number.isSafeInteger(value))))
+                    fail(label+'的「'+key+'」超出安全范围，长编号请用字符串');
+                result[key] = String(value);
+            }
+            return result;
+        };
+        if (!object(spec)) fail('需要集合对象');
+        if (['item','collection','items'].filter(key=>Object.hasOwn(spec,key)).length!==1)
+            fail('请指定且仅指定一种集合');
+        const postman = spec.item ? spec : spec.collection;
+        const globals = Object.create(null);
+        let items;
+        if (postman) {
+            items = importCollection(JSON.stringify(postman),true).items;
+            for (const v of postman.variable ?? []) {
+                if (v?.disabled) continue;
+                if (typeof v?.key !== 'string') fail('Postman 变量缺少名称');
+                globals[v.key] = v.value;
+            }
+        } else {
+            if (!Array.isArray(spec.items)) fail('集合应包含 items 请求数组或 Postman v2.1 的 item 数组');
+            if (spec.items.length>maxItems) fail('每批最多 80 个请求');
+            items = spec.items.map((source,i)=>{
+                try { return collectionItem(source); }
+                catch (e) { fail('第 '+(i+1)+' 个请求 · '+e.message); }
+            });
+        }
+        if (items.some(item=>item.parts.some(p=>p.enabled && p.type==='file' && !p.fileName)))
+            fail('请使用 WaveTrace 请求数组并提供内联文件，不能读取 Postman 本地文件路径');
+        const rows = spec.rows === undefined ? [{}] : spec.rows;
+        if (!Array.isArray(rows) || !rows.length || rows.length>100 || !items.length || items.length>80 ||
+            rows.length*items.length>500) fail('需要 1 至 80 条请求、1 至 100 轮，合计不超过 500 次');
+        if (spec.stopOnFailure!==undefined && typeof spec.stopOnFailure!=='boolean')
+            fail('stopOnFailure 应为布尔值');
+        const variables = checked({...globals,...checked(spec.variables===undefined?{}:spec.variables,'variables')},'集合变量');
+        return {items,variables,rows:rows.map((v,i)=>checked(v,'第 '+(i+1)+' 行')),stopOnFailure:spec.stopOnFailure!==false};
+    }
+    window.HttpTransfer = Object.freeze({importCollection,exportCollection,planCollection,validateResolved,parseCurl,toCurl,sanitize});
 })();

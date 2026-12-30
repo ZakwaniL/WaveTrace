@@ -33,6 +33,9 @@ QString actionName(const QJsonObject &request) {
         {"mqtt.clearRetained", "清除 MQTT 保留消息"}, {"mqtt.saveProfile", "保存 MQTT 连接"},
         {"mqtt.removeProfile", "删除 MQTT 连接"}, {"speed.start", "开始实际测速"},
         {"speed.stop", "停止实际测速"}, {"speed.clear", "清空实际测速"},
+        {"modbus.start", "启动 Modbus 从站"}, {"modbus.stop", "停止 Modbus 任务"},
+        {"modbus.set", "调整模拟寄存器或应答"}, {"modbus.clear", "清空 Modbus 统计"},
+        {"modbus.request", "发送 Modbus 请求"}, {"modbus.poll", "启动 Modbus 轮询"},
         {"mqttBroker.start", "启动本机服务器"}, {"mqttBroker.stop", "停止本机服务器"},
         {"share.start", "启动本机数据共享"}, {"share.stop", "停止本机数据共享"},
         {"ota.start", "启动 OTA 服务"}, {"ota.stop", "停止 OTA 服务"},
@@ -52,7 +55,7 @@ QString actionName(const QJsonObject &request) {
     if (type.contains('.')) return {};
     if (type == "eda" || type == "mqtt" || type == "mqttBroker" || type == "channel" || type == "share" ||
         type == "frame" || type == "update" || type == "http" || type == "ota" || type == "bandwidth" ||
-        type == "netdiag" || type == "relay" || type == "speed")
+        type == "netdiag" || type == "relay" || type == "speed" || type == "modbus")
         return names.value(type + '.' + request["action"].toString());
     return names.value(type);
 }
@@ -68,6 +71,7 @@ bool sending(const QJsonObject &request) {
     const auto type = request["type"].toString();
     return type == "send" || type == "transmit" ||
            (type == "channel" && request["action"] == "send") ||
+           (type == "modbus" && request["action"] == "request") ||
            (type == "mqtt" && (request["action"] == "publish" || request["action"] == "clearRetained"));
 }
 } // namespace
@@ -100,7 +104,7 @@ void OperationEvents::webTool(const QString &tool) {
 void OperationEvents::nativeTool(int group, int tab, const QString &device) {
     static const QList<QStringList> tools{
         {"projects"}, {"sender"}, {"protocol", "crc", "modbus"}, {"scope", "axis", "spectrum"},
-        {"playback"}, {"bytes", "hardware", "glyph", "firmware", "debug", "bus"}, {"automation"}};
+        {"playback"}, {"bytes", "hardware", "glyph", "firmware", "debug", "bus", "elf", "traceLog"}, {"automation"}};
     visit(group == WorkbenchUi::Devices ? known(devices, device) : tools.value(group).value(tab));
 }
 
@@ -197,8 +201,9 @@ std::function<void(bool)> OperationEvents::cli(const QJsonObject &input) {
     const auto cmd = input["cmd"].toString();
     QString action;
     if (cmd == "open") action = "切换工具";
-    else if (cmd == "http") action = "发送 HTTP 请求";
+    else if (cmd == "http") action = input["prepareCollection"].toBool() ? "检查 HTTP 集合" : "发送 HTTP 请求";
     else if (cmd == "close") action = "关闭窗口";
+    else if (cmd == "playback" && input["action"] != "status") action = "录制与回放";
     else if (cmd == "action") {
         const auto request = input["request"].toObject();
         if (sending(request) && !firstInBurst(sends)) return {};

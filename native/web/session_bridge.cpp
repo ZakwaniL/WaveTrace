@@ -46,6 +46,14 @@ bool isChannel(const QString &source) {
 
 SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner), operations(owner->temporary) {
     restoreLayout();
+    connect(owner->analysis, &AnalysisPanel::samplingChanged, this, [this] {
+        if (this->owner->replay)
+            return; // seek() 已重新生成回放样本
+        samples.clear();
+        droppedSamples = 0;
+        lastSpectrum = {};
+        emit message({{"type", "samplingReset"}});
+    });
     connect(owner->link, &LinkPanel::stateChanged, this, [this, owner] {
         const auto *link = owner->link;
         operations.connection(link->type(), link->active(), link->ready());
@@ -194,6 +202,7 @@ void SessionBridge::publishState() {
         {"bluetooth", link->bluetoothState()},
         {"orientation", owner->analysis->orientationSettings()},
         {"scopeTrigger", owner->analysis->scopeTriggerState()},
+        {"timebase", owner->analysis->clockState()},
         {"design", owner->design},
         {"layout", terminalLayout},
         {"timestamps", timestamps},
@@ -270,12 +279,12 @@ void SessionBridge::appendEvent(const Event &event) {
                       event.data.left(maxPreview), event.data.size()});
 }
 
-void SessionBridge::sample(qint64 time, quint64 id, const QMap<QString, double> &values) {
+void SessionBridge::sample(double time, quint64 id, quint64 batch, const QMap<QString, double> &values) {
     if (samples.size() == maxSamples) {
         samples.pop_front();
         ++droppedSamples;
     }
-    samples.push_back({time, id, values});
+    samples.push_back({time, id, batch, values});
 }
 
 void SessionBridge::publishPackets(PacketQueue &queue, bool mqtt) {
@@ -327,14 +336,17 @@ void SessionBridge::publish() {
                                 {"note", e.note},
                                 {"size", e.size},
                                 {"truncated", e.size > maxPreview}});
+    const auto timebase = owner->analysis->clockState();
+    const auto timeField = timebase["mode"] == "device" ? timebase["field"].toString() : QString();
     for (const auto &s : samples) {
         QJsonObject fields;
         for (auto it = s.values.cbegin(); it != s.values.cend() && fields.size() < 16; ++it) {
-            if (std::isfinite(it.value()) && it.key().size() <= 64 && it.key() != "__proto__")
+            if (std::isfinite(it.value()) && it.key().size() <= 64 && it.key() != "__proto__" && it.key() != timeField)
                 fields.insert(it.key(), it.value());
         }
         if (!fields.isEmpty())
-            points.append(QJsonObject{{"id", qint64(s.id)}, {"time", s.time}, {"values", fields}});
+            points.append(QJsonObject{{"id", qint64(s.id)}, {"batch", qint64(s.batch)},
+                                      {"time", s.time}, {"values", fields}});
     }
     const QJsonObject batch{{"type", "data"},
                             {"events", logs},
@@ -706,6 +718,14 @@ void SessionBridge::handle(const QJsonObject &request) {
         if (group < 0 || group >= WorkbenchUi::sections.size() || tab < 0 ||
             tab >= qMax(1, int(WorkbenchUi::sections.at(group).size())))
             return notice("此工具不可用");
+        // 首次返回表单就显示目标页签，避免等待前端模拟第二次点击。
+        if (request.contains("subtab")) {
+            const int subtab = request["subtab"].toInt(-1);
+            const bool ok = (group == WorkbenchUi::Protocol && tab == 2 && owner->protocol->selectModbusTab(subtab)) ||
+                            (group == WorkbenchUi::Toolbox && owner->tools->selectSubpage(tab, subtab));
+            if (!ok)
+                return notice("此工具页签不可用");
+        }
         if (group == WorkbenchUi::Devices) {
             if (owner->replay)
                 return notice("当前为只读回放，请先退出回放");

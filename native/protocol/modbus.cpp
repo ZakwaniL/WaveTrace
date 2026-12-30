@@ -223,7 +223,7 @@ ModbusPacket decodeModbus(const Bytes &raw, int link, int firstAddress, int dire
         f.description =
             QString("%1   站 %2   %3 %4").arg(transport).arg(m.unit).arg(hnum(fc), mbName(fc & 127));
         if (fc & 128) {
-            ensure(n >= 2, "异常码缺失");
+            ensure(n == 2, "异常响应必须只包含功能码和异常码");
             m.response = m.exception = true;
             int code = byte(p, 1);
             f.error = QString("异常 0x%1 · %2").arg(hnum(code), exceptions.value(code, "未知异常"));

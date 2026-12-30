@@ -11,7 +11,7 @@
     const routes = {
         projects:'0-0', sender:'1-0', protocol:'2-0', crc:'2-1', modbus:'2-2', playback:'4-0',
         bytes:'5-0', hardware:'5-1', glyph:'5-2', firmware:'5-3', debug:'5-4', bus:'5-5',
-        automation:'6-0', can:'7-can', hid:'7-hid'
+        elf:'5-6', traceLog:'5-7', automation:'6-0', can:'7-can', hid:'7-hid'
     };
     const chartNames = ['scope','axis','spectrum'];
     const webTools = ['terminal',...chartNames,'mqtt','broker','tcp','udp','ble','http','serialRate','eda','catalog',
@@ -217,6 +217,10 @@
                 return this.reply(id);
             if (document.querySelector('dialog[open]')) return this.reply(id,'请先关闭当前对话框');
             if (channels.current?.timer) return this.reply(id,'请先停止定时发送');
+            if (this.ui.state().replay && ['debug','traceLog','can','hid'].includes(tool))
+                return this.reply(id,'当前为只读回放，请先退出回放');
+            if (['can','hid'].includes(tool) && this.ui.state().active && this.ui.state().source !== tool)
+                return this.reply(id,'请先断开当前数据源，或新建独立会话');
             try {
                 if (Object.hasOwn(routes,tool)) {
                     this.waitFor(id,tool);
@@ -235,6 +239,7 @@
                 } else if (tool === 'mqtt' || tool === 'broker') {
                     mqtt.broker.show(tool === 'broker',true);
                     if (panes.view !== 'mqtt') screen('mqtt');
+                    else studio.refreshSelection();
                 } else screen(tool === 'catalog' ? 'tools' : tool);
                 this.reply(id);
             } catch {

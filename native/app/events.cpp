@@ -1,6 +1,7 @@
 #include "window.h"
 #include "widgets_p.h"
 #include "web/session_bridge.h"
+#include <cmath>
 
 using namespace WorkbenchUi;
 
@@ -20,7 +21,7 @@ void Workbench::ingest(Event e) {
         if (e.selected && (e.dir == "TX" || e.dir == "RX"))
             meter.bytes(e.dir == "RX", e.data.size());
     }
-    if (!replay && recorder.active() && !recorder.append(e))
+    if (!replay && recorder.active() && !recorder.append(e, protocol->pendingBytes(), nextId))
         finishRecord();
     // 自动应答可能同步触发 TX，需在回调前为本批次及其第一帧占用 ID。
     e.id = ++nextId;
@@ -72,14 +73,21 @@ void Workbench::ingest(Event e) {
         auto text = f.error.isEmpty() ? f.description : f.error;
         Event item{e.time, f.error.isEmpty() ? "RX" : "ERR", f.raw, (e.note + "  " + text).trimmed(), id,
                    e.traceIndex};
-        if (!f.values.isEmpty() && f.error.isEmpty()) {
+        if (!f.values.isEmpty() || !f.error.isEmpty()) {
             references.insert(id, item);
             refOrder.enqueue(id);
-            if (refOrder.size() > 120000)
-                references.remove(refOrder.dequeue());
-            analysis->addSample(e.time, id, f.values);
-            if (webSession)
-                webSession->sample(e.time, id, f.values);
+            referenceBytes += item.data.size() + 2 * item.note.size();
+            while (refOrder.size() > 120000 || referenceBytes > 64 * 1024 * 1024) {
+                const auto old = references.take(refOrder.dequeue());
+                referenceBytes -= old.data.size() + 2 * old.note.size();
+            }
+        }
+        if (!f.error.isEmpty()) {
+            analysis->addDecodeError(e.time, id, e.id, f.raw, item.note);
+        } else if (!f.values.isEmpty()) {
+            const double ms = analysis->addSample(e.time, id, f.values, e.id, f.raw, item.note);
+            if (webSession && std::isfinite(ms))
+                webSession->sample(ms, id, e.id, f.values);
             if (!replay)
                 automation->sample(f.values);
         }
@@ -145,7 +153,15 @@ void Workbench::flush() {
     }
 }
 void Workbench::reveal(quint64 id) {
+    const auto info = analysis->frameInfo(id, !references.contains(id));
+    const auto batch = info.value("batch").toInteger(id);
     if (!references.contains(id)) {
+        if (info.contains("hex")) {
+            notify(QString("帧 #%1 · %2 · %3").arg(id).arg(info["hex"].toString().left(96), info["note"].toString()));
+            if (webSession)
+                webSession->focusFrame(showRaw->isChecked() ? quint64(batch) : id);
+            return;
+        }
         notify("对应帧已超出缓存，可载入录制查看", true);
         return;
     }
@@ -155,12 +171,17 @@ void Workbench::reveal(quint64 id) {
     notify(
         QString("帧 #%1   %2    %3    %4").arg(id).arg(fmtTime(e.time), hexBytes(e.data.left(32)), e.note));
     if (webSession)
-        webSession->focusFrame(id);
+        webSession->focusFrame(showRaw->isChecked() ? quint64(batch) : id);
 }
 void Workbench::clearSession() {
     if (webSession)
         webSession->clear();
-    rx = tx = prevRx = nextId = selectedId = 0;
+    rx = tx = prevRx = selectedId = 0;
+    // 录制继续时，清屏不能截断接收流或让后续索引重复使用既有帧号。
+    if (!recorder.active()) {
+        nextId = 0;
+        protocol->resetStream();
+    }
     replaySource.clear();
     replayRoute = -1;
     rate = 0;
@@ -175,8 +196,8 @@ void Workbench::clearSession() {
     if (!replay)
         marks->clear();
     references.clear();
+    referenceBytes = 0;
     refOrder.clear();
-    protocol->resetStream();
     analysis->clearData();
     flush();
 }

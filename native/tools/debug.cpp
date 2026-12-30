@@ -5,8 +5,10 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTextBlock>
 #include <QTextStream>
 #include <QTimer>
 #include <limits>
@@ -27,7 +29,9 @@ QString mapReport(const QByteArray &text) {
         auto m = it.next();
         bool ok = false;
         auto n = m.captured(3).toULongLong(&ok, 16);
-        if (!ok || !n)
+        if (!ok || n > std::numeric_limits<quint64>::max() - total)
+            return "MAP 输出段大小超出范围。";
+        if (!n)
             continue;
         if (++count <= 500)
             out << m.captured(1).leftJustified(28) << " 0x" << m.captured(2).toUpper().rightJustified(12, '0')
@@ -40,15 +44,14 @@ QString mapReport(const QByteArray &text) {
     return report;
 }
 QString elfReport(const QByteArray &bytes) {
-    const QString invalid = "ELF 头或节表无效。";
-    if (bytes.size() < 52 ||
-        !bytes.startsWith("\x7f"
-                          "ELF") ||
-        (bytes[4] != 1 && bytes[4] != 2) || (bytes[5] != 1 && bytes[5] != 2))
-        return invalid;
+    if (bytes.size() < 16 || !bytes.startsWith("\x7f" "ELF"))
+        return "无法识别 ELF 文件头，请选择编译生成的 ELF 或 AXF 文件。";
+    if ((bytes[4] != 1 && bytes[4] != 2) || (bytes[5] != 1 && bytes[5] != 2))
+        return "不支持的 ELF 位宽或字节序。";
     const bool big = bytes[5] == 2, is64 = bytes[4] == 2;
-    if (is64 && bytes.size() < 64)
-        return invalid;
+    const quint64 len = quint64(bytes.size()), headerSize = is64 ? 64 : 52;
+    if (len < headerSize)
+        return "ELF 文件头不完整，请检查文件是否被截断。";
     auto read = [&](quint64 at, int n) -> quint64 {
         quint64 val = 0;
         for (int j = 0; j < n; ++j)
@@ -56,15 +59,33 @@ QString elfReport(const QByteArray &bytes) {
         return val;
     };
     const int word = is64 ? 8 : 4;
-    auto sh = read(is64 ? 40 : 32, word), width = read(is64 ? 58 : 46, 2), count = read(is64 ? 60 : 48, 2),
-         strings = read(is64 ? 62 : 50, 2);
-    auto len = quint64(bytes.size());
-    if (width < (is64 ? 64u : 40u) || strings >= count || sh >= len || width * count > len - sh)
-        return invalid;
-    auto namesHdr = sh + strings * width;
-    auto names = read(namesHdr + 8 + 3 * word, word), size = read(namesHdr + 8 + 4 * word, word);
-    if (names >= len || size > len - names)
-        return invalid;
+    // Elf{32,64}_Shdr 中，flags、addr、offset、size 各占一个字，随后的 link 固定为 4 字节。
+    const int shOffset = 8 + 2 * word, shSize = shOffset + word, shLink = shSize + word;
+    const auto sh = read(is64 ? 40 : 32, word), width = read(is64 ? 58 : 46, 2);
+    auto count = read(is64 ? 60 : 48, 2), strings = read(is64 ? 62 : 50, 2);
+    const auto inFile = [len](quint64 pos, quint64 size) { return pos <= len && size <= len - pos; };
+    if (!sh && !count)
+        return "此 ELF 没有节表，无法按节统计空间。请使用保留节表的 ELF 或对应的 MAP 文件。";
+    if (sh < headerSize || width < (is64 ? 64u : 40u) || !inFile(sh, width))
+        return "ELF 节表位置或表项长度无效。";
+    // 扩展编号保存在第 0 项。先验证首项，再以除法检查完整范围，避免乘法溢出。
+    if (!count)
+        count = read(sh + shSize, word);
+    if (strings == 0xffff)
+        strings = read(sh + shLink, 4);
+    if (!count || count > (len - sh) / width)
+        return "ELF 节表不完整，请检查文件大小和节数。";
+    if (strings >= count)
+        return "ELF 节名字符串表索引超出范围。";
+    quint64 names = 0, size = 0;
+    if (strings) {
+        const auto namesHdr = sh + strings * width;
+        names = read(namesHdr + shOffset, word);
+        size = read(namesHdr + shSize, word);
+        if (read(namesHdr + 4, 4) != 3 || !inFile(names, size) ||
+            (size && (bytes.at(qsizetype(names)) || bytes.at(qsizetype(names + size - 1)))))
+            return "ELF 节名字符串表无效或不完整。";
+    }
     QString report;
     QTextStream out(&report);
     out << (is64 ? "ELF64" : "ELF32") << (big ? "  大端" : "  小端") << "   入口 0x"
@@ -72,22 +93,34 @@ QString elfReport(const QByteArray &bytes) {
     quint64 used = 0, zi = 0;
     int sections = 0;
     out << "已分配节                    地址              大小 (B)\n";
-    for (quint64 i = 0; i < count; ++i) {
-        auto row = sh + i * width;
-        if (!(read(row + 8, word) & 2))
+    for (quint64 i = 1; i < count; ++i) {
+        const auto row = sh + i * width;
+        if (!(read(row + 8, word) & 2)) // SHF_ALLOC
             continue;
-        auto off = read(row, 4), n = read(row + 8 + 4 * word, word), addr = read(row + 8 + word, word);
+        const auto n = read(row + shSize, word);
         if (!n)
             continue;
-        if (off >= size || n > std::numeric_limits<quint64>::max() - used)
-            return invalid;
+        const bool noBits = read(row + 4, 4) == 8; // SHT_NOBITS (.bss) 不占文件数据
+        if (!noBits && !inFile(read(row + shOffset, word), n))
+            return QString("ELF 第 %1 节的数据超出文件范围。").arg(i);
+        if (n > std::numeric_limits<quint64>::max() - used)
+            return "ELF 分配节总大小溢出。";
+        const auto off = read(row, 4);
+        if (strings && off && off >= size)
+            return QString("ELF 第 %1 节的名称偏移无效。").arg(i);
         if (++sections <= 500) {
-            QByteArray name = bytes.mid(qsizetype(names + off), qsizetype(qMin<quint64>(size - off, 128)));
-            out << QString::fromUtf8(name.constData()).leftJustified(27) << " 0x" << hx(addr, word * 2)
+            QString name;
+            if (strings && off) {
+                const auto raw = bytes.mid(qsizetype(names + off), qsizetype(qMin<quint64>(size - off, 128)));
+                name = QString::fromUtf8(raw.constData());
+            }
+            if (name.isEmpty())
+                name = QString("#%1").arg(i);
+            out << name.leftJustified(27) << " 0x" << hx(read(row + 8 + word, word), word * 2)
                 << "      " << n << "\n";
         }
         used += n;
-        if (read(row + 4, 4) == 8)
+        if (noBits)
             zi += n;
     }
     out << "\n分配节合计 " << used << " B    其中 NOBITS " << zi << " B    文件映像中的分配节 " << used - zi
@@ -107,11 +140,12 @@ class SymbolPage final : public QWidget {
             warn(this, "无法打开或文件超过 64 MiB。");
             return;
         }
-        auto bytes = file.readAll();
-        output->setPlainText(bytes.startsWith("\x7f"
-                                              "ELF")
-                                 ? elfReport(bytes)
-                                 : mapReport(bytes));
+        const auto bytes = file.readAll();
+        if (file.error() != QFileDevice::NoError || bytes.size() != file.size())
+            return warn(this, "读取不完整，请等待编译结束后重试。");
+        const auto ext = QFileInfo(file).suffix().toLower();
+        const bool elf = bytes.startsWith("\x7f" "ELF") || ext == "elf" || ext == "axf";
+        output->setPlainText(elf ? elfReport(bytes) : mapReport(bytes));
     }
     void locate() {
         if (runner->state() != QProcess::NotRunning)
@@ -319,12 +353,50 @@ public:
     }
 };
 class TracePage final : public QWidget {
+    QPlainTextEdit *log = terminal();
+    QStringDecoder utf8{QStringDecoder::Utf8};
+    bool previousCR = false;
+
+    void appendText(QString text) {
+        if (text.isEmpty())
+            return;
+        // Qt 会将单独的 CR 也显示为换行。跨包的 CRLF 只能换一次行。
+        if (previousCR && text.startsWith('\n'))
+            text.remove(0, 1);
+        previousCR = text.endsWith('\r');
+        if (!text.isEmpty()) {
+            log->moveCursor(QTextCursor::End);
+            log->insertPlainText(text);
+        }
+    }
+    void finishText() {
+        // Qt 6.5 没有 finalize()。追加一个 ASCII 边界，仅显示未完成序列的替换字符。
+        QString tail = utf8(QByteArrayView(" ", 1));
+        if (tail.endsWith(' '))
+            tail.chop(1);
+        appendText(tail);
+        utf8.resetState();
+        previousCR = false;
+    }
+    void trimLog() {
+        // 持续输出且不换行时，maximumBlockCount 无法限制单行的长度。
+        constexpr int keep = 1024 * 1024;
+        auto *doc = log->document();
+        int excess = doc->characterCount() - 1 - keep;
+        if (excess <= 65536)
+            return;
+        if (doc->characterAt(excess).isLowSurrogate())
+            ++excess;
+        QTextCursor cursor(doc);
+        cursor.setPosition(excess, QTextCursor::KeepAnchor);
+        cursor.removeSelectedText();
+    }
+
 public:
     explicit TracePage(ToolsPanel *tools) {
         auto *box = new QVBoxLayout(this);
         auto *socket = new QTcpSocket(this);
         auto *port = integer(1, 65535, 19021);
-        auto *log = terminal();
         auto *state = new QLabel("未连接");
         auto *mode = choices({"UTF-8", "HEX"});
         log->setMaximumBlockCount(4000);
@@ -340,7 +412,11 @@ public:
                             true));
         box->addWidget(log, 1);
         box->addLayout(
-            line({action("清空", [=] { log->clear(); }),
+            line({action("清空", [this] {
+                      utf8.resetState();
+                      previousCR = false;
+                      log->clear();
+                  }),
                   action("保存日志",
                          [=] {
                              writeFile(this, QFileDialog::getSaveFileName(window(), "保存日志", "trace.log"),
@@ -349,17 +425,29 @@ public:
                  true));
         connect(socket, &QTcpSocket::connected, this, [=] { state->setText("已连接"); });
         connect(socket, &QTcpSocket::connected, tools, [=] { emit tools->traceData(socket->peerPort(), {}); });
-        connect(socket, &QTcpSocket::disconnected, this, [=] { state->setText("已断开"); });
-        connect(socket, &QTcpSocket::errorOccurred, this,
-                [=] { log->appendPlainText(socket->errorString()); });
+        connect(mode, &QComboBox::currentIndexChanged, this, [this](int index) {
+            finishText();
+            if (index == 0 && log->document()->lastBlock().length() > 1)
+                appendText("\n");
+        });
+        connect(socket, &QTcpSocket::disconnected, this, [this, state] {
+            finishText();
+            state->setText("已断开");
+        });
+        connect(socket, &QTcpSocket::errorOccurred, this, [this, socket](QAbstractSocket::SocketError error) {
+            if (error != QAbstractSocket::RemoteHostClosedError) {
+                finishText();
+                log->appendPlainText(socket->errorString());
+            }
+        });
         connect(socket, &QTcpSocket::readyRead, this, [=] {
             const auto bytes = socket->readAll();
             emit tools->traceData(socket->peerPort(), bytes);
-            log->moveCursor(QTextCursor::End);
             if (mode->currentIndex())
                 log->appendPlainText(bytes.toHex(' ').toUpper());
             else
-                log->insertPlainText(QString::fromUtf8(bytes));
+                appendText(utf8(bytes));
+            trimLog();
         });
     }
 };

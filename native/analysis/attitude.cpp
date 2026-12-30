@@ -49,7 +49,7 @@ QQuaternion Orientation::shown() const {
     return relative ? reference.conjugated() * raw : raw;
 }
 
-bool Orientation::feed(qint64 ms, const QMap<QString, double> &values) {
+bool Orientation::feed(double ms, const QMap<QString, double> &values) {
     const bool custom =
         std::any_of(mapping.begin(), mapping.end(), [](const QString &s) { return !s.isEmpty(); });
     QMap<QString, double> v;

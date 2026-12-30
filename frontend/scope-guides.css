@@ -1,9 +1,8 @@
 /* 虚线的命中区比线条宽，空白区域仍交给画布处理取样、平移和缩放。 */
 #scope {
     --guide-t: var(--mint);
-    --guide-y: #ffbc75;
+    --guide-y: var(--amber);
 }
-.light #scope { --guide-y: #ad5109; }
 #scopeTriggerStatus {
     position:absolute; top:2px; left:58px;
     height:20px; padding:0 7px; font-size:11px;
@@ -55,8 +54,9 @@
     width: 22px;
     height: 18px;
     border: 1px solid currentColor;
-    border-radius: 5px;
-    background: var(--panel);
+    border-radius: 6px;
+    background: var(--surface-raised);
+    box-shadow: var(--control-shadow);
     font: 600 12px/1 var(--mono);
     transition: background 120ms, box-shadow 120ms;
     outline: none;
@@ -84,7 +84,7 @@
     align-items: center;
     gap: 2px 10px;
     flex: none;
-    height: 76px;
+    height: 72px;
     padding: 6px 14px;
     border-top: 1px solid var(--edge);
     font: 13px/1.2 var(--mono);
@@ -110,7 +110,6 @@
 @container (max-width:450px) {
     #scope .bar { gap: 2px; padding-inline: 6px; }
     #scope .bar .quiet { padding-inline: 4px; }
-    #scope .bar h2 i { display: none; }
     #scopeMeasure { font-size: 11px; padding-inline: 6px; column-gap: 4px; }
     #scopeMeasure > div { gap: 2px; }
     #guideChannel { padding-inline: 1px; }

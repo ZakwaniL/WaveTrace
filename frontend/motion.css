@@ -5,10 +5,10 @@ button {
                 border-color 130ms, box-shadow 150ms;
 }
 button:active:not(:disabled) {
-    transform: translateY(1px) scale(.96);
+    transform: translateY(1px) scale(.975);
     transition-duration: 65ms;
 }
-button.icon:active:not(:disabled) { transform: scale(.89); }
+button.icon:active:not(:disabled) { transform: scale(.93); }
 button.primary:hover:not(:disabled):not(:active) {
     box-shadow: 0 3px 9px color-mix(in srgb, var(--mint) 19%, transparent);
 }
@@ -35,19 +35,22 @@ nav, #pinList, #terminal .switch { position: relative; isolation: isolate; }
     transition: transform 220ms var(--move-ease), width 175ms var(--move-ease);
     border-radius: 7px; background: var(--chip);
 }
-nav[data-slide]::after { border-radius: 10px; }
+:is(nav,#pinList)[data-slide]::after { border-radius: 10px; background:var(--rail-selection); }
 nav[data-slide]::after, #pinList[data-slide]::after { transition-property:transform; }
 :is(nav, #pinList)[data-slide]::before {
     width: 3px; height: calc(var(--pick-h) * .42); border-radius: 0 3px 3px 0;
     background: var(--mint); transform: translateY(calc(var(--pick-y) + var(--pick-h) * .29));
 }
 nav[data-slide] button.chosen::before, #pinList button.chosen::before { display: none; }
-#terminal .switch[data-slide]::after { border-radius: 4px; transition-duration: 170ms; }
-.light #terminal .switch[data-slide]::after { background: var(--panel); box-shadow: 0 1px 3px #152b451a; }
+#terminal .switch[data-slide]::after {
+    border-radius: 5px; transition-duration: 170ms; background: var(--surface-raised);
+    box-shadow: var(--control-shadow);
+}
 :root [data-slide] > button:is(.on,.chosen), :root [data-slide] > button:is(.on,.chosen):hover:not(:disabled),
 #terminal .switch[data-slide] button.on {
     background: transparent; border-color: transparent; box-shadow: none; color: var(--mint);
 }
+#terminal .switch[data-slide] button.on { color:var(--text); font-weight:600; }
 :root [data-slide] > button:is(.on,.chosen):focus-visible { outline: 2px solid var(--focus); }
 #designMenu, #aboutPanel, #updatePanel, .flyout, dialog[open] { animation: openMenu 145ms var(--move-ease); }
 @keyframes openMenu { from { opacity: 0; transform: translateY(-4px); } }
@@ -55,7 +58,6 @@ nav[data-slide] button.chosen::before, #pinList button.chosen::before { display:
     display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between;
     gap: 6px; padding: 12px 2px 0; font-size: 13px; cursor: pointer;
 }
-#motion { accent-color: var(--mint); width: 16px; height: 16px; cursor: pointer; }
 
 /* 小窗口仍保留分轨按钮。 */
 #scope { container-type: inline-size; }

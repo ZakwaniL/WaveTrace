@@ -35,7 +35,7 @@ public:
     void showPage(int group, int tab = 0);
     void focusFrame(quint64 id);
     void appendEvent(const Event &event);
-    void sample(qint64 time, quint64 id, const QMap<QString, double> &values);
+    void sample(double time, quint64 id, quint64 batch, const QMap<QString, double> &values);
     void clear();
 
 signals:
@@ -104,8 +104,8 @@ private:
     QJsonObject lastState, lastSpectrum;
     // 先按原始类型缓存，等到页面需要刷新时才格式化文本、HEX 和 JSON。
     struct Sample {
-        qint64 time;
-        quint64 id;
+        double time;
+        quint64 id, batch;
         QMap<QString, double> values;
     };
     struct Preview {

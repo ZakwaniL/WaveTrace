@@ -16,7 +16,7 @@ struct Orientation {
     QQuaternion raw, reference;
     QVector3D rpy;
     QElapsedTimer arrival;
-    qint64 last = 0;
+    double last = 0;
     double blend = .04;
     bool radians = false, mps = false, relative = false;
     std::array<QString, 6> mapping;
@@ -24,7 +24,7 @@ struct Orientation {
     void clear();
     QString source() const;
     QQuaternion shown() const;
-    bool feed(qint64 ms, const QMap<QString, double> &values);
+    bool feed(double ms, const QMap<QString, double> &values);
 };
 
 struct AxisView : QWidget {

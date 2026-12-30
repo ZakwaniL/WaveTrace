@@ -68,7 +68,8 @@ double Scope::right() const {
 }
 
 double Scope::left() const {
-    return right() - span;
+    const auto stop = right();
+    return dataSet().snapBoundary(stop - span, stop);
 }
 
 void Scope::clampEnd() {
@@ -91,21 +92,104 @@ void Scope::freeze() {
     }
 }
 
-void Scope::freezeTrigger(double start, double stop, const Sample &trigger, bool limited) {
+void Scope::freezeTrigger(double start, double stop, const Sample &trigger, bool limited, Link link, bool repeat) {
     if (paused)
         return;
-    frozen.names = live->names;
     auto first = live->beginAt(start);
     const auto last = std::upper_bound(first, live->samples.cend(), stop,
                                       [](double t, const Sample &s) { return t < s.ms; });
-    frozen.samples.assign(first, last);
-    if (frozen.samples.empty())
+    if (first == last)
         return;
-    capture = Capture{start, stop, trigger, limited};
+    const auto count = last - first;
+    while (!captures.empty() && (captures.size() >= 8 || archivedSamples + count > 240000)) {
+        archivedSamples -= qsizetype(captures.front().data.samples.size());
+        captures.pop_front();
+    }
+    Saved saved{{start, stop, trigger, limited, std::move(link)}, {}};
+    saved.data.names = live->names;
+    saved.data.clockLabel = live->clockLabel;
+    saved.data.samples.assign(first, last);
+    archivedSamples += count;
+    captures.push_back(std::move(saved));
+    if (!repeat)
+        openCapture(trigger.id);
+}
+
+void Scope::clearCaptures() {
+    if (capture)
+        resume();
+    captures.clear();
+    archivedSamples = 0;
+}
+
+bool Scope::openCapture(quint64 frame) {
+    auto it = std::find_if(captures.rbegin(), captures.rend(),
+                           [frame](const Saved &s) { return s.info.trigger.id == frame; });
+    if (it == captures.rend())
+        return false;
+    browsing.reset();
+    capture = it->info;
+    frozen = it->data;
     paused = true;
     resetView();
     if (change)
         change();
+    return true;
+}
+
+QJsonObject Scope::Link::describe(bool payload) const {
+    QJsonObject item{{"frame", qint64(id)}, {"batch", qint64(batch)}, {"anchor", qint64(anchor)},
+                     {"hostMs", hostMs}, {"ms", ms}, {"size", size}, {"truncated", bytes.size() < size}};
+    if (payload) {
+        item["note"] = note;
+        item["hex"] = QString::fromLatin1(bytes.toHex(' '));
+    }
+    return item;
+}
+
+QJsonArray Scope::historyItems() const {
+    QJsonArray result;
+    for (const auto &saved : captures) {
+        auto item = saved.info.link.describe();
+        item["start"] = saved.info.start;
+        item["end"] = saved.info.end;
+        item["limited"] = saved.info.limited;
+        item["count"] = qint64(saved.data.samples.size());
+        item["selected"] = capture && capture->trigger.id == saved.info.trigger.id;
+        result.append(item);
+    }
+    return result;
+}
+
+QJsonObject Scope::details(quint64 frame, bool payload) const {
+    for (const auto &fault : faults)
+        if (fault.id == frame) {
+            auto result = fault.describe(payload);
+            result["kind"] = "error";
+            return result;
+        }
+    for (const auto &saved : captures)
+        if (saved.info.trigger.id == frame) {
+            auto result = saved.info.link.describe(payload);
+            result["kind"] = "capture";
+            return result;
+        }
+    auto lookup = [frame](const History &history) {
+        for (auto it = history.samples.crbegin(); it != history.samples.crend(); ++it)
+            if (it->id == frame)
+                return QJsonObject{{"frame", qint64(it->id)}, {"batch", qint64(it->batch)},
+                                   {"kind", "sample"}, {"ms", it->ms}, {"hostMs", it->hostMs}};
+        return QJsonObject{};
+    };
+    auto result = lookup(dataSet());
+    if (result.isEmpty() && browsing)
+        result = lookup(frozen);
+    if (result.isEmpty() && paused)
+        result = lookup(*live);
+    // 快照中的非触发帧也可能已被实时缓存淘汰，仍可通过它定位原始接收批次。
+    for (auto it = captures.crbegin(); result.isEmpty() && it != captures.crend(); ++it)
+        result = lookup(it->data);
+    return result;
 }
 
 void Scope::resetView() {
@@ -141,7 +225,7 @@ void Scope::resume() {
         change();
 }
 
-void Scope::locate(quint64 id) {
+bool Scope::locate(quint64 id) {
     auto find = [id](const Samples &samples) -> std::optional<Sample> {
         auto it =
             std::find_if(samples.crbegin(), samples.crend(), [id](const Sample &s) { return s.id == id; });
@@ -152,10 +236,19 @@ void Scope::locate(quint64 id) {
     auto sample = paused ? find(frozen.samples) : std::optional<Sample>{};
     if (sample) {
         returnToCapture();
-    } else {
+    } else if (!browsing || !(sample = find(browsing->samples))) {
         sample = find(live->samples);
-        if (!sample)
-            return;
+        if (!sample) {
+            for (auto it = captures.crbegin(); it != captures.crend(); ++it) {
+                sample = find(it->data.samples);
+                if (sample) {
+                    openCapture(it->info.trigger.id);
+                    a = sample;
+                    return true;
+                }
+            }
+            return false;
+        }
         if (capture) {
             browsing = *live;
             resetView();
@@ -171,18 +264,23 @@ void Scope::locate(quint64 id) {
         end = a->ms + span * .5;
         clampEnd();
     }
+    return true;
 }
 
 QByteArray Scope::csv() const {
     const auto &h = dataSet();
     QByteArray out("timestamp_iso,unix_ms,frame_id");
+    if (!h.clockLabel.isEmpty())
+        out += ",sample_ms";
     for (const auto &name : h.names)
         if (!hidden.contains(name))
             out += ',' + csvName(name);
     out += "\r\n";
     for (auto it = h.beginAt(left()); it != h.samples.end() && it->ms <= right(); ++it) {
-        out += QDateTime::fromMSecsSinceEpoch(it->ms).toUTC().toString(Qt::ISODateWithMs).toUtf8();
-        out += ',' + QByteArray::number(it->ms) + ',' + QByteArray::number(it->id);
+        out += QDateTime::fromMSecsSinceEpoch(it->hostMs).toUTC().toString(Qt::ISODateWithMs).toUtf8();
+        out += ',' + QByteArray::number(it->hostMs) + ',' + QByteArray::number(it->id);
+        if (!h.clockLabel.isEmpty())
+            out += ',' + QByteArray::number(it->ms, 'g', 17);
         for (int i = 0; i < h.names.size(); ++i)
             if (!hidden.contains(h.names[i])) {
                 out += ',';
@@ -350,13 +448,17 @@ void Scope::renderPlot(QPainter &p, QSize target) {
         p.restore();
     }
     p.setPen(dim);
+    const auto stamp = [&](double t) {
+        return h.clockLabel.isEmpty() ? QDateTime::fromMSecsSinceEpoch(qint64(t)).toString("HH:mm:ss.zzz")
+                                      : h.clockLabel + "  " + number(t, 9) + " ms";
+    };
     QString desc = QString("%1   ·   %2 s   ·   %3")
                        .arg(viewingCapture() ? "触发冻结" : paused ? "已冻结" : "实时", number(span / 1000.),
-                            QDateTime::fromMSecsSinceEpoch(qint64(stop)).toString("HH:mm:ss.zzz"));
+                            stamp(stop));
     if (current)
         desc += QString("    #%1   %2")
                     .arg(current->id)
-                    .arg(QDateTime::fromMSecsSinceEpoch(current->ms).toString("HH:mm:ss.zzz"));
+                    .arg(stamp(current->ms));
     if (a && b) {
         desc += "    Δt " + number(double(b->ms) - a->ms) + " ms";
         for (int i = 0; i < h.names.size(); ++i)

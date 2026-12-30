@@ -20,16 +20,13 @@
     overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
 .angle-row {
-    --ink: #ff8774;
+    --ink: var(--red);
     display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center;
     margin-inline: 5%; column-gap: 4%; row-gap: 3px; font-size: 12px;
 }
 .angle-row + .angle-row { border-top: 1px solid var(--edge); }
-.angle-row[data-angle="pitch"] { --ink: #46dfab; }
-.angle-row[data-angle="yaw"] { --ink: #62beff; }
-.light .angle-row[data-angle="roll"] { --ink: #af302c; }
-.light .angle-row[data-angle="pitch"] { --ink: #046c57; }
-.light .angle-row[data-angle="yaw"] { --ink: #1458ad; }
+.angle-row[data-angle="pitch"] { --ink: var(--success); }
+.angle-row[data-angle="yaw"] { --ink: var(--mint); }
 .angle-field { display: flex; align-items: center; color: var(--hint); height: 22px; }
 .angle-field b { margin-right: auto; font-weight: 600; color: var(--ink); }
 .angle-field input {
@@ -43,7 +40,8 @@
     cursor: grab; touch-action: none; border-radius: 50%;
     background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
-.angle-dial:hover, .angle-dial:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.angle-dial:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.angle-dial:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .angle-dial:active { cursor: grabbing; }
 .angle-dial::before {
     content: ""; position: absolute; inset: 2px; border-radius: 50%;

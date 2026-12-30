@@ -10,8 +10,10 @@ class AnalysisPanel final : public QWidget {
 public:
     explicit AnalysisPanel(QWidget *parent = nullptr);
     ~AnalysisPanel() override;
-    // 入参是采样毫秒时间和会话内帧号。时间相同的帧仍独立保存。
-    void addSample(qint64 timeMs, quint64 id, const QMap<QString, double> &values);
+    // 返回波形、姿态和 FFT 共用的采样毫秒坐标，无效设备时戳返回 NaN。
+    double addSample(qint64 timeMs, quint64 id, const QMap<QString, double> &values, quint64 batch = 0,
+                     const QByteArray &bytes = {}, const QString &note = {});
+    void addDecodeError(qint64 timeMs, quint64 id, quint64 batch, const QByteArray &bytes, const QString &note);
     void setReplayMode(bool replay);
     void advanceReplayTime(qint64 timeMs);
     void finishPendingCapture();
@@ -20,15 +22,20 @@ public:
     QJsonObject orientationSettings() const;
     QJsonObject scopeMetrics() const;
     QJsonObject scopeTriggerState() const;
+    QJsonObject clockState() const;
+    QJsonObject timeline() const;
+    QJsonObject frameInfo(quint64 id, bool payload = false) const;
+    QJsonObject scopeCommand(const QJsonObject &request);
     void refreshSpectrum();
     QJsonObject spectrumState();
     void setSpectrumChannel(const QString &name);
     void setSpectrumPaused(bool paused);
     QJsonObject settings() const;
     void setSettings(const QJsonObject &settings);
-    void selectFrame(quint64 id);
+    bool selectFrame(quint64 id);
 
 signals:
+    void samplingChanged();
     void frameSelected(quint64 id);
     void alarm(quint64 id, const QString &message);
 

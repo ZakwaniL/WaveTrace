@@ -1,5 +1,134 @@
 # WaveTrace CLI 接口参考
 
+## 1.5.0 新增命令
+
+[Modbus 联调](#modbus-联调) · [采样时基、触发与关联报文](#采样时基触发与关联报文) · [录制与回放](#录制与回放) · [HTTP 集合执行](#http-集合执行)
+
+### Modbus 联调
+
+命令带 `-` 时从标准输入读取 UTF-8 JSON 对象。使用 `-w` 指定窗口。`settings modbus` 的 `native.runtime` 包含运行状态。也可以使用 `call -`，传入 `type` 为 `modbus`、`action` 为下表子命令名的对象。
+
+| 命令 | 用法 |
+| --- | --- |
+| `modbus start -` | 启动模拟从站。必填 `transport` 为 `tcp` 或 `rtu`。默认 `unit` 为 1。TCP 默认 `bind` 为 `127.0.0.1`，可显式选 `0.0.0.0`，默认 `port` 为 1502。RTU 使用当前已连接的 8 位串口。也可传入下列 set 字段。 |
+| `modbus set -` | 修改从站 `delayMs`（0–60000）或 `dropEvery`（0–10000，0 关闭，1 全部丢弃）。用 `area`、`address` 与 `values` 写入模拟值。区域可选 `coils`、`discrete`、`holding`、`input`。一次最多 2000 个值。 |
+| `modbus read -` | 读取本地模拟区。指定 `area`，可选零基 `address` 和 `count`，默认从 0 读 1 个值。 |
+| `modbus request -` | 经已连接的串口或 TCP 发送主站请求，需 `transport`（`rtu`、`ascii` 或 `tcp`）。指定 `unit`、十进制 `function`、零基 `address` 和 `count`。写操作必须明确 `confirm` 为 true。5、6 使用 `value`，15、16 使用 `values`，22、23 使用与主站表单一致的 `args` 数组替代地址等参数。 |
+| `modbus poll -` | 循环读取，参数同 request，仅允许 1–4。周期 `periodMs` 和单次超时 `timeoutMs` 均为 100–60000 ms，默认 1000。 |
+| `modbus status` | 读取 `slave`、`polling`、`pending`、`last`、`stations`。主站命令受理后异步等待，检查 `last.state` 是否为 `ok`、`exception` 或 `timeout`。允许控制时读数在 `last.values`，只读状态和设置快照均隐藏应答正文。 |
+| `modbus stop` / `modbus clear` | stop 停止该窗口的轮询、挂起请求及模拟从站，保留已有连接和模拟值。clear 清空站点统计。 |
+
+在 PowerShell 中以两个独立窗口进行本机联调。建立 TCP 连接后，等 `status` 的 `ready` 变为 true 再发送请求。
+
+```powershell
+$sim = (WaveTrace-cli new | ConvertFrom-Json).window
+$master = (WaveTrace-cli new | ConvertFrom-Json).window
+'{"transport":"tcp","unit":1,"port":1502,"area":"holding","address":0,"values":[35,78]}' | WaveTrace-cli -w $sim modbus start -
+'{"type":"channel","source":"tcp","action":"connect","config":{"host":"127.0.0.1","port":1502}}' | WaveTrace-cli -w $master call -
+WaveTrace-cli -w $master status
+'{"transport":"tcp","unit":1,"function":3,"address":0,"count":2,"periodMs":500,"timeoutMs":300}' | WaveTrace-cli -w $master modbus poll -
+WaveTrace-cli -w $master modbus status
+WaveTrace-cli -w $master modbus stop
+WaveTrace-cli -w $sim modbus stop
+```
+
+### 采样时基、触发与关联报文
+
+用 `settings scope` 读取 `tools.scope.native`。其中 `timebase` 包含时基、单位、跳过的样本数和原因，`measurements.channels` 包含频率、周期和占空比。用 `call -` 每次传入一个对象。以下命令都作用于指定窗口。
+
+```json
+{"type":"scope","action":"timebase","mode":"device","field":"ts","unit":"us"}
+```
+
+`mode` 还支持 `host` 与 `fixed`。固定采样率时传 `rate`，范围 0.001 到 100000000 Hz。设备时间戳单位支持 `s`、`ms`、`us` 和 `ns`。切换时基将重置采样和快照。终端与原始录制时间不变。
+
+```json
+{"type":"scope","action":"trigger","field":"A","mode":3,"level":1,"hysteresis":0.1,"pre":20,"post":10,"hold":true,"repeat":true,"holdoff":100}
+```
+
+`mode` 为 0 关闭、1 低于阈值、2 高于阈值、3 上升沿、4 下降沿或 5 双边沿。`hold` 决定是否保存触发快照，默认为 true。`repeat` 启用连续捕获，要求 `hold` 为 true。前后窗口 `pre`、`post` 各为 0 至 60000 ms，不可同时为零。连续触发最短间隔 `holdoff` 为 10 至 60000 ms。
+
+| `action` | 操作 |
+| --- | --- |
+| `status` | 返回 `timebase`、`sampleCount`、`cursorFrame`、`triggerState`、`captures` 和 `errors` |
+| `capture` | 指定快照的触发帧号 `frame`，省略时选择最近一次 |
+| `locate` | 以 `frame` 定位波形，解码异常关联到相邻采样 `anchor` |
+| `frame` | 按 `frame` 查主机时间 `hostMs`、采样坐标 `ms` 和原始批次号 `batch`。显式传 `"payload":true` 可读解码帧 HEX 和说明，最多预览前 4096 B。超出时 `truncated` 为 true |
+| `return` | 恢复当前触发快照及触发游标 |
+| `resume` | 回到采集并恢复布防 |
+| `clearCaptures` | 清除快照，不清空收发记录 |
+
+帧号由会话分配，标记和收发记录都占用编号。请读取 `captures[].frame` 或 `errors[].frame`，不要用累计采样数推算。
+
+### 录制与回放
+
+`playback status` 和 `settings playback` 可只读查询。其余命令需要允许操作。文件参数须为本机 `.wtr` 绝对路径，录制和导出只新建文件。请显式指定窗口，尤其是同时运行主从端时。
+
+| 命令 | 作用 |
+| --- | --- |
+| `playback record PATH [size MiB\|time 秒\|none]` | 在已连接的数据源上开始录制。按大小 1–4096 MiB，按时间 1–86400 秒，`none` 关闭分卷。省略时沿用页面设置。 |
+| `playback stop` | 排空写入队列，保存协议尾部状态并写完分卷索引。 |
+| `playback open PATH` | 断开设备后打开首卷或指定分卷。回放期间禁止发送。 |
+| `playback seek N` | 跳至第 N 条事件。第一条为 1，0 表示回到第一条之前。 |
+| `playback time MS` | 按首条事件起算的非负毫秒数定位。超过结尾时停在最后一条。 |
+| `playback play`、`playback pause`、`playback exit` | 播放、暂停或退出回放。 |
+| `playback export PATH START END` | 导出指定范围，包括两端，允许跨卷。播放中导出会暂停。 |
+
+`position`、`total` 表示当前位置和事件总数，`indexed` 表示是否启用时间索引，`volume`、`volumes` 表示当前卷和卷数。`timestamp`、`firstTime`、`lastTime` 使用 Unix 毫秒，`offsetMs` 为当前位置距第一条的毫秒数。`interrupted` 表示此次录制中断后已保存此前分卷，`tailPendingBytes` 是分卷录制末尾未完成帧的字节数。状态快照不包含本机文件路径或报文内容。`call -` 不接受文件操作。
+
+```powershell
+# $id 为已连接设备的独立窗口。两个输出路径须未被占用。
+WaveTrace-cli -w $id playback record "D:\Lab\bench.wtr" time 300
+# 等待收发数据后再停止
+WaveTrace-cli -w $id playback stop
+WaveTrace-cli -w $id disconnect
+WaveTrace-cli -w $id playback open "D:\Lab\bench.wtr"
+WaveTrace-cli -w $id playback time 1500
+WaveTrace-cli -w $id playback status
+# 录制至少 20 条事件后，另存第 10 到第 20 条
+WaveTrace-cli -w $id playback export "D:\Lab\clip.wtr" 10 20
+WaveTrace-cli -w $id playback exit
+```
+
+### HTTP 集合执行
+
+先运行 `WaveTrace-cli -w ID http collection --dry-run FILE` 检查集合。预检需要已打开的 WaveTrace 窗口，只读取输入并检查参数，不执行脚本，也不会向目标地址发出请求。返回 `dryRun: true`、`executed: 0`、轮数和请求总数。`items` 按执行顺序列出方法、关键标记和是否含脚本，不输出地址、变量、文件、脚本正文或请求名称。
+
+预检可以发现无效附件、重复请求头和静态 JSON 错误。没有脚本时还会检查各轮变量能否展开。脚本动态生成的值、断言和服务端响应需要实际运行才能验证。预检不会保证请求执行成功，也不能回滚已发出的请求。
+
+用 `WaveTrace-cli -w ID http collection FILE` 执行 UTF-8 JSON 文件。将文件名换为 `-` 即可从标准输入读取。这个命令会真正发送请求，执行集合中启用的请求前脚本和响应后测试。请只运行可信集合，并先核对写入操作。编辑器里的认证信息和临时变量不会自动带入。
+
+- 输入可以是从 HTTP 调试导出的 Postman Collection v2.1 文件、WaveTrace 请求数组，或含有 `items` 的对象。也可在对象的 `collection` 字段传入 Postman 集合，配合 `variables` 和 `rows` 使用。
+- `items` 每个元素采用 [HTTP 调试](#http-调试) 中的请求格式。使用 `preScript`、`testScript` 编写脚本。将关键步骤标为 `"critical":true`，即使全局允许继续，该步失败后也会停止。上传文件须在 WaveTrace 请求中内联文件名和 Base64 数据。
+- `variables` 是本次运行的环境，脚本可用 `pm.environment.set` 给后续请求传值。`rows` 每行按顺序跑完整套请求，行变量临时覆盖同名环境变量。长设备编号请用字符串。原文件和展开后的集合各限 512 KiB，最多 80 个请求、100 轮、合计 500 次。
+- 默认 `stopOnFailure` 为 true。脚本或断言失败、网络错误、响应截断、HTTP 状态码不在 200–399 范围内均判为失败。请求前断言失败时不会发出该步请求。CLI 中断后不会继续派发下一步。
+
+将下方 JSON 保存为 `check.json`，把 `base` 和路径换成自己的测试服务地址。
+
+```json
+{
+  "variables": {"base": "http://127.0.0.1:8080"},
+  "rows": [{"id":"000123"}, {"id":"9007199254740993"}],
+  "items": [{
+    "name": "读取设备信息",
+    "method": "GET",
+    "url": "{{base}}/device/{{id}}",
+    "critical": true,
+    "testScript": "pm.test('设备在线', () => pm.response.to.have.status(200))"
+  }]
+}
+```
+
+```powershell
+WaveTrace-cli -w $id http collection --dry-run check.json
+if ($LASTEXITCODE -eq 0) {
+    WaveTrace-cli -w $id http collection check.json > report.json
+}
+$LASTEXITCODE
+```
+
+全部通过时退出码为 0。输入无效、无法连接或测试失败时返回 1。报告含 `total`、`executed`、`passed`、`failed`、`skipped` 和 `stopped`。逐条查看 `results[].tests` 中的阶段、名称、结果和错误。报告不附带报文正文或认证头。脚本自定义的名称和错误仍可能包含敏感值，分享前请核对。
+
 ## 1.4.0 新增命令
 
 用 `-w ID` 选择窗口，涉及实际发送和修改的操作要求该窗口允许控制。
@@ -32,7 +161,7 @@
 
 ## 版本与入口
 
-本文适用于 WaveTrace 1.4.1。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 1.5.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
 [OTA 服务](#ota-服务) · [转换与转发](#转换与转发) · [数据处理](#数据处理) · [网络工具](#带宽测试与网络诊断)
 
@@ -108,14 +237,14 @@ $batch.messages | Where-Object direction -eq 'RX' |
 
 ## 工具名
 
-以下 35 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
+以下 37 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
 
 | 类别 | 名称 |
 | --- | --- |
 | 终端与分析 | `terminal` 终端、`scope` 波形、`axis` 姿态、`spectrum` 频谱 |
 | 设备与网络 | `mqtt` 客户端、`broker` 本机 MQTT 服务、`http` HTTP 调试、`tcp` TCP 客户端和服务端、`udp` UDP、`ble` 蓝牙、`can` CAN、`hid` USB HID |
 | 协议与收发 | `sender` 高级发送、`protocol` 解析设置、`crc` 校验、`modbus` Modbus、`playback` 录制与回放、`serialRate` 串口速率 |
-| 开发工具 | `bytes` 字节与位、`hardware` 硬件计算、`glyph` 点阵字库、`firmware` 固件文件、`debug` 烧录与调试、`bus` 总线分析、`automation` 自动化、`eda` 元件库 |
+| 开发工具 | `bytes` 字节与位、`hardware` 硬件计算、`glyph` 点阵字库、`firmware` 固件文件、`debug` STM32 烧录、`elf` ELF / MAP 分析、`traceLog` RTT / SWO 日志、`bus` 总线分析、`automation` 自动化、`eda` 元件库 |
 | 工作区 | `projects` 本机配置、`catalog` 工具箱 |
 | 网络与固件 | `ota` 升级模拟、`bandwidth` 带宽测试、`netdiag` 网络诊断、`relay` 转换与转发 |
 | 数据处理 | `codec` 编码解码、`timestamp` 时间戳转换、`regex` 正则调试 |
@@ -320,7 +449,7 @@ $OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($f
 | 命令 | 输入与结果 |
 | --- | --- |
 | `codec run -` | 传入 `input`、`mode`（`base64`、`base64url`、`url`、`form`）、`actionMode`（`encode` 或 `decode`）和 `format`（`text` 或 `hex`）。返回 `output` 和原始字节数 `bytes` |
-| `timestamp run -` | `from` 可选 `unix`、`date`、`now`。请把 `input` 写成字符串以保留纳秒精度。`unit` 取 `auto`、`s`、`ms`、`us`、`ns`。`zone` 取 `local`、`utc`、`beijing`。返回各单位的整数时间戳字符串及三种时间 |
+| `timestamp run -` | `from` 可选 `unix`、`date`、`now`。小数和绝对值超过 `9007199254740991` 的时间戳请用字符串传入，避免 JSON 数字丢失精度，例如 `{"input":"1797575536480123456","unit":"ns"}`。`unit` 取 `auto`、`s`、`ms`、`us`、`ns`。`zone` 取 `local`、`utc`、`beijing`。返回各单位的整数时间戳字符串及三种时间 |
 | `regex run -` | 传入 `pattern`、`input`、可选 `flags`（默认 `g`）和 `replacement`。返回 `count`、`matches` 和替换后的 `output`。匹配位置按 UTF-16 计，最多 1000 处，超时 600 ms |
 
 单独使用 `settings` 只返回这些工具的选项和长度，不包含输入文本、表达式或输出内容。

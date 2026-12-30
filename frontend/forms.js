@@ -195,6 +195,31 @@
             } else {
                 const edit = add("edit", "input", "f-cell");
                 bindText(edit, {...data, disabled}, value => send("cell", value));
+                if (node.commitScope) {
+                    // 暂存整次编辑。轮询刷新期间应答继续使用上一次确认的值。
+                    if (edit.commitScope !== node.commitScope) {
+                        edit.commitScope = node.commitScope;
+                        edit.dirty = false;
+                        edit.onblur = null;
+                        if (document.activeElement === edit) edit.blur();
+                        setValue(edit, data.text);
+                    }
+                    edit.oninput = () => { edit.dirty = true; };
+                    edit.onblur = () => {
+                        const value = edit.value;
+                        const commit = edit.dirty && !disabled && value !== data.text;
+                        edit.dirty = false;
+                        setValue(edit, data.text);
+                        if (commit) action("cell", value, {row, col, commitScope:node.commitScope});
+                    };
+                    edit.onkeydown = e => {
+                        if (e.isComposing || !["Enter","Escape"].includes(e.key)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (e.key === "Escape") edit.dirty = false;
+                        edit.blur();
+                    };
+                }
                 edit.onfocus = () => {
                     if (node.index !== row || node.col !== col) send("select");
                 };
@@ -204,7 +229,7 @@
 
     function collection(el, node, action, describe) {
         patch(el, add => {
-            const scroll = add("scroll", "div", "f-scroll");
+            const scroll = add("scroll", "div", node.commitScope ? "f-scroll registers" : "f-scroll");
             if (scroll.page !== node.start) scroll.scrollTop = 0;
             scroll.page = node.start;
             if (node.kind === "list") {

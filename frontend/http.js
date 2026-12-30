@@ -508,9 +508,13 @@
             return values;
         }
         resolve(item, values, cli = false) {
+            let budget = cli ? limit : 4*1024*1024;
             const lookup = key => {
                 if (!values.has(key.trim())) fail('请先在“变量”中设置 '+key.trim().slice(0,64));
-                return values.get(key.trim());
+                const value = values.get(key.trim());
+                budget -= value.length;
+                if (budget < 0) fail('变量展开后请求过大');
+                return value;
             };
             const apply = (text, encode = false) => text.replace(placeholder, (_,key)=>
                 encode ? encodeURIComponent(lookup(key)) : lookup(key));
@@ -561,6 +565,35 @@
             return {method:item.method,url,headers,auth,body,bodyType:item.bodyType,parts:fields,
                 followRedirects:item.followRedirects,timeoutMs:item.timeoutMs};
         }
+        checkPlan({items,rows,variables}, scripts = true, cli = true) {
+            // 预检只展开不依赖脚本的值。执行期间仍须检查脚本产生的新变量和请求头。
+            let dynamic = false;
+            for (const [round,row] of rows.entries()) {
+                // 表格允许数字和布尔值，执行时与 CLI 一样均以字符串参与替换。
+                const values = new Map(Object.entries({...variables,...row}).map(([k,v])=>[k,String(v)]));
+                for (const [i,item] of items.entries()) {
+                    dynamic ||= scripts && !!item.preScript?.trim();
+                    try {
+                        if (!round) {
+                            const names = new Set();
+                            for (const header of item.headers) {
+                                if (!header.enabled) continue;
+                                const key = header.key.toLowerCase();
+                                if (names.has(key)) fail('请求头名称不能重复');
+                                names.add(key);
+                            }
+                            if (dynamic && item.bodyType==='json') {
+                                try { JSON.parse(item.body.replace(jsonParts,t=>t.startsWith('"') ? t : 'null')); }
+                                catch { fail('JSON 模板格式无效'); }
+                            }
+                        }
+                        if (!dynamic) HttpTransfer.validateResolved(this.resolve(item,values,cli));
+                    } catch (e) { fail('第 '+(round+1)+' 轮，第 '+(i+1)+' 个请求 · '+e.message); }
+                    dynamic ||= scripts && !!item.testScript?.trim();
+                }
+                if (dynamic) break;
+            }
+        }
         // 命令行请求只接触标准输入传来的字段；不复用编辑器变量、附件、历史或认证。
         async cliScript(message) {
             const {id,stage,request} = message;
@@ -568,9 +601,17 @@
             const reply = {id,stage,tests:[]};
             const send = data=>this.bridgePost('cliHttpResult',data);
             try {
+                if (stage === 'collection') {
+                    Object.assign(reply,HttpTransfer.planCollection(request));
+                    if (new TextEncoder().encode(JSON.stringify(reply)).length > limit-256)
+                        fail('展开集合后超过 512 KiB，请拆分请求');
+                    this.checkPlan(reply);
+                    return send(reply);
+                }
                 if (!pre && stage !== 'test') fail('未知脚本阶段');
                 const env = new Map(), local = new Map();
                 if (pre) {
+                    for (const [key,value] of Object.entries(message.collectionRow ?? {})) local.set(key,value);
                     const vars = request.variables ?? {};
                     if (typeof vars !== 'object' || Array.isArray(vars) || Object.keys(vars).length>128)
                         fail('variables 应为不超过 128 项的对象');
@@ -609,7 +650,9 @@
                     reply.request = this.resolve(item,new Map([...result.env,...result.local]),true);
                     reply.context = {name:item.name,env:[...result.env],local:[...result.local]};
                 }
-                if (JSON.stringify(reply).length > limit-256) fail('脚本结果和请求合计过大');
+                if (message.collectionRow) reply.variables = Object.fromEntries(result.env);
+                if (new TextEncoder().encode(JSON.stringify(reply)).length > limit-256)
+                    fail('脚本结果和请求合计过大');
                 send(reply);
             } catch (e) {
                 const error = String(e.message || '脚本执行失败').slice(0,512);
@@ -933,12 +976,18 @@
                 row.insertBefore(node('b',item.method),box.nextSibling);
                 if (box.disabled) row.append(node('small','需单独选文件'));
                 else if (item.preScript || item.testScript) row.append(node('small','脚本'));
-                list.append(row);
-                return {item,i,box};
+                const critical = check('关键');
+                critical.title = '本请求失败时停止后续请求和轮次';
+                critical.firstChild.setAttribute('aria-label','关键请求 · '+item.name);
+                const entry = node('div','','ht-batch-entry');
+                entry.append(row,critical);
+                list.append(entry);
+                return {item,i,box,critical};
             });
             const options = node('div','','ht-row ht-batch-options');
             const stop = check('失败即停',true), scripts = check('启用所选请求的脚本');
             options.append(stop,scripts);
+            stop.firstChild.onchange = ()=>update();
             const data = node('details');
             const rows = node('textarea');
             rows.placeholder = '粘贴 JSON 对象数组，每个对象运行一轮。同名变量仅本轮生效。长设备 ID 请用双引号包成字符串。';
@@ -946,8 +995,15 @@
             rows.setAttribute('aria-label','批量运行数据');
             rows.spellcheck = false;
             data.append(node('summary','数据驱动 · 可选'),rows);
+            const hint = node('small','关键请求失败时，会停止所有后续步骤和轮次。','ht-muted');
+            options.append(hint);
             const update = () => {
+                hint.hidden = stop.firstChild.checked;
                 const n = choices.filter(c=>c.box.checked).length;
+                for (const {box,critical} of choices) {
+                    critical.hidden = stop.firstChild.checked || box.disabled;
+                    critical.firstChild.disabled = !box.checked;
+                }
                 count.textContent = '已选 '+n+' / '+choices.length;
                 run.disabled = !n;
             };
@@ -984,9 +1040,11 @@
                             fail('第 '+(index+1)+' 行字段「'+key+'」的数字超出安全范围，请用双引号包成字符串再运行');
                         values.set(key,String(value));
                     }
-                    for (const {item,i} of selected) queue.push({item,i,round:index+1,values});
+                    for (const {item,i,critical} of selected)
+                        queue.push({item,i,round:index+1,values,critical:!stop.firstChild.checked && critical.firstChild.checked});
                 });
-                this.variables();
+                const variables = Object.fromEntries(this.variables());
+                this.checkPlan({items:selected.map(c=>c.item),rows:table,variables},scripts.firstChild.checked,false);
                 this.batch = {queue,scripts:scripts.firstChild.checked,stop:stop.firstChild.checked};
                 this.batchReport = {total:queue.length,results:[],started:new Date().toISOString()};
                 this.showBatch();
@@ -1052,7 +1110,7 @@
         }
         recordStep(message) {
             const batch = this.batch, results = this.batchReport.results;
-            const {item,i,round} = batch.queue[results.length];
+            const {item,i,round,critical} = batch.queue[results.length];
             const failed = this.report.filter(t=>t.type==='fail');
             const passed = this.report.filter(t=>t.type==='pass');
             const problem = message.error || message.scriptError || (failed.length ? failed[0].label || '测试未通过' : '');
@@ -1061,11 +1119,12 @@
             const detail = batch.cancel ? '运行已停止' : problem || (message.truncated ? '响应被截断' :
                 failed.length+passed.length ? '测试通过 '+passed.length+' / '+(failed.length+passed.length) : '');
             const step = {round,index:i+1,method:item.method,name:item.name,outcome,status:message.status || 0,
-                elapsedMs:message.elapsedMs || 0,passed:passed.length,failed:failed.length,detail:detail.slice(0,320)};
+                elapsedMs:message.elapsedMs || 0,passed:passed.length,failed:failed.length,critical,
+                detail:((critical && !ok && !batch.cancel ? '关键请求失败，已停止后续步骤。' : '')+detail).slice(0,320)};
             results.push(step);
             this.showStep(step);
             this.batchList.scrollTop = this.batchList.scrollHeight;
-            if (batch.stop && !ok) batch.failed = true;
+            if ((batch.stop || critical) && !ok) batch.failed = true;
             setTimeout(()=>this.nextStep(),0);
         }
         stopBatch() {

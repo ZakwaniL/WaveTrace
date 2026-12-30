@@ -12,11 +12,11 @@ namespace {
 const QStringList toolNames{"terminal", "scope",  "axis",       "spectrum", "mqtt",     "broker", "tcp",
                             "udp",      "ble",    "http",       "serialRate", "eda",    "projects", "sender", "protocol",
                             "crc",      "modbus", "playback",   "bytes",    "hardware", "glyph",  "firmware",
-                            "debug",    "bus",    "automation", "can",      "hid",      "catalog",
+                            "debug",    "bus",    "elf",        "traceLog", "automation", "can", "hid", "catalog",
                             "ota", "bandwidth", "netdiag", "relay", "codec", "timestamp", "regex"};
 const QStringList labNames{"ota", "bandwidth", "netdiag", "relay", "speed"};
 const QStringList converters{"codec", "timestamp", "regex"};
-const QStringList pages{"bytes", "hardware", "glyph", "firmware", "debug", "bus"};
+const QStringList pages{"bytes", "hardware", "glyph", "firmware", "debug", "bus", "elf", "traceLog"};
 
 QJsonObject fail(const QString &error) {
     return {{"ok", false}, {"error", error}};
@@ -277,9 +277,12 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
             if (name == "scope") {
                 native["measurements"] = window->analysis->scopeMetrics();
                 native["triggerState"] = window->analysis->scopeTriggerState();
+                const auto timeline = window->analysis->timeline();
+                for (auto it = timeline.constBegin(); it != timeline.constEnd(); ++it)
+                    native.insert(it.key(), it.value());
             }
             if (name == "spectrum")
-                native = subset(native, {"fftField", "fftRate", "fftSize", "hann", "removeDc"});
+                native = subset(native, {"fftField", "fftRate", "fftSize", "hann", "removeDc", "timebase"});
             else
                 for (const auto key : {"fftField", "fftRate", "fftSize", "hann", "removeDc", "mapping",
                                        "radians", "mps", "blend"})
@@ -287,6 +290,7 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
         } else if (name == "protocol" || name == "crc" || name == "modbus") {
             const auto all = window->protocol->settings();
             native = name == "protocol" ? subset(all, {"mode", "template", "binary"}) : all[name].toObject();
+            if (name == "modbus") native["runtime"] = window->protocol->modbusStatus(false);
         } else if (name == "automation") {
             native = window->automation->settings();
         } else if (name == "projects") {
@@ -297,12 +301,7 @@ QJsonObject LocalControl::settings(const QString &tool, const QJsonObject &ui) c
                       {"loop", window->loop->isChecked()},
                       {"period", window->period->value()}};
         } else if (name == "playback") {
-            native = {{"playing", window->playerTimer.isActive()},
-                      {"position", window->cursor},
-                      {"total", window->trace.size()},
-                      {"speed", window->speed->currentText()},
-                      {"start", window->rangeStart->value()},
-                      {"end", window->rangeEnd->value()}};
+            native = window->playbackState();
         } else if (pages.contains(name)) {
             auto stack = window->tools->findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
             if (stack)
@@ -392,6 +391,10 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
     const auto lab = task["type"].toString();
     if (cmd == "labStatus" && labNames.contains(input["tool"].toString()))
         return reply(bridge->labAction({{"type",input["tool"]},{"action","status"}}, true));
+    if (cmd == "modbusStatus")
+        return reply(window->protocol->modbusStatus(accessMode == "control"));
+    if (cmd == "playback" && input["action"] == "status")
+        return reply(window->playbackCommand(input));
     if (cmd == "messages")
         return reply(messages(input["limit"].toInt(), input["payload"].toBool()));
     if (cmd == "logs")
@@ -414,12 +417,45 @@ void LocalControl::request(const QJsonObject &input, WtCli::Reply reply) {
         return reply(fail("请先完成当前操作或关闭对话框"));
     if (cmd == "open")
         return query(cmd, input["tool"].toString(), std::move(reply));
+    if (cmd == "playback") {
+        if (bridge->requests >= 64) return reply(fail("命令过于频繁，请稍后再试"));
+        QScopedValueRollback guard(bridge->handling,true);
+        ++bridge->requests;
+        const auto result = window->playbackCommand(input);
+        bridge->publishPage();
+        bridge->publishState();
+        return reply(result);
+    }
     if (cmd == "http")
         return beginHttp(input, std::move(reply));
     if (cmd == "action" && lab == "logic" && task["action"] == "run")
         return reply(wt::tools_private::decodeLogicRequest(task));
+    if (cmd == "action" && lab == "scope") {
+        if (bridge->requests >= 64)
+            return reply(fail("命令过于频繁，请稍后再试"));
+        QScopedValueRollback guard(bridge->handling, true);
+        ++bridge->requests;
+        auto response = window->analysis->scopeCommand(task);
+        if (task["action"] == "frame" && task["payload"].toBool() && response["ok"].toBool() &&
+            !response.contains("hex")) {
+            const auto it = window->references.constFind(task["frame"].toInteger());
+            if (it == window->references.constEnd())
+                return reply(fail("该帧原文已离开缓存，请打开录制查看"));
+            response["size"] = it->data.size();
+            response["truncated"] = it->data.size() > 4096;
+            response["hex"] = QString::fromLatin1(it->data.left(4096).toHex(' '));
+            response["note"] = it->note.left(256);
+        }
+        return reply(response);
+    }
     if (cmd == "action" && converters.contains(lab) && task["action"] == "run")
         return query("run", lab, std::move(reply), task);
+    if (cmd == "action" && lab == "modbus") {
+        if (bridge->requests >= 64) return reply(fail("命令过于频繁，请稍后再试"));
+        QScopedValueRollback guard(bridge->handling, true);
+        ++bridge->requests;
+        return reply(window->protocol->modbusCommand(task));
+    }
     if (cmd == "action" && labNames.contains(lab)) {
         if (bridge->requests >= 64) return reply(fail("命令过于频繁，请稍后再试"));
         QScopedValueRollback guard(bridge->handling, true);
@@ -442,9 +478,11 @@ void LocalControl::beginHttp(const QJsonObject &input, WtCli::Reply reply) {
         return reply(fail("已有命令行请求进行中或操作过于频繁"));
     ++bridge->requests;
     const auto request = input["request"].toObject();
-    // 只有 http run - 在外层设置此标志。标准输入和 call - 的内容始终位于 request 内。
+    // 只有 http run 和 http collection 在外层设置执行标志。
     const bool scripts = input["runScripts"].toBool();
+    const bool preparing = input["prepareCollection"].toBool();
     for (const auto key : {"preScript", "testScript"}) {
+        if (preparing) break;
         const auto script = request.value(key);
         if (script.isUndefined() || (script.isString() && script.toString().isEmpty()))
             continue;
@@ -461,6 +499,11 @@ void LocalControl::beginHttp(const QJsonObject &input, WtCli::Reply reply) {
     http.reply = std::move(reply);
     http.id = QUuid::createUuid().toString(QUuid::Id128);
     http.scripts = scripts;
+    if (preparing) {
+        http.request = request;
+        return runHttpScript("collection");
+    }
+    http.collectionRow = input["collectionRow"];
     connect(http.client, &HttpClient::message, this, [this](const QJsonObject &result) {
         if (result["action"] != "response" || result["id"] != http.id || !http.stage.isEmpty())
             return;
@@ -495,6 +538,8 @@ void LocalControl::runHttpScript(const QString &stage) {
         return finishHttp("窗口未就绪或访问权限已变更");
     http.stage = stage;
     QJsonObject message{{"type", "cliHttpScript"}, {"id", http.id}, {"stage", stage}, {"request", http.request}};
+    if (http.collectionRow.isObject())
+        message["collectionRow"] = http.collectionRow;
     if (stage == "test") {
         message["testScript"] = http.testScript;
         message["context"] = http.context;
@@ -502,7 +547,8 @@ void LocalControl::runHttpScript(const QString &stage) {
     }
     QTimer::singleShot(4500, Qt::PreciseTimer, http.client, [this, id = http.id, stage] {
         if (http.id == id && http.stage == stage)
-            finishHttp(stage == "pre" ? "请求前脚本未及时返回，请求未发送" : "响应后脚本未及时返回");
+            finishHttp(stage == "collection" ? "集合预检超时，未发送任何请求" :
+                       stage == "pre" ? "请求前脚本未及时返回，请求未发送" : "响应后脚本未及时返回");
     });
     emit bridge->message(message);
 }
@@ -513,6 +559,21 @@ void LocalControl::httpScriptResult(const QJsonObject &msg) {
     if (!bridge->ready || !bridge->active || accessMode != "control")
         return finishHttp("窗口未就绪或访问权限已变更");
     const auto tests = msg["tests"].toArray();
+    if (http.stage == "collection") {
+        if (!msg["error"].toString().isEmpty() || !msg["items"].isArray() || !msg["rows"].isArray())
+            return finishHttp(msg["error"].toString("集合预检失败").left(512));
+        const auto items = msg["items"].toArray();
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            const auto error = HttpClient::validateCollectionItem(items[i].toObject());
+            if (!error.isEmpty())
+                return finishHttp(QString("第 %1 个请求 · %2").arg(i + 1).arg(error));
+        }
+        auto task = std::exchange(http, {});
+        task.client->deleteLater();
+        auto plan = subset(msg, {"items","variables","rows","stopOnFailure"});
+        plan["ok"] = true;
+        return task.reply(plan);
+    }
     if (!msg["tests"].isArray() || tests.size() > 160 || (msg.contains("error") && !msg["error"].isString()))
         return finishHttp("脚本结果格式无效");
     bool failed = false;
@@ -527,11 +588,15 @@ void LocalControl::httpScriptResult(const QJsonObject &msg) {
                                       {"error", line["error"].toString().left(400)}});
     }
     const auto error = msg["error"].toString().left(512);
+    if (http.stage == "test" && http.collectionRow.isObject() && msg["variables"].isObject())
+        http.context["variables"] = msg["variables"];
     if (!error.isEmpty() || failed || http.stage == "test")
         return finishHttp(error.isEmpty() && failed ? QStringLiteral("脚本测试未通过") : error);
     if (!msg["request"].isObject() || !msg["context"].isObject())
         return finishHttp("请求前脚本未返回有效请求");
     http.context = msg["context"].toObject();
+    if (http.collectionRow.isObject() && msg["variables"].isObject())
+        http.context["variables"] = msg["variables"];
     sendHttp(msg["request"].toObject());
 }
 
@@ -542,6 +607,13 @@ void LocalControl::finishHttp(const QString &error) {
     task.client->deleteLater();
     if (task.scripts)
         result["tests"] = task.tests;
+    if (task.collectionRow.isObject()) {
+        // 脚本已读完响应，批量报告无需在进程间重复传输整份正文及认证头。
+        result = subset(result, {"tests", "status", "elapsedMs", "error", "truncated"});
+        result["collectionDone"] = true;
+        if (task.context["variables"].isObject())
+            result["variables"] = task.context["variables"];
+    }
     if (!error.isEmpty())
         result["error"] = error;
     result["ok"] = result["error"].toString().isEmpty();

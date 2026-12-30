@@ -38,6 +38,13 @@ bool validPort(const QJsonValue &value) {
     return number >= 1 && number <= 65535;
 }
 
+// WTR 经 candump 解码时，用 8 位区分数值不超过 0x7FF 的扩展帧与标准帧。
+QString canFrameNote(const QCanBusFrame &frame) {
+    return QString("CAN %1")
+        .arg(frame.frameId(), frame.hasExtendedFrameFormat() ? 8 : 3, 16, QChar('0'))
+        .toUpper();
+}
+
 bool validIpv4(const QString &text) {
     return QHostAddress(text).protocol() == QAbstractSocket::IPv4Protocol;
 }
@@ -1484,7 +1491,7 @@ bool LinkPanel::open() {
             for (auto f : c->readAllFrames()) {
                 if (!get("filter").isEmpty() && f.frameId() != get("filter").toUInt(nullptr, 16))
                     continue;
-                emit received(f.payload(), QString("CAN %1").arg(f.frameId(), 3, 16, QChar('0')).toUpper());
+                emit received(f.payload(), canFrameNote(f));
             }
         });
         connect(c, &QCanBusDevice::errorOccurred, context, [this, c](auto e) {

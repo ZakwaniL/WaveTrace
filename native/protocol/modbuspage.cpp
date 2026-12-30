@@ -3,13 +3,18 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QJsonArray>
 #include <QSignalBlocker>
 #include <QtEndian>
 
 using namespace WaveProtocol;
 
 void ProtocolPanel::Impl::setupModbus() {
-    auto layout = page();
+    page()->addWidget(modbusTabs, 1);
+    auto master = new QWidget;
+    modbusTabs->addTab(master, "主站调试");
+    auto layout = new QVBoxLayout(master);
+    setupLab();
     auto first = row(layout);
     for (const auto &op : functions)
         function->addItem((op.code ? hnum(op.code) + " · " : "") + op.title, op.code);
@@ -77,15 +82,7 @@ void ProtocolPanel::Impl::setupModbus() {
             q->stopPolling();
             return;
         }
-        int fc = function->currentData().toInt();
-        if (fc < 1 || fc > 4 || outgoing.isEmpty() || (link->currentIndex() != TCP && !unit->value()))
-            return;
-        q->setMode(mbModes[link->currentIndex()]);
-        sent = good = bad = expired = 0;
-        pollTimer->start(period->value());
-        poll->setText("停止轮询");
-        once->setEnabled(false);
-        send();
+        startPoll();
     });
     connect(function, &QComboBox::currentIndexChanged, q, [this] { resetParams(); });
     for (auto widget : {link, base})
@@ -100,7 +97,18 @@ void ProtocolPanel::Impl::setupModbus() {
         });
     connect(regOrder, &QComboBox::currentIndexChanged, q, [this] { showRegisters(lastValues); });
     deadline->setSingleShot(true);
+    deadline->setTimerType(Qt::PreciseTimer);
+    pollTimer->setTimerType(Qt::PreciseTimer);
     connect(deadline, &QTimer::timeout, q, [this] {
+        // 短 RTU 应答遇到坏 CRC 时，通用分帧器还在等待第八字节以排除请求帧。
+        const auto &rest = stream.pending;
+        if (waitLink == RTU && rest.size() >= 5 && byte(rest, 0) == waitUnit &&
+            byte(rest, 1) == byte(waiting, 0) && byte(rest, 1) >= 1 && byte(rest, 1) <= 4 &&
+            rest.size() == byte(rest, 2) + 5 && crc16(rest.chopped(2)) != rest.right(2))
+            ++masterRow().crc;
+        ++masterRow().timeouts;
+        lastResult["state"] = "timeout";
+        lastResult["elapsedMs"] = elapsed.nsecsElapsed() / 1e6;
         waiting.clear();
         ++expired;
         stream.pending.clear();
@@ -183,6 +191,8 @@ void ProtocolPanel::Impl::build() {
         mbHint->setObjectName(unfilled ? "secondary" : "warning");
         mbHint->setText(unfilled ? "请填写请求参数，或在下方粘贴报文解析。" : reason);
     }
+    // 读响应不含起始地址。同一封装下切换寄存器也要给录制器留下一份新快照。
+    const bool changed = stream.mbAddress != startAddress;
     stream.mbAddress = startAddress;
     bool allow = !outgoing.isEmpty();
     once->setEnabled(allow);
@@ -190,15 +200,34 @@ void ProtocolPanel::Impl::build() {
     poll->setEnabled(allow && fc >= 1 && fc <= 4);
     once->setText(fc >= 1 && fc <= 4 ? "单次读取" : "单次请求");
     updating = false;
+    if (changed && !loading && mbModes.contains(stream.mode))
+        emit q->modbusAddressChanged();
 }
 
-void ProtocolPanel::Impl::send() {
+void ProtocolPanel::Impl::startPoll() {
+    int fc = function->currentData().toInt();
+    if (fc < 1 || fc > 4 || outgoing.isEmpty() || !waiting.isEmpty() ||
+        (link->currentIndex() != TCP && !unit->value())) return;
+    q->setMode(mbModes[link->currentIndex()]);
+    sent = good = bad = expired = 0;
+    masterStats[link->currentIndex() * 256 + unit->value()].previous.invalidate();
+    pollTimer->start(period->value());
+    poll->setText("停止轮询");
+    once->setEnabled(false);
+    if (!send()) q->stopPolling();
+}
+
+bool ProtocolPanel::Impl::send(bool confirmed) {
     if (outgoing.isEmpty() || !waiting.isEmpty())
-        return;
+        return false;
+    if (slave.serial()) {
+        status->setText("请先停止 RTU 从站");
+        return false;
+    }
     int fc = function->currentData().toInt();
     int transport = link->currentIndex();
-    if (fc == 0 || fc == 5 || fc == 6 || fc == 8 || fc == 15 || fc == 16 || fc == 21 || fc == 22 ||
-        fc == 23 || fc == 43) {
+    if (!confirmed && (fc == 0 || fc == 5 || fc == 6 || fc == 8 || fc == 15 || fc == 16 || fc == 21 || fc == 22 ||
+        fc == 23 || fc == 43)) {
         QStringList details;
         const auto &op = functions[function->currentIndex()];
         for (int i = 0; i < inputs.size(); ++i)
@@ -212,8 +241,8 @@ void ProtocolPanel::Impl::send() {
                                  .arg(function->currentText(), details.join("\n"), request->text());
         if (WebDialog::warning(q, "确认发送 Modbus 命令", summary, WebDialog::Yes | WebDialog::Cancel,
                                WebDialog::Cancel) != WebDialog::Yes ||
-            outgoing != command || !waiting.isEmpty())
-            return;
+            outgoing != command || !waiting.isEmpty() || slave.serial())
+            return false;
     }
     q->setMode(mbModes[transport]);
     stream.mbAddress = startAddress;
@@ -221,6 +250,8 @@ void ProtocolPanel::Impl::send() {
     waitUnit = unit->value();
     waitTid = tid->value();
     waitLink = transport;
+    waitLine = transport == RTU ? serialLine() : ModbusLine{};
+    waitBytes = int(outgoing.size());
     bool broadcast = transport != TCP && waitUnit == 0;
     if (!broadcast) {
         waiting = pdu;
@@ -228,16 +259,25 @@ void ProtocolPanel::Impl::send() {
         elapsed.start();
         deadline->start(timeout->value());
     }
-    ++sent;
-    updateStats(broadcast ? "广播 · 无应答" : "等待响应");
     Bytes bytes = outgoing;
+    lastResult = {{"unit",waitUnit}, {"function",fc}, {"transaction",transport == TCP ? waitTid : -1},
+                  {"state",broadcast ? "broadcast" : "pending"}};
+    if (!slave.serialWrite || !slave.serialWrite(bytes)) {
+        q->stopPolling();
+        lastResult["state"] = "failed";
+        updateStats("发送失败");
+        return false;
+    }
+    ++sent;
+    masterRow().request();
+    updateStats(broadcast ? "广播 · 无应答" : "等待响应");
     if (transport == TCP) {
         QSignalBlocker block(tid);
         tid->setValue((waitTid + 1) & 0xffff);
         outgoing = wrap(pdu, TCP, waitUnit, tid->value());
         request->setText(hex(outgoing));
     }
-    emit q->sendRequested(bytes);
+    return true;
 }
 
 void ProtocolPanel::Impl::updateStats(const QString &message) {
@@ -254,9 +294,17 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
     int transport = int(mbModes.indexOf(stream.mode));
     if (transport < 0 || item.raw.isEmpty())
         return;
+    // 非当前请求的回复保留原始记录，不能按正在轮询的地址发布到波形、共享数据或自动化。
+    if (waiting.isEmpty() && pollTimer->isActive()) {
+        item.values.clear();
+        return;
+    }
     if (waiting.isEmpty() && !q->property("webActive").toBool())
         return;
     if (!item.error.isEmpty() && !item.error.startsWith("异常 0x")) {
+        if (!waiting.isEmpty() && transport == RTU && waitLink == RTU &&
+            byte(item.raw, 0) == waitUnit && item.error.startsWith("CRC16"))
+            ++masterRow().crc;
         info->setPlainText(item.error);
         showRegisters({});
         return;
@@ -264,12 +312,19 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
     auto m = decodeModbus(item.raw, transport, stream.mbAddress, waiting.isEmpty() ? 0 : 2);
     if (!waiting.isEmpty()) {
         if (transport != waitLink || waitUnit != m.unit || (transport == TCP && m.transaction != waitTid) ||
-            (m.code & 127) != byte(waiting, 0))
+            (m.code & 127) != byte(waiting, 0)) {
+            item.values.clear();
             return;
+        }
         if (!m.exception) {
             if (!m.frame.error.isEmpty() || !m.response)
                 return;
             if ((m.code >= 1 && m.code <= 4) || m.code == 0x17) {
+                // 自定义 PDU 也可能使用标准功能码，但未必包含完整的数量字段。
+                if (waiting.size() < 5) {
+                    item.values.clear();
+                    return;
+                }
                 int qty = word(waiting, 3);
                 if (m.registers.size() != (m.code > 2 ? qty : ((qty + 7) / 8) * 8)) {
                     item.values.clear();
@@ -290,6 +345,15 @@ void ProtocolPanel::Impl::accept(DecodedFrame &item) {
             ++good;
         } else
             ++bad;
+        const auto ms = elapsed.nsecsElapsed() / 1e6;
+        masterRow().reply(ms, m.exception, waitLine.cycleMs(waitBytes + int(item.raw.size())));
+        QJsonArray values;
+        for (int value : m.registers) values.append(value);
+        lastResult["state"] = m.exception ? "exception" : "ok";
+        lastResult["elapsedMs"] = ms;
+        lastResult["values"] = values;
+        lastResult["error"] = m.frame.error;
+        lastResult["hex"] = hex(item.raw);
         deadline->stop();
         waiting.clear();
         once->setEnabled(!pollTimer->isActive() && !outgoing.isEmpty());

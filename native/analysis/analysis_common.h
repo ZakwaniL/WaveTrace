@@ -33,17 +33,24 @@ QByteArray csvName(QString text);
 
 // 一帧对应一个样本。未出现的通道用 NaN 标记，不能沿用上一帧的值。
 struct Sample {
-    qint64 ms;
+    double ms; // 采样坐标。非主机时基按首帧归零，保留亚毫秒精度。
     quint64 id;
     std::array<double, maxChannels> v;
+    qint64 hostMs = 0;
+    quint64 batch = 0;
 };
 using Samples = std::deque<Sample>;
+
+// 时基换算和窗口加减可能让同一采样时刻相差几个浮点末位。
+bool sameSampleTime(double a, double b, double reference = 0.);
 
 struct History {
     QStringList names;
     Samples samples;
-    bool append(qint64 ms, quint64 id, const QMap<QString, double> &input);
+    QString clockLabel;
+    bool append(double ms, quint64 id, const QMap<QString, double> &input, qint64 hostMs = 0, quint64 batch = 0);
     Samples::const_iterator beginAt(double start) const;
+    double snapBoundary(double time, double reference) const;
 };
 
 // 统计只考虑当前时间窗口内的有限值。

@@ -1,18 +1,8 @@
-/* 工作台外框。画布始终使用深色标尺，明暗主题共享一套仪器配色。 */
+/* 工作区和原生表单容器。 */
 :root {
-    --field: #0c1626;
-    --panel-raised: #162337;
-    --amber: #ffb573;
-    --accent-ink: #092b24;
-    --chip: #16383a;
-    --hairline: #2c3e55;
-    --focus: #73e8d2;
     --gutter: clamp(16px,1.65vw,32px);
 }
 body { font-variant-numeric: tabular-nums; }
-header, nav { background: var(--bar); }
-header { gap: 9px; }
-header .divider { width: 1px; height: 22px; background: var(--edge); margin: 0 7px; }
 nav { gap: clamp(2px,.55vh,7px); }
 nav button { position: relative; }
 nav button.chosen::before {
@@ -25,7 +15,6 @@ button.primary { box-shadow: inset 0 1px #fff2; }
 button:focus-visible, textarea:focus, .find:focus-within, .f-item:focus-visible, td:focus-visible {
     outline: 2px solid var(--focus); outline-offset: 2px;
 }
-.panel { box-shadow: 0 5px 18px #00000012; }
 main { position: relative; min-width: 0; }
 main:not([data-screen="studio"]) #studio, main[data-screen="studio"] > .panel:not(#studio) { display: none; }
 main[data-screen="studio"].linked > #terminal.panel { display: flex; }
@@ -53,12 +42,12 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
     display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow: visible; min-width: 0;
 }
 .f-tabs-nav button {
-    color: var(--text); background: var(--panel); border: 1px solid var(--hairline);
+    color: var(--hint); background: transparent; border: 1px solid transparent; border-radius: 16px;
     flex: none; height: 33px; font-size: 13px; padding: 0 13px;
 }
 .f-tabs-nav button:hover { color: var(--mint); background: var(--soft); }
 .f-tabs-nav button.on {
-    color: var(--mint); background: var(--chip); border-color: color-mix(in srgb,var(--mint) 45%,var(--edge));
+    color: var(--mint); background: var(--chip); border-color: transparent;
     font-weight: 600;
 }
 #studioScroll {
@@ -101,7 +90,7 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
 #about[aria-expanded="true"] { background:var(--chip); color:var(--mint); }
 #aboutPanel {
     position:absolute; left:0; top:calc(100% + 9px); z-index:10; width:334px; padding:18px;
-    border:1px solid var(--hairline); border-radius:14px; background:var(--panel); box-shadow:0 14px 45px #17243c26;
+    border:1px solid var(--hairline); border-radius:14px; background:var(--panel); box-shadow:var(--popup-shadow);
 }
 #aboutPanel h2 { margin:0; font-size:16px; }
 #aboutPanel p, #logConsent p { font-size:13px; line-height:1.75; color:var(--hint); margin:6px 0 10px; }
@@ -109,14 +98,14 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
 #aboutGithub:hover { text-decoration:underline; background:none; border-color:transparent; }
 .log-choice { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600;
     margin-top:14px; padding-top:14px; border-top:1px solid var(--edge); cursor:pointer; }
-#logEnabled { appearance:none; margin:0; padding:3px; border:0; border-radius:18px; width:34px; height:20px;
-    background:var(--hint); cursor:pointer; transition:background .16s; }
-#logEnabled::before { content:""; display:block; width:14px; height:14px; background:#fff; border-radius:50%;
+:is(#logEnabled,#motion) { appearance:none; margin:0; padding:2px; border:0; border-radius:18px; width:34px; height:20px;
+    background:color-mix(in srgb,var(--hint) 55%,var(--soft)); cursor:pointer; transition:background .16s; }
+:is(#logEnabled,#motion)::before { content:""; display:block; width:16px; height:16px; background:#fff; border-radius:50%;
     box-shadow:0 1px 2px #0002; transition:transform .16s; }
-#logEnabled:checked { background:var(--mint); }
-#logEnabled:checked::before { transform:translateX(14px); }
-#logEnabled:focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
-#logEnabled:disabled { cursor:default; }
+:is(#logEnabled,#motion):checked { background:var(--tint); }
+:is(#logEnabled,#motion):checked::before { transform:translateX(14px); }
+:is(#logEnabled,#motion):focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
+:is(#logEnabled,#motion):disabled { cursor:default; }
 .log-actions { display:flex; align-items:center; gap:8px; }
 #aboutPanel .log-actions button { height:32px; font-size:13px; flex:1; padding:0 6px; }
 #logConsent { width:min(440px,90vw); }
@@ -131,26 +120,62 @@ kbd {
 }
 #toast { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* 快速打开沿用工具箱的搜索和图钉。列表自行滚动，键盘焦点留在搜索框。 */
+#quickLaunch { padding:0 8px 0 11px; gap:9px; color:var(--hint); background:var(--field); }
+#quickLaunch:hover { color:var(--mint); border-color:var(--mint); }
+#quickLaunch kbd { background:var(--panel); }
+#quickOpen { width:min(552px,90vw); border-radius:15px; margin:clamp(32px,18vh,180px) auto 0; }
+#quickStatus { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.quick-field, .quick-help { display:flex; align-items:center; padding:0 16px; }
+.quick-field { gap:10px; border-bottom:1px solid var(--edge); height:58px; color:var(--mint); }
+#quickSearch { flex:1; min-width:0; font-size:15px; border:none; box-shadow:none; padding:0; background:transparent; color:var(--text); }
+#quickResults { max-height:382px; overflow-y:auto; padding:7px; scroll-padding:7px; }
+@media (max-height:720px) { #quickResults { max-height:336px; } }
+#quickResults > div { display:flex; align-items:center; padding-right:6px; border-radius:8px; }
+#quickResults button { background:transparent; border:1px solid transparent; color:var(--text); }
+#quickResults button[data-jump] { height:46px; flex:1; min-width:0; justify-content:flex-start; gap:11px; }
+#quickResults strong { font-size:14px; font-weight:600; }
+#quickResults span { margin-left:auto; font-size:12px; color:var(--hint); overflow:hidden; text-overflow:ellipsis; }
+#quickResults button[data-jump]:not([data-family]) i { color:var(--mint); }
+#quickResults .pin-tool { color:var(--hint); }
+#quickResults .pin-tool:is(:hover,[aria-pressed="true"]) { color:var(--mint); background:var(--panel); }
+#quickResults > div:is(:hover,:focus-within), #quickOpen:has(#quickSearch:focus) .current { background:var(--chip); }
+#quickResults button:focus-visible, #catalog button:focus-visible { border-color:var(--mint); }
+#quickEmpty { text-align:center; margin:25px 0 40px; color:var(--hint); }
+.quick-help { height:42px; gap:5px; color:var(--hint); font-size:12px; border-top:1px solid var(--edge); }
+.quick-help i { width:15px; }
+#catalog .first-hit { border-color:var(--mint); }
+@media (max-width:1250px) {
+    #quickLaunch kbd { display:none; }
+}
+@media (max-width:1120px) {
+    #quickLaunch span { display:none; }
+    #quickLaunch { width:34px; padding:0; }
+}
+
 /* 固定按钮与工具内容分开，键盘也可以独立操作。 */
-#tools .find { height: 34px; padding-right: 6px; }
+#tools .find {
+    height:34px; padding-right:6px; background:var(--panel);
+    border:1px solid var(--edge); border-radius:12px;
+}
 #tools .find input { width: 192px; }
+#tools { border:0; box-shadow:none; background:transparent; }
+#tools > .bar { padding-inline:4px; border:0; }
+#tools > .bar h2 { font-size:19px; font-weight:650; }
 .tool-content { display:flex; min-height:0; flex:1; container: tool-area / size; }
-#catalog { flex:1; min-width:0; overflow-y:auto; padding:18px var(--gutter); }
+#catalog { flex:1; min-width:0; overflow-y:auto; padding:18px 3px; }
 #catalog section + section { margin-top:16px; }
-#catalog h3 { font-size:14px; margin:0 0 7px; font-weight:600; }
-#catalog section { --tool:var(--mint); }
-#catalog section:nth-of-type(2) { --tool:var(--blue); }
-#catalog section:nth-of-type(3) { --tool:var(--amber); }
-#catalog section:nth-of-type(4) { --tool:var(--mint); }
+#catalog h3 { font-size:13px; color:var(--hint); margin:0 0 7px 3px; font-weight:600; }
 #noTools { text-align:center; margin-top:18%; color:var(--hint); }
 .pin-tip { display:flex; align-items:center; gap:7px; margin:0 0 21px; color:var(--hint); font-size:13px; }
 .pin-tip i { width:16px; color:var(--mint); }
 .tool-list { display:grid; gap:10px; grid-template-columns:repeat(4,minmax(0,1fr)); }
 .tool-card {
-    min-width:0; display:flex; align-items:center; gap:2px; border-radius:10px;
-    border:1px solid var(--edge); background:var(--field); padding-right:9px;
+    min-width:0; display:flex; align-items:center; gap:2px; border-radius:12px;
+    border:1px solid var(--edge); background:var(--panel); padding-right:9px;
+    box-shadow:var(--shadow); transition:border-color 140ms, background-color 140ms;
 }
-.tool-card:is(:hover,:focus-within) { border-color:color-mix(in srgb,var(--tool) 45%,var(--edge)); background:var(--panel-raised); }
+.tool-card:is(:hover,:focus-within) { border-color:color-mix(in srgb,var(--mint) 55%,var(--edge)); background:var(--panel-raised); }
 .tool-card button.tool-open, .tool-card button.tool-open:hover:not(:disabled) {
     flex:1; min-width:0; background:transparent; text-align:left; justify-content:start; box-shadow:none;
     height:clamp(66px,8vh,85px); padding:0 0 0 14px; gap:12px;
@@ -161,11 +186,30 @@ kbd {
     display:block; color:var(--hint); font-size:12px; font-weight:400; margin-top:4px;
     white-space:normal; line-height:1.3; text-wrap:balance; word-break:keep-all;
 }
-.tool-open i {
-    width:36px; height:36px; padding:8px; border-radius:10px; color:var(--tool);
-    background:color-mix(in srgb,var(--tool) 10%,transparent);
+/* 同一类别的工具在目录、快捷搜索和固定列表中保持相同颜色。 */
+[data-family="communicationTools"] { --tile: #1579ed; }
+[data-family="protocolTools"] { --tile: #008686; }
+[data-family="dataTools"] { --tile: #d66a09; }
+[data-family="hardwareTools"] { --tile: #8654d9; }
+[data-family="firmwareTools"] { --tile: #52617a; }
+[data-family="debugTools"] { --tile: #d63b64; }
+.tool-card .tool-open i, #quickResults [data-family] i, #pinList [data-family] i {
+    background:linear-gradient(165deg, color-mix(in srgb,var(--tile) 79%,white),var(--tile) 75%);
+    color:#fff; box-shadow:inset 0 1px 1px #ffffff3d,inset 0 -1px 1px #0001,0 1px 2px #0001;
+    border-radius:28%; align-items:center; justify-content:center;
 }
-.tool-card button.pin-tool { background:transparent; border:0; color:var(--hint); }
+.tool-card .tool-open i { width:36px; height:36px; padding:7px; }
+#quickResults [data-family] i { width:28px; height:28px; padding:5px; }
+#pinList button[data-family] i { width:22px; height:22px; padding:3px; }
+#pinList button[data-family] { padding-left:12px; gap:10px; }
+#pinList button[data-family].chosen { color:var(--text); }
+@media (max-width:1170px) {
+    #pinList button[data-family] { padding-left:8px; gap:6px; }
+    #pinList button[data-family] i { width:20px; height:20px; }
+}
+:root.rail-collapsed #pinList button[data-family] { padding-left:11px; }
+:root.rail-collapsed #pinList button[data-family] i { width:23px; height:23px; }
+.tool-card button.pin-tool { background:transparent; border:0; color:color-mix(in srgb,var(--hint) 76%,transparent); border-radius:50%; }
 .tool-card button.pin-tool[aria-pressed="true"] { background:var(--chip); color:var(--mint); }
 .pin-tool[aria-pressed="true"] svg { fill:var(--mint); }
 @media (max-width:1330px) {
@@ -174,22 +218,22 @@ kbd {
     .tool-card button.tool-open, .tool-card button.tool-open:hover:not(:disabled) { padding-left:9px; gap:8px; }
     .tool-card .tool-open i { width:30px; height:30px; padding:6px; }
 }
-/* 四列共七行。预留五个分组标题，只有低于最小卡片高度时才滚动。 */
+/* 四列七行，计入六个分组标题及通信组内的一处行距。 */
 @container tool-area (max-height: 914px) {
     #catalog {
         --space:clamp(5px,4cqh - 16px,18px);
         --title-gap:clamp(3px,1.5cqh - 5px,7px);
         --row-gap:clamp(4px,2cqh - 6px,10px);
-        --cards-height:calc(100cqh - 106px - 6 * var(--space) - 5 * var(--title-gap) - 2 * var(--row-gap));
+        --cards-height:calc(100cqh - 124px - 7 * var(--space) - 6 * var(--title-gap) - var(--row-gap));
         padding-block:var(--space);
     }
     #catalog .pin-tip { float:right; margin:0; }
     #catalog section + section { margin-top:var(--space); }
     #catalog h3 { line-height:18px; margin-bottom:var(--title-gap); }
     #catalog .tool-list { row-gap:var(--row-gap); }
-    #catalog .tool-card button.tool-open { height:clamp(50px,var(--cards-height) / 7,85px); }
+    #catalog .tool-card button.tool-open { height:clamp(46px,var(--cards-height) / 7,85px); }
 }
-@container tool-area (max-height: 580px) {
+@container tool-area (max-height: 660px) {
     #catalog .tool-list small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; margin-top:2px }
 }
 #quickCheck { margin:22px auto 0; background:var(--bar); border:1px solid var(--edge); padding:16px; border-radius:10px; }
@@ -248,16 +292,24 @@ kbd {
 textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--field); padding: 10px 12px; resize: vertical; outline: 0; user-select: text; }
 .f-area, .f-table, .f-list { min-width: 0; }
 .f-area textarea { display: block; width: 100%; height: clamp(108px,17vh,245px); min-height: 72px; }
-.f-area textarea:read-only { color: var(--blue); }
+.f-area textarea:read-only { color: var(--text); background: var(--field); }
 .f-scroll { overflow: auto; border: 1px solid var(--edge); border-radius: 8px; max-height: 46vh; min-height: 94px; background: var(--field); }
 .f-scroll table { width: 100%; border-spacing: 0; font-size: 13px; user-select: text; }
 .f-scroll thead { position: sticky; top: 0; z-index: 1; background: var(--soft); }
 .f-scroll th, .f-scroll td { padding: 6px 9px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--edge); }
-.f-scroll th { height: 34px; color: var(--hint); font-weight: 500; }
+.f-scroll th { height: 34px; color: var(--hint); font-weight: 600; font-family:var(--ui); }
+.f-scroll tbody tr:nth-child(even):not(.selected) { background:color-mix(in srgb,var(--soft) 48%, transparent); }
+.f-scroll tbody tr:last-child td { border-bottom:0; }
+.f-combo select:hover:not(:disabled) { color:transparent; }
+.f-number input:focus-visible, .find input:focus-visible { outline:none; }
+.f-number:focus-within { box-shadow:0 0 0 2px var(--chip); }
 .f-scroll td { height: 35px; font-family: var(--mono); }
 .f-scroll td:has(.f-cell) { padding: 3px; }
 .f-scroll td .f-cell { width: 100%; min-width: 76px; height: 29px; border-color: transparent; padding: 0 6px; background: none; }
 .f-scroll td .f-cell:focus { background: var(--field); border-color: var(--mint); }
+.f-scroll.registers table { table-layout: fixed; min-width: 430px; }
+.f-scroll.registers td .f-cell { width: min(144px,100%); border-color:var(--edge); background:var(--field); }
+.f-scroll.registers td .f-cell:hover, .f-scroll.registers td .f-cell:focus { border-color:var(--mint); }
 .f-scroll .f-toggle { vertical-align: middle; margin-right: 5px; }
 .f-item { padding: 10px 13px; cursor: pointer; overflow-wrap: anywhere; }
 .f-item:hover, .f-scroll tr:hover td { background: var(--soft); }
@@ -266,7 +318,7 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
 .f-pager button { height: 28px; font-size: 12px; }
 .f-canvas {
     position: relative; display: block; width: 100%; min-width: 0; height: clamp(350px,50vh,730px);
-    border-radius: 10px; overflow: hidden; background: #0e182a;
+    border-radius: 10px; overflow: hidden; background: var(--chart-bg);
 }
 .f-canvas[data-instrument="logic"] { height: 180px; }
 .f-canvas[data-instrument="dbc"] { height: 130px; }
@@ -312,10 +364,10 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
 #studio[data-page="0"] .heading:not(:first-child) {
     border-top: 1px solid var(--edge); margin-top: 10px; padding-top: 18px;
 }
-#studio[data-page="4"] .card > .f-row:nth-child(3) {
-    background: var(--field); padding: 18px; border-radius: 10px; margin: 10px 0;
-}
-#studio[data-page="4"] .card > .f-label:nth-child(4) { font-size: 14px; }
+#studio[data-page="4"] .card > .f-row:first-child { padding-bottom: 12px; border-bottom: 1px solid var(--edge); }
+#studio[data-page="4"] .card > .f-row:first-child .f-label { color: var(--hint); }
+#studio[data-page="4"] .card > .f-row:first-child .f-label:first-child { color:var(--text); font-weight:600; }
+#studio[data-page="4"] .card > .f-label:nth-child(5) { margin-top: 4px; font-weight:600; }
 #studio .f-list .f-scroll:empty { display:grid; place-items:center; color:var(--hint); }
 #studio[data-page="0"] .f-list .f-scroll:empty::before { content: "暂无导入记录"; }
 #studio[data-page="4"] .f-list .f-scroll:empty::before { content: "还没有标记，可在终端或回放时添加"; }
@@ -348,7 +400,7 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
 #studio[data-page="5"][data-tab="1"] .f-area textarea { height:100px; padding:14px; font-size:14px; line-height:1.8; }
 #calculatorView {
     grid-column:2; grid-row:3; position:static; contain:size; width:100%; height:0; min-height:100%;
-    border-radius:12px; background:#0e182a;
+    border-radius:12px; background:var(--chart-bg);
 }
 #studio[data-page="5"][data-tab="2"] .f-row:has(> .f-form) { align-items: start; gap: 20px; }
 #studio[data-page="5"][data-tab="2"] .f-form {

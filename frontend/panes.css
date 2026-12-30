@@ -23,7 +23,12 @@
 #panels[data-screen="terminal"].with-log:not([data-charts="0"]) #terminal { grid-row:5; }
 
 #paneShelf { display:flex; align-items:center; gap:6px; padding-left:14px; margin-left:4px; border-left:1px solid var(--hairline); }
-#paneShelf button { color:var(--hint); height:29px; font-size:12px; gap:6px; padding:0 9px; border-radius:7px; }
+#paneShelf button {
+    color:var(--text); height:32px; font-size:13px; gap:6px; padding:0 12px; border-radius:17px;
+    border-color:var(--edge); box-shadow:var(--control-shadow);
+}
+#paneShelf button:hover { color:var(--mint); background:var(--chip); }
+@media (max-width:1170px) { #paneShelf button { padding-inline:9px; } }
 #paneShelf i { color:var(--mint); width:15px; }
 .pane-button.icon { flex:none; width:28px; height:29px; padding:0; }
 .pane-button i[data-icon] { width:16px; height:16px; }
@@ -105,6 +110,13 @@
     #axis .metrics > div { padding-inline:3%; }
     #axis .metrics strong { font-size:17px; }
 }
+/* 三轴数据并排时优先保证三个读数和单位可见，更多通道仍可横向滚动。 */
+@container (max-width:425px) {
+    #legend button { min-width:max(88px,33.333%); padding-inline:2.5%; }
+    #legend strong { font-size:clamp(14px,4.4cqw,17px); }
+    #legend small { margin-left:2px; font-size:12px; }
+    #legend span { font-size:13px; gap:5px; }
+}
 @container (max-width:495px) {
     #scope .bar { gap:3px; padding-inline:7px; }
     #scope .bar :is(.quiet, select) { padding-inline:4px; }
@@ -117,6 +129,12 @@
     #scope .bar #channels span, #scope .bar #lanes span { display:none; }
     #scope .bar :is(#channels,#lanes) i { display:block; width:16px; }
     #scope .bar :is(#channels,#lanes) { width:25px; padding:0; }
+}
+@container (min-width:370px) and (max-width:425px) {
+    #scope .bar { padding-inline:9px; }
+    #scope .bar h2 { gap:6px; }
+    #scope .bar h2 i { display:inline-flex; width:17px; }
+    #scope .bar #duration { width:62px; }
 }
 @container (max-width:365px) {
     #scope .bar h2 .prefix, #axis .bar h2 :is(i,.prefix) { display:none; }

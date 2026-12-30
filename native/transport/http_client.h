@@ -11,6 +11,7 @@ public:
     explicit HttpClient(QObject *parent = nullptr, FileSource source = FileSource::InlineData);
     ~HttpClient() override;
     void handle(const QJsonObject &request);
+    static QString validateCollectionItem(QJsonObject item);
     void download(const QJsonObject &request, const QString &pickedPath);
     // 仅传入原生文件选择框返回的路径。网页只获得本窗口有效的随机标识。
     QJsonObject selectFile(const QString &path, const QString &replaceId = {});

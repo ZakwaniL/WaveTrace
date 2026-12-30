@@ -275,10 +275,11 @@ void SessionBridge::frame(const QJsonObject &request) {
         owner->tools->inspectBytes(event.data);
         owner->navigate(Toolbox, 0);
     } else if (action == "plot") {
-        if (!owner->references.contains(id))
-            return notice("该帧不含可定位的采样值");
+        if (owner->analysis->frameInfo(id).isEmpty())
+            return notice("该帧不含可定位的采样值或已离开缓存");
         owner->navigate(Analysis);
-        owner->analysis->selectFrame(id);
+        if (!owner->analysis->selectFrame(id))
+            return notice("关联的采样已离开缓存，请打开录制查看");
         owner->reveal(id);
     } else if (action == "copy") {
         QApplication::clipboard()->setText(owner->model->display(event));

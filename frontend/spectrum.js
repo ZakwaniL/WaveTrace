@@ -273,10 +273,8 @@
             this.precision = w < 295 ? 3 : w < 375 ? 4 : 6;
             text(this.peakText, this.bins[this.peak] ? hz(this.peak * this.step,this.precision) : '—');
             text(this.resolution, hz(this.step,this.precision));
-            const dark = document.documentElement.dataset.design === 'night';
-            const color = dark ? '#45e2c5' : '#1561c0';
-            const ink = dark ? '#9db2ce' : '#556c87';
-            g.font = (w < 340 ? '10' : '11') + 'px Consolas, monospace';
+            const {blue:color, dim:ink, grid, amber, bg, mono} = window.chartPalette();
+            g.font = (w < 340 ? '11' : '12') + 'px ' + mono;
             g.textBaseline = 'middle';
             const top = this.showGuides ? 20 : 12;
             const bottom = h - 24;
@@ -290,7 +288,7 @@
             const y = amplitude => bottom - amplitude / scale * (bottom - top);
             this.layout = {top, bottom, left, width, x};
             g.fillStyle = ink;
-            g.strokeStyle = dark ? '#23354c' : '#dfe7f1';
+            g.strokeStyle = grid;
             g.lineWidth = 1;
             g.beginPath();
             g.textAlign = 'right';
@@ -316,8 +314,8 @@
             }
             g.stroke();
             const fade = g.createLinearGradient(0, top, 0, bottom);
-            fade.addColorStop(0, color + '52');
-            fade.addColorStop(1, color + '05');
+            fade.addColorStop(0, color + '38');
+            fade.addColorStop(1, color + '03');
             g.beginPath();
             g.moveTo(x(0), y(this.bins[0]));
             for (let i = 1; i <= this.last; ++i) g.lineTo(x(i), y(this.bins[i]));
@@ -334,10 +332,10 @@
                 g.arc(x(i), y(this.bins[i]), 3.5, 0, Math.PI * 2);
                 g.fillStyle = fill;
                 g.fill();
-                g.strokeStyle = dark ? '#0e1828' : '#fcfdff';
+                g.strokeStyle = bg;
                 g.stroke();
             };
-            if (this.bins[this.peak]) dot(this.peak, dark ? '#ffb066' : '#bf5a10');
+            if (this.bins[this.peak]) dot(this.peak, amber);
             this.positionGuides();
             const probe = this.probeLabel;
             probe.hidden = this.probe === null;

@@ -361,7 +361,8 @@ struct HttpClient::Impl {
             reply = manager.sendCustomRequest(request, verb, form);
             form->setParent(reply);
         }
-        else if (current.body.isEmpty()) reply = manager.sendCustomRequest(request, verb);
+        // POST 不传上传设备时 Qt 会将查询参数移入正文。即使正文为空也传入显式数据。
+        else if (current.body.isEmpty() && verb != "POST") reply = manager.sendCustomRequest(request, verb);
         else reply = manager.sendCustomRequest(request, verb, current.body);
         reply->setReadBufferSize(64 * 1024);
         QObject::connect(reply, &QNetworkReply::readyRead, owner, [this] { drain(); });
@@ -574,6 +575,32 @@ QJsonObject HttpClient::selectFile(const QString &path, const QString &replaceId
 
 void HttpClient::releaseFile(const QString &id) { d->attachments.files.remove(id); }
 void HttpClient::releaseFiles() { d->attachments.files.clear(); }
+
+// 复用实际发送时的校验规则。带占位符的地址和 JSON 已在前端检查模板，
+// 其最终值可能由上一步脚本生成，在实际发送前还会完整校验一次。
+QString HttpClient::validateCollectionItem(QJsonObject item) {
+    for (const auto key : {"parts", "headers"}) {
+        QJsonArray enabled;
+        for (const auto &entry : item.value(key).toArray())
+            if (entry.toObject().value("enabled").toBool(true))
+                enabled.append(entry);
+        item[key] = enabled;
+    }
+    if (item["url"].toString().contains("{{"))
+        item["url"] = "http://localhost/";
+    if (item["bodyType"] == "json" && item["body"].toString().contains("{{"))
+        item["body"] = "null";
+    auto auth = item["auth"].toObject();
+    static const QRegularExpression placeholder(R"(\{\{[^{}\r\n]{1,128}\}\})");
+    for (auto key : {"username", "token"})
+        if (auth[key].isString())
+            auth[key] = auth[key].toString().replace(placeholder, "x");
+    item["auth"] = auth;
+    item["id"] = "preflight";
+    item["action"] = "send";
+    Request parsed;
+    return parseRequest(item, parsed, {FileSource::InlineData, {}});
+}
 
 void HttpClient::handle(const QJsonObject &request) { d->handle(request); }
 void HttpClient::download(const QJsonObject &request, const QString &pickedPath) {

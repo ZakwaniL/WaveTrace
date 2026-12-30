@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[下载 1.4.1](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.4.1)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[最新版本 1.5.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.5.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -15,31 +15,28 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.4.1/WaveTrace-v1.4.1-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.4.1/WaveTrace-v1.4.1-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.4.1/WaveTrace-v1.4.1-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.5.0/WaveTrace-v1.5.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.5.0/WaveTrace-v1.5.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.5.0/WaveTrace-v1.5.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 1.4.1 更新
+## 1.5.0 更新
 
-修复了 MQTT 消息重发时的字节变化、HTTP 批量执行结果误判和测速乱序统计。单次波形捕获支持离开后返回，回放在暂停或变速后保留剩余的帧间等待。详见[更新日志](CHANGELOG.md#141)。
+新版统一了浅色和深色外观。工具箱、快速打开和侧栏用同一套分类图标。时间戳转换可直接选择日期和时间，或粘贴带小数秒的完整时间。
 
-## 1.4.0 新功能
+按 **Ctrl+K**（macOS 为 **⌘K**）搜索工具或功能，回车直接打开。搜索「485」进入串口速率，搜索「从站模拟」进入 Modbus 从站。点击图钉可将常用子页直接固定到侧栏。
 
-连接设备后，打开 **工具箱 → 串口速率 → 实际测速** 即可查看收发速度。测速只统计现有通信，不主动向设备发包。[操作指南](docs/guide.md#140-新功能) · [新增命令](docs/cli.md#140-新增命令)
+- **Modbus 主从联调**　开两个窗口即可测试 TCP 读写。连接串口后可以模拟 RTU 从站，按站号对照响应时间、超时和轮询周期。
+- **波形与定位**　主机接收时间、设备时间戳、固定采样率可选。连续捕获保留最近 8 次快照，支持从解码异常定位到原始报文。
+- **长时间录制**　WTR 按大小或时间分卷，支持按毫秒跳转、跨卷回放和片段导出。
+- **HTTP 自动化**　命令行可先用 `http collection --dry-run` 检查集合，再执行并获取逐条断言。界面和命令行都能指定关键请求，失败后停止后续写入。
 
-| 工具 | 新增内容 |
-| --- | --- |
-| 串口速率 → 实际测速 | 收发趋势、串口占用估算、应答延迟和超时、解析与 CRC 错误、按序号估算缺帧 |
-| MQTT | 主题树、按主题查看收发、服务器配置、清除指定主题的保留消息、离线退订确认 |
-| 波形分析 | 边沿与迟滞触发、触发前后捕获、峰峰值、频率、周期和占空比 |
-| HTTP 调试 | 环境切换、集合批量运行、JSON 数据驱动、失败即停、报告导出 |
-| 总线分析 | UART、I²C 十位地址、SPI 16 位、异常定位、双游标时间差测量 |
+[1.5.0 更新说明](docs/release-1.5.0.md)　·　[新功能指南](docs/guide.md#150-新功能)　·　[1.5.0 CLI](docs/cli.md#150-新增命令)　·　[更新日志](CHANGELOG.md#150)
 
 ## 工具箱速览
 
-工具箱共有 26 项工具。升级后会保留固定到侧栏的工具、排列顺序和收起状态。截图中的设备、报文、速率和诊断结果均为离线演示数据。
+工具箱把 28 项工具分成 6 组，另有 11 个子页可单独固定。ELF / MAP 分析、STM32 烧录和 RTT / SWO 日志各有独立入口。升级后会保留固定到侧栏的工具、排列顺序和收起状态。截图使用离线演示数据。
 
 | 想做什么 | 在工具箱打开 |
 | --- | --- |

@@ -45,7 +45,8 @@ QWidget *Workbench::projects() {
 bool Workbench::isCurrentProject(const QJsonObject &obj) {
     const auto version = obj["appVersion"].toString();
     return obj["schema"] == WaveTraceRelease::projectFormat &&
-           (version == WaveTraceRelease::version || version == "1.2.1" || version == "1.2.0" || version == "1.1.1" ||
+           (version == WaveTraceRelease::version || version == "1.4.1" || version == "1.4.0" || version == "1.3.0" ||
+            version == "1.2.1" || version == "1.2.0" || version == "1.1.1" ||
             version == WaveTraceRelease::projectBaseVersion) &&
            obj["link"].isObject() &&
            obj["protocol"].isObject() && obj["analysis"].isObject() && obj["automation"].isObject() &&
@@ -64,6 +65,7 @@ QJsonObject Workbench::project() const {
             {"protocol", protocol->settings()},
             {"analysis", analysis->settings()},
             {"automation", automation->settings()},
+            {"recording", recordSettings()},
             {"commands", list},
             {"encoding", encoding->currentText()},
             {"display", viewMode->currentText()},
@@ -95,6 +97,7 @@ void Workbench::applyProject(const QJsonObject &obj) {
     analysis->setSettings(obj["analysis"].toObject());
     protocol->setSettings(obj["protocol"].toObject());
     automation->setSettings(obj["automation"].toObject());
+    setRecordSettings(obj["recording"].toObject());
     parser->setCurrentIndex(modes.indexOf(protocol->mode()));
     const auto name = obj["name"].toString().trimmed();
     projectName->setText(name.isEmpty() || name == "未命名工程" ? "本机配置" : name);

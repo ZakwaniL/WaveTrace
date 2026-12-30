@@ -2,27 +2,6 @@
 (() => {
     'use strict';
     const $ = id => document.getElementById(id);
-    const palettes = {
-        night: ['#45e2c5', '#62abff', '#ffa966', '#c39aff', '#e8df6d', '#ee8fc2', '#81db82', '#fc8486'],
-        mist:  ['#1561c0', '#087764', '#b24a0d', '#7747bf', '#89620a', '#ac347e', '#487525', '#b93745']
-    };
-
-    // 仅在切换主题时读取 CSS，避免每次收样或移动游标都触发布局计算。
-    function chartTheme() {
-        const root = document.documentElement;
-        if (root.dataset.design === 'night') return {
-            colors: palettes.night, gridX: '#1e2d41', gridY: '#213044', zero: '#354860', zeroAlpha: 1,
-            text: '#859bb7', crosshair: '#90acc8', stamp: '#263c55', stampText: '#e4eefa'
-        };
-        const style = getComputedStyle(root);
-        const grid = style.getPropertyValue('--chart-line').trim() || '#dce6ee';
-        const text = style.getPropertyValue('--chart-text').trim() || '#536a7f';
-        return {
-            colors: palettes.mist, gridX: grid, gridY: grid, zero: text, zeroAlpha: .42, text, crosshair: text,
-            stamp: style.getPropertyValue('--chart-ink').trim() || '#23364e',
-            stampText: style.getPropertyValue('--chart-bg').trim() || '#ffffff'
-        };
-    }
     const steps = [...$('duration').options].map(option => Number(option.value));
     const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
     const numeric = v => !Number.isFinite(v) ? '—' :
@@ -42,7 +21,7 @@
             this.ctx = canvas.getContext('2d');
             this.selected = selected;
             this.duration = 10000;
-            this.theme = chartTheme();
+            this.theme = window.chartPalette();
             this.orientation = {};
             this.guides = new ScopeGuides(this);
             this.trigger = document.createElement('button');
@@ -80,7 +59,30 @@
             this.draw();
         }
 
-        // 终端继续跟随新数据，单次捕获由分析页持有，保留原始采样供导出。
+        syncTimebase(info) {
+            this.timebase = info;
+            const title = info.label || '主机接收时间';
+            const warning = info.skipped ? ' · 已跳过 ' + info.skipped + ' 帧，' + info.reason : '';
+            $('sampleRate').title = title + warning;
+            this.showRate();
+        }
+
+        showRate() {
+            const info = this.timebase;
+            const prefix = info?.mode === 'device' ? '设备' : info?.mode === 'fixed' ? '固定' : '';
+            const data = this.frozen || this.samples;
+            const n = Math.min(128, data.length);
+            const elapsed = n > 1 ? data.at(-1).time - data.at(-n).time : 0;
+            const rate = info?.mode === 'fixed' ? info.rate : elapsed > 0 ? 1000 * (n - 1) / elapsed : 0;
+            const value = rate ? String(+rate.toPrecision(6)) + ' Hz' : '';
+            $('sampleRate').textContent = [prefix, value].filter(Boolean).join(' · ') + (info?.skipped ? ' ⚠' : '');
+        }
+
+        stamp(ms) {
+            return this.timebase?.label ? Number(ms.toPrecision(8)) + ' ms' : clock(ms);
+        }
+
+        // 终端继续跟随新数据，触发快照由分析页持有。
         syncTrigger(info) {
             const labels = {armed:'等待触发', capturing:'触发后采集', captured:'查看捕获', paused:'触发暂停', mark:'触发标记'};
             const label = labels[info.state];
@@ -88,11 +90,12 @@
             if (!label) return;
             const mode = ['','低于阈值','高于阈值','上升沿','下降沿','双边沿'][info.mode] || '';
             const title = info.field + ' · ' + mode + ' · ' + label +
-                (info.state === 'captured' ? ' #' + info.frame + ' · ' + clock(info.time) : '') +
+                (info.state === 'captured' ? ' #' + info.frame + ' · ' + clock(info.hostMs ?? info.time) : '') +
+                (info.count ? ' · ' + info.count + ' 次快照' : '') +
                 (info.limited ? ' · 捕获窗口样本不足' : '') + ' · 点击打开波形分析';
             if (this.trigger.title !== title) {
                 this.trigger.title = title;
-                this.trigger.textContent = label;
+                this.trigger.textContent = info.repeat && info.count ? label + ' · ' + info.count : label;
                 this.trigger.classList.toggle('captured', info.state === 'captured');
             }
         }
@@ -109,7 +112,7 @@
         }
 
         applyTheme() {
-            this.theme = chartTheme();
+            this.theme = window.chartPalette();
             const {colors} = this.theme;
             let index = 0;
             for (const channel of this.channels.values()) {
@@ -130,7 +133,6 @@
             this.guides.clear();
             this.menu();
             this.showHold();
-            $('sampleRate').textContent = '';
             $('plotHint').hidden = false;
             $('channelList').hidden = true;
             this.draw();
@@ -156,12 +158,9 @@
             let start = Math.max(0, this.samples.length - 12000);
             while (start < this.samples.length - 1 && this.samples[start].time < last.time - 120000) start++;
             if (start) this.samples.splice(0, start);
-            const first = this.samples.at(-Math.min(this.samples.length, 128));
-            const elapsed = last.time - first.time;
-            $('sampleRate').textContent = elapsed > 0
-                ? Math.round(1000 * Math.min(127, this.samples.length - 1) / elapsed) + ' Hz' : '';
+            if (!this.frozen) this.showRate();
             if (changed) this.menu();
-            if (!this.frozen) this.draw();
+            if (changed || !this.frozen) this.draw();
         }
 
         menu() {
@@ -218,6 +217,7 @@
         }
 
         showHold() {
+            this.showRate();
             const frozen = !!this.frozen;
             $('realtime').hidden = !frozen;
             $('hold').classList.toggle('on', frozen);
@@ -234,10 +234,11 @@
             this.draw();
         }
 
-        reveal(id) {
-            const sample = this.samples.find(s => s.id === id);
+        reveal(id, raw = false) {
+            const matches = s => (raw ? s.batch ?? s.id : s.id) === id;
+            const sample = this.frozen?.find(matches) ?? this.samples.find(matches);
             if (!sample) return false;
-            this.frozen = this.samples.slice();
+            if (!this.frozen?.includes(sample)) this.frozen = this.samples.slice();
             this.cursor = sample;
             this.offset = Math.max(0, this.frozen.at(-1).time - sample.time - this.duration / 2);
             this.showHold();
@@ -313,7 +314,8 @@
             const latest = data.at(-1)?.time || 0;
             const span = this.duration;
             // 时间戳以毫秒保存，平移/滚轮产生的小数不能让端点游标被误判为越界。
-            this.offset = Math.round(clamp(this.offset, 0, Math.max(0, latest - (data[0]?.time || 0) - span)));
+            this.offset = clamp(this.offset, 0, Math.max(0, latest - (data[0]?.time || 0) - span));
+            if (span >= 1000 && !this.timebase?.label) this.offset = Math.round(this.offset);
             const end = latest - this.offset;
             const rows = data.filter(s => s.time >= end - span && s.time <= end);
             const split = this.split && tracks.length > 1;
@@ -341,7 +343,7 @@
             const left = 58, right = w - 22, top = 19, bottom = h - 32;
             const px = t => left + (right - left) * (1 - (end - t) / span);
             const py = v => bottom - (bottom - top) * ((v - floor) / (ceil - floor));
-            g.font = '12px Consolas, monospace';
+            g.font = '12px ' + theme.mono;
             g.textBaseline = 'middle';
             g.lineWidth = 1;
             function line(x1,y1,x2,y2,color) {
@@ -351,20 +353,22 @@
             const divisions = (w < 620 || span === 5000) ? 5 : 10;
             for (let n = 0; n <= divisions; n++) {
                 const x = Math.round(left + (right-left) * n / divisions) + .5;
-                line(x,top,x,bottom,theme.gridX);
+                line(x,top,x,bottom,theme.grid);
                 g.textAlign = n === divisions ? 'right' : 'center';
-                g.fillStyle = theme.text;
-                g.fillText((Math.round(((n-divisions) * span / divisions - this.offset) / 100) / 10) + 's', x, bottom + 17);
+                g.fillStyle = theme.dim;
+                const ms = (n-divisions) * span / divisions - this.offset;
+                const tick = span < 1000 ? +ms.toFixed(3) + ' ms' : Math.round(ms / 100) / 10 + 's';
+                g.fillText(tick, x, bottom + 17, Math.max(42, (right - left) / divisions - 4));
             }
             g.textAlign = 'right';
             const decimals = clamp(1 - Math.floor(Math.log10(gap)), 0, 5);
             for (let n = 0; !split && n <= Math.min(20, Math.round((ceil-floor)/gap)); n++) {
                 const v = floor + n * gap, y = Math.round(py(v)) + .5;
                 const zero = Math.abs(v) < gap * .01;
-                if (zero) g.globalAlpha = theme.zeroAlpha;
-                line(left,y,right,y,zero ? theme.zero : theme.gridY);
+                if (zero) g.globalAlpha = .46;
+                line(left,y,right,y,zero ? theme.dim : theme.grid);
                 g.globalAlpha = 1;
-                g.fillStyle = theme.text;
+                g.fillStyle = theme.dim;
                 const label = gap < 1e-5 && !zero ? v.toExponential(1) : Number(v.toFixed(decimals)).toString();
                 g.fillText(label.length > 7 ? v.toExponential(1) : label, left - 10, y, 46);
             }
@@ -379,23 +383,26 @@
             const hit = this.nearest || this.cursor;
             if (hit && px(hit.time) >= left && px(hit.time) <= right) {
                 const x = px(hit.time);
-                g.setLineDash([4,4]); line(x,top,x,bottom,theme.crosshair); g.setLineDash([]);
+                g.setLineDash([4,4]); line(x,top,x,bottom,theme.dim); g.setLineDash([]);
                 const label = clamp(x - 49, left, right - 98);
-                g.fillStyle = theme.stamp;
-                g.fillRect(label, bottom+6, 98, 21);
-                g.fillStyle = theme.stampText; g.textAlign = 'center';
-                g.fillText(clock(hit.time), label+49, bottom+17);
+                g.fillStyle = theme.ink;
+                g.beginPath();
+                if (g.roundRect) g.roundRect(label, bottom+6, 98, 21, 6);
+                else g.rect(label, bottom+6, 98, 21);
+                g.fill();
+                g.fillStyle = theme.bg; g.textAlign = 'center';
+                g.fillText(this.stamp(hit.time), label+49, bottom+17, 94);
             }
             const band = (bottom - top) / Math.max(1, tracks.length);
             if (split) {
                 g.textAlign = 'right';
                 tracks.forEach(([key, track], i) => {
                     const y = top + i * band;
-                    line(left, y, right, y, theme.gridY);
+                    line(left, y, right, y, theme.grid);
                     g.fillStyle = track.color;
                     if (band > 12) g.fillText(key, left - 8, y + band / 2, 46);
                     if (band < 55 || !Number.isFinite(track.min)) return;
-                    g.fillStyle = theme.text;
+                    g.fillStyle = theme.dim;
                     g.fillText(numeric(track.max), left - 8, y + band * .14, 45);
                     g.fillText(numeric(track.min), left - 8, y + band * .86, 45);
                 });

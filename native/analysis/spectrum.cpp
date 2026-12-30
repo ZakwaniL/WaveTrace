@@ -59,7 +59,7 @@ void SpectrumView::compute(const History &h, int channel, int n, double hz, bool
     if (channel < 0 || channel >= h.names.size())
         return;
     std::vector<double> in;
-    std::vector<qint64> times;
+    std::vector<double> times;
     in.reserve(n);
     times.reserve(n);
     for (auto it = h.samples.rbegin(); it != h.samples.rend() && int(in.size()) < n; ++it)
@@ -82,8 +82,8 @@ void SpectrumView::compute(const History &h, int channel, int n, double hz, bool
         }
         for (int i = 1; i < n; ++i) {
             double gap = double(times[i - 1]) - times[i];
-            if (gap <= 0 || std::abs(gap - dt) > std::max(1.1, .25 * dt)) {
-                hint = "接收时间间隔不均匀，请指定设备的等间隔采样率";
+            if (gap <= 0 || std::abs(gap - dt) > std::max(h.clockLabel.isEmpty() ? 1.1 : 0., .25 * dt)) {
+                hint = "采样间隔不均匀，请指定设备的等间隔采样率";
                 return;
             }
         }

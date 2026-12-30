@@ -67,6 +67,9 @@
     const pad = (v,n=2)=>String(v).padStart(n,'0');
     const floorDiv = (v,n)=>v<0n ? (v-n+1n)/n : v/n;
     function timestamp({input='',unit='auto',zone='local',from='unix'}) {
+        // JSON 数字到达 WebView 时可能已舍入。不能再用 BigInt 还原丢失的低位。
+        assert(from==='now' || typeof input==='string' || Number.isSafeInteger(input),
+            '小数或超出安全整数范围的时间戳请用字符串传入，以保留纳秒精度');
         const raw = String(input).trim();
         assert(['local','utc','beijing'].includes(zone) && (unit==='auto' || Object.hasOwn(units,unit)), '时区或单位无效');
         let nanos;
@@ -211,6 +214,170 @@
         }
     }
 
+    // 日历只做公历运算，避免系统时区和夏令时影响月长或星期。确认时再按所选时区换算。
+    function monthStart(year,month) {
+        const d=new Date(0);
+        d.setUTCFullYear(year,month-1,1);
+        return d;
+    }
+    function daysInMonth(year,month) {
+        const end=monthStart(year,month+1);
+        end.setUTCDate(0);
+        return end.getUTCDate();
+    }
+    const dateFields=['tsYear','tsMonth','tsDay'];
+    const timeFields=['tsHour','tsMinute','tsSecond'];
+    const clockParts=['pickHour','pickMinute','pickSecond'];
+    const segments=[...dateFields,...timeFields,'tsFraction'];
+    function timestampPicker() {
+        const column=(id,label,count)=>`<label>${label}<select id="${id}" size="7" aria-label="${label}">`+
+            Array.from({length:count},(_,i)=>'<option>'+pad(i)+'</option>').join('')+'</select></label>';
+        return `<dialog id="tsPicker" aria-labelledby="tsTitle">
+            <div class="bar"><h2 id="tsTitle"><i data-icon="calendar"></i>选择日期和时间</h2>
+                <span id="pickZone" class="tag"></span><span class="spacer"></span>
+                <button class="icon close" aria-label="取消选择"><i data-icon="close"></i></button></div>
+            <div class="ts-pick-body">
+                <div class="ts-calendar">
+                    <div class="ts-month">
+                        <button class="icon" id="pickPrev" aria-label="上个月"><i data-icon="right"></i></button>
+                        <input id="pickYear" type="number" min="0" max="9999" aria-label="日历年份"> 年
+                        <select id="pickMonth" aria-label="日历月份">`+
+                            Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+' 月</option>').join('')+`</select>
+                        <button class="icon" id="pickNext" aria-label="下个月"><i data-icon="right"></i></button>
+                    </div>
+                    <div class="ts-week" aria-hidden="true">`+[...'一二三四五六日'].map(day=>'<span>'+day+'</span>').join('')+`</div>
+                    <div id="pickDays" role="group" aria-label="选择日期"></div>
+                </div>
+                <div class="ts-clock">${column('pickHour','时',24)}${column('pickMinute','分',60)}${column('pickSecond','秒',60)}</div>
+            </div>
+            <div class="ts-pick-actions">
+                <button id="pickToday">今天</button><button id="pickZero">零点</button>
+                <output id="pickPreview" aria-label="已选时间"></output>
+                <button id="pickCancel">取消</button><button class="primary" id="pickApply">确定</button>
+            </div>
+        </dialog>`;
+    }
+    class DateTimePicker {
+        constructor(apply) {
+            this.dialog=$('tsPicker');
+            $('pickPrev').onclick=()=>this.shift(-1);
+            $('pickNext').onclick=()=>this.shift(1);
+            $('pickMonth').onchange=()=>this.setDate(this.year,+read('pickMonth'),this.preferredDay);
+            $('pickYear').onfocus=()=>$('pickYear').select();
+            $('pickYear').oninput=()=>{
+                const y=read('pickYear');
+                const valid=/^\d{1,4}$/.test(y);
+                $('pickApply').disabled=!valid;
+                if (valid) this.setDate(+y,this.month,this.day,true);
+                else this.preview();
+            };
+            for (const id of clockParts) $(id).onchange=()=>this.preview();
+            $('pickToday').onclick=()=>this.setDate(...this.today());
+            $('pickZero').onclick=()=>{
+                this.fraction='';
+                this.setTime(['00','00','00']);
+            };
+            this.dialog.querySelector('.close').onclick=$('pickCancel').onclick=()=>this.dialog.close();
+            $('pickApply').onclick=()=>{
+                const fields=[pad(this.year,4),pad(this.month),pad(this.day),...clockParts.map(read),this.fraction];
+                this.dialog.close();
+                apply(fields);
+            };
+            this.dialog.onkeydown=e=>{
+                if (e.key==='Enter' && !e.isComposing && !e.repeat && !e.target.closest('button, #pickMonth')) {
+                    e.preventDefault();
+                    $('pickApply').click();
+                }
+            };
+            $('pickDays').onkeydown=e=>{
+                const delta={ArrowUp:-7,ArrowDown:7,ArrowLeft:-1,ArrowRight:1}[e.key];
+                if (!delta) return;
+                e.preventDefault();
+                const d=monthStart(this.year,this.month);
+                d.setUTCDate(this.day+delta);
+                if (d.getUTCFullYear()>=0 && d.getUTCFullYear()<=9999) {
+                    this.setDate(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate());
+                    $('pickDays').querySelector('[aria-pressed=true]').focus();
+                }
+            };
+        }
+        preview() {
+            $('pickPreview').textContent=$('pickApply').disabled ? '年份范围为 0000–9999' :
+                pad(this.year,4)+'-'+pad(this.month)+'-'+pad(this.day)+' '+clockParts.map(read).join(':')+
+                (this.fraction ? '.'+this.fraction : '');
+        }
+        today() {
+            return formatDate(BigInt(Date.now())*units.ms,read('tsZone')).slice(0,10).split('-').map(Number);
+        }
+        show(clock) {
+            const [y,m,d]=this.today();
+            const month=+read('tsMonth');
+            this.setDate(read('tsYear').length===4 ? +read('tsYear') : y,
+                         month>=1 && month<=12 ? month : m,+read('tsDay') || d);
+            this.fraction=read('tsFraction');
+            $('pickZone').textContent=$('tsZone').selectedOptions[0].textContent;
+            this.dialog.showModal();
+            this.setTime(timeFields.map(read));
+            (clock ? $('pickHour') : $('pickDays').querySelector('[aria-pressed=true]')).focus();
+        }
+        setTime(values) {
+            clockParts.forEach((id,i)=>{
+                const select=$(id), value=+values[i];
+                select.selectedIndex=value>=0 && value<select.length ? value : 0;
+                const row=select.selectedOptions[0].getBoundingClientRect().height;
+                select.scrollTop=Math.round((select.selectedIndex-3)*row);
+            });
+            this.preview();
+        }
+        shift(delta) {
+            const d=monthStart(this.year,this.month+delta);
+            this.setDate(d.getUTCFullYear(),d.getUTCMonth()+1,this.preferredDay);
+        }
+        setDate(y,m,d,editing=false) {
+            if (y<0 || y>9999) return;
+            const count=daysInMonth(y,m);
+            this.year=y;
+            this.month=m;
+            if (!editing) this.preferredDay=d;
+            this.day=Math.min(count,Math.max(1,this.preferredDay));
+            if (!editing) $('pickYear').value=y;
+            $('pickMonth').value=m;
+            $('pickPrev').disabled=y===0 && m===1;
+            $('pickNext').disabled=y===9999 && m===12;
+            $('pickApply').disabled=false;
+            this.preview();
+            const start=(monthStart(y,m).getUTCDay()+6)%7;
+            const [ty,tm,td]=this.today();
+            const days=$('pickDays');
+            days.replaceChildren();
+            for(let i=1;i<=count;i++) {
+                const button=document.createElement('button');
+                button.textContent=i;
+                if (i===1) button.style.gridColumnStart=start+1;
+                button.setAttribute('aria-label',y+'年'+m+'月'+i+'日');
+                if (y===ty && m===tm && td===i) button.setAttribute('aria-current','date');
+                button.setAttribute('aria-pressed',String(i===this.day));
+                button.tabIndex=i===this.day ? 0 : -1;
+                button.onclick=()=>{
+                    const old=days.querySelector('[aria-pressed=true]');
+                    old.setAttribute('aria-pressed','false');
+                    old.tabIndex=-1;
+                    this.day=this.preferredDay=i;
+                    this.preview();
+                    button.setAttribute('aria-pressed','true');
+                    button.tabIndex=0;
+                };
+                days.append(button);
+            }
+        }
+    }
+
+    function preciseUnix(ns,unit) {
+        const n=BigInt(ns), scale=units[unit], value=n<0n ? -n : n;
+        const fraction=pad(value%scale,String(scale).length-1).replace(/0+$/,'');
+        return (n<0n ? '-' : '')+String(value/scale)+(fraction ? '.'+fraction : '');
+    }
+
     class TimePage {
         constructor(copy) {
             const labels={s:'秒',ms:'毫秒',us:'微秒',ns:'纳秒',local:'本地时间',utc:'UTC',beijing:'北京时间'};
@@ -222,11 +389,31 @@
                     <select id="tsUnit" aria-label="时间戳单位"><option value="auto">自动识别</option><option value="s">秒</option>
                        <option value="ms">毫秒</option><option value="us">微秒</option><option value="ns">纳秒</option></select></div>
                   <button id="tsConvert" class="primary">转为日期时间</button>
-                  <label for="tsDate">日期时间</label>
-                  <div class="lab-row"><input id="tsDate" placeholder="YYYY-MM-DD HH:mm:ss" maxlength="29" spellcheck="false">
-                    <select id="tsZone" aria-label="时区"><option value="local">本地时间</option><option value="utc">UTC</option><option value="beijing">北京时间</option></select></div>
+                  <div id="tsParts">
+                    <div class="ts-labels"><label for="tsYear">日期</label><label for="tsZone">时区</label></div>
+                    <div class="ts-row">
+                      <div class="ts-box" id="tsDate" role="group" aria-label="日期">
+                        <input id="tsYear" aria-label="年" inputmode="numeric" maxlength="4" placeholder="YYYY"><span>年</span>
+                        <input id="tsMonth" aria-label="月" inputmode="numeric" maxlength="2" placeholder="MM"><span>月</span>
+                        <input id="tsDay" aria-label="日" inputmode="numeric" maxlength="2" placeholder="DD"><span>日</span>
+                        <button class="icon" id="tsCalendar" aria-label="选择日期" title="选择日期和时间" aria-haspopup="dialog" aria-controls="tsPicker"><i data-icon="calendar"></i></button>
+                      </div>
+                      <select id="tsZone" aria-label="时区"><option value="local">本地时间</option><option value="utc">UTC</option><option value="beijing">北京时间</option></select>
+                    </div>
+                    <div class="ts-labels"><label for="tsHour">时间 <small>24 小时制</small></label><label for="tsFraction">小数秒 <small>可选</small></label></div>
+                    <div class="ts-row">
+                      <div class="ts-box" id="tsTime" role="group" aria-label="时间">
+                        <input id="tsHour" aria-label="时" inputmode="numeric" maxlength="2" placeholder="时"><span>:</span>
+                        <input id="tsMinute" aria-label="分" inputmode="numeric" maxlength="2" placeholder="分"><span>:</span>
+                        <input id="tsSecond" aria-label="秒" inputmode="numeric" maxlength="2" placeholder="秒">
+                        <button class="icon" id="tsClock" aria-label="选择时间" title="选择时、分、秒" aria-haspopup="dialog" aria-controls="tsPicker"><i data-icon="clock"></i></button>
+                      </div>
+                      <div class="ts-box ts-sub"><span>.</span><input id="tsFraction" inputmode="numeric" maxlength="9" placeholder="1–9 位" autocomplete="off"></div>
+                    </div>
+                  </div>
                   <button id="tsReverse">转为时间戳</button>
-                  <span class="lab-note">支持秒以下 1–9 位小数。早期日期请手动选定单位。</span>
+                  <span class="lab-note">可连续输入数字，或粘贴完整日期时间。时间留空按零点计算。</span>
+                  ${timestampPicker()}
                   <span class="lab-error" role="alert" id="tsError" hidden></span>
                 </div>
                 <div class="lab-sheet lab-times">`+Object.entries(labels).map(([key,label])=>`
@@ -236,10 +423,51 @@
             $('tsFill').onclick=()=>{ $('tsInput').value=String(Date.now()); $('tsUnit').value='ms'; this.update('unix'); };
             $('tsConvert').onclick=()=>this.update('unix');
             $('tsReverse').onclick=()=>this.update('date');
-            $('tsInput').onkeydown=e=>{if(e.key==='Enter')this.update('unix');};
-            $('tsDate').onkeydown=e=>{if(e.key==='Enter')this.update('date');};
+            this.picker=new DateTimePicker(fields=>{
+                this.fill(fields);
+                this.update('date');
+            });
+            $('tsCalendar').onclick=()=>this.picker.show(false);
+            $('tsClock').onclick=()=>this.picker.show(true);
+            $('tsInput').onkeydown=e=>{if(e.key==='Enter' && !e.isComposing)this.update('unix');};
             $('tsInput').oninput=()=>this.invalidate('unix');
-            $('tsDate').oninput=()=>this.invalidate('date');
+            $('tsParts').onpaste=e=>this.paste(e);
+            segments.forEach((id,i)=>{
+                const field=$(id), previous=$(segments[i-1]), next=$(segments[i+1]);
+                field.onfocus=()=>field.select();
+                field.onblur=()=>{
+                    if (field.maxLength===2 && field.value.length===1) field.value=pad(field.value);
+                };
+                field.oninput=e=>{
+                    if (e.isComposing) return;
+                    field.value=field.value.normalize('NFKC').replace(/\D/g,'');
+                    this.invalidate('date');
+                    if (next && field.value.length===field.maxLength && e.inputType==='insertText') next.focus();
+                };
+                field.onkeydown=e=>{
+                    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                    if (e.key==='Enter') {
+                        e.preventDefault();
+                        this.update('date');
+                    } else if (previous && e.key==='Backspace' && !field.value) {
+                        e.preventDefault();
+                        previous.focus();
+                    } else if (next && ['-',':','/',' ','.','T'].includes(e.key)) {
+                        e.preventDefault();
+                        if (field.value && field.selectionStart===field.selectionEnd) next.focus();
+                    } else if (e.key==='ArrowUp' || e.key==='ArrowDown') {
+                        if (id==='tsFraction') return;
+                        e.preventDefault();
+                        const min=i===1 || i===2 ? 1 : 0;
+                        const max=[9999,12,daysInMonth(+read('tsYear'),+read('tsMonth')||1),23,59,59][i];
+                        let value=field.value ? +field.value+(e.key==='ArrowUp'?1:-1) : min;
+                        if (i===0 && !field.value) value=this.picker.today()[0];
+                        field.value=pad(value>max ? min : value<min ? max : value,field.maxLength);
+                        field.select();
+                        this.invalidate('date');
+                    }
+                };
+            });
             $('tsUnit').onchange=$('tsZone').onchange=()=>{ if(this.last)this.update(this.from); };
             this.buttons=$('timestamp').querySelectorAll('[data-copy]');
             this.buttons.forEach(b=>b.onclick=()=>copy(this.last[b.dataset.copy]));
@@ -250,23 +478,65 @@
             const tick=()=>{ $('tsNow').textContent='当前时间戳  '+Math.floor(Date.now()/1000)+' s'; };
             tick(); this.interval=setInterval(tick,1000);
         }
-        leave() { clearInterval(this.interval); }
+        leave() {
+            clearInterval(this.interval);
+            if (this.picker.dialog.open) this.picker.dialog.close();
+        }
+        fill(values) {
+            segments.forEach((id,i)=>{ $(id).value=values[i] || ''; });
+        }
+        paste(e) {
+            if (!segments.includes(e.target.id)) return;
+            const raw=e.clipboardData?.getData('text/plain').trim().normalize('NFKC');
+            if (!raw) return;
+            if (/^\d+$/.test(raw) && raw.length<=e.target.maxLength) return;
+            e.preventDefault();
+            const full=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T ](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,9}))?)?)?$/.exec(raw)
+                || /^(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(\d\d))?$/.exec(raw);
+            const time=/^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,9}))?)?$/.exec(raw)
+                || /^(\d\d)(\d\d)(\d\d)$/.exec(raw);
+            if (full && e.target.id!=='tsFraction') {
+                const rest=full[4] ? [pad(full[4]),pad(full[5]),pad(full[6]||0),full[7]] :
+                    [...timeFields.map(read),read('tsFraction')];
+                this.fill([full[1],pad(full[2]),pad(full[3]),...rest]);
+            } else if (time && e.target.id!=='tsFraction') {
+                this.fill([...dateFields.map(read),pad(time[1]),pad(time[2]),pad(time[3]||0),time[4]]);
+            } else {
+                warn('tsError','请粘贴日期、时间或完整日期时间，小数秒最多 9 位');
+                return;
+            }
+            this.invalidate('date');
+        }
+        wallTime() {
+            const [y,m,d]=dateFields.map(read);
+            assert(y.length===4 && m && d,'请填写完整的年、月、日');
+            const [h,minute,s]=timeFields.map(id=>pad(read(id)||0));
+            assert(+h<24 && +minute<60 && +s<60,'小时应为 00–23，分和秒应为 00–59');
+            const fraction=read('tsFraction');
+            return y+'-'+pad(m)+'-'+pad(d)+' '+h+':'+minute+':'+s+(fraction ? '.'+fraction : '');
+        }
         invalidate(from) {
             this.from=from;
             this.last=null;
             this.buttons.forEach(b=>{ b.disabled=true; $('ts-'+b.dataset.copy).textContent='—'; });
-            $(from==='unix'?'tsDate':'tsInput').value='';
+            if (from==='unix') this.fill([]);
+            else $('tsInput').value='';
             warn('tsError');
         }
         update(from) {
             this.invalidate(from);
             try {
-                const r=timestamp({...this.settings(),input:read(from==='unix'?'tsInput':'tsDate')});
-                if(from==='unix') $('tsDate').value=r.date;
+                const r=timestamp({...this.settings(),input:from==='unix' ? read('tsInput') : this.wallTime()});
+                const parts=r.date.split(/[- :.]/);
+                if (from==='unix') parts[6]=parts[6].replace(/0+$/,'');
                 else {
-                    if (r.unit==='auto') $('tsUnit').value='ms';
-                    $('tsInput').value=r[read('tsUnit')];
+                    parts[6]=read('tsFraction');
+                    if (r.unit==='auto') $('tsUnit').value=BigInt(r.ns)%units.ms===0n ? 'ms' :
+                        BigInt(r.ns)%units.us===0n ? 'us' : 'ns';
+                    // 展示区仍按各单位向下取整，编辑框必须保留完整精度才能反向转换。
+                    $('tsInput').value=preciseUnix(r.ns,read('tsUnit'));
                 }
+                this.fill(parts);
                 this.last=r;
                 this.buttons.forEach(b=>{ b.disabled=false; $('ts-'+b.dataset.copy).textContent=r[b.dataset.copy]; });
             } catch(e) { warn('tsError',e.message); }

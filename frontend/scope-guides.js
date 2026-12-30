@@ -4,7 +4,7 @@
     const $ = id => document.getElementById(id);
     const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
     const number = v => !Number.isFinite(v) ? '—' : String(Number(v.toPrecision(5)));
-    const time = ms => Math.abs(ms) >= 1000 ? ms / 1000 + ' s' : ms + ' ms';
+    const time = ms => Math.abs(ms) >= 1000 ? number(ms / 1000) + ' s' : number(ms) + ' ms';
     const isTime = name => name === 'A' || name === 'B';
     const keys = ['A', 'B', 'Y1', 'Y2'];
     function node(parent, tag, id, text) {
@@ -144,8 +144,8 @@
             this.channel.title = key + ' · ' + (split ? '仅在此分轨内测量' : '使用公共纵轴');
             this.channel.style.color = track.color;
             const v = this.values;
-            v.A ??= Math.round(-offset - span * 2 / 3);
-            v.B ??= Math.round(-offset - span / 3);
+            v.A ??= this.snapTime(-offset - span * 2 / 3);
+            v.B ??= this.snapTime(-offset - span / 3);
             if (valid && (this.band?.key !== key || this.band.split !== split || v.Y1 === undefined)) {
                 this.band = {key, split};
                 v.Y1 = y.low + (y.high - y.low) * .7;
@@ -196,8 +196,7 @@
             }
             let detail = this.channel.value;
             if (horizontal) {
-                const stamp = new Date(latest + value);
-                detail = stamp.toTimeString().slice(0, 8) + '.' + String(stamp.getMilliseconds()).padStart(3, '0');
+                detail = this.scope.stamp(latest + value);
             }
             handle.title = key + ' · ' + text + ' · ' + detail + (outside ? ' · 已在视野外，拖回或重置' : ' · 拖动或按方向键微调');
             handle.setAttribute('aria-valuemin', Math.min(value, scale.low));
@@ -245,7 +244,7 @@
         step(key, e) {
             if (this.drag || !this.view || e.altKey || e.ctrlKey || e.metaKey) return;
             const axis = isTime(key) ? this.x : this.y;
-            const step = (isTime(key) ? 1 : (axis.high - axis.low) / 100) * (e.shiftKey ? 10 : 1);
+            const step = (isTime(key) ? Math.min(1, this.view.span / 1000) : (axis.high - axis.low) / 100) * (e.shiftKey ? 10 : 1);
             let value = this.values[key];
             if (e.key === 'Home') value = axis.low;
             else if (e.key === 'End') value = axis.high;
@@ -257,8 +256,13 @@
             if (this.view) this.adjust(key, clamp(value, axis.low, axis.high));
         }
 
+        snapTime(value) {
+            const scale = Math.max(1, 1000 / this.view.span);
+            return Math.round(value * scale) / scale;
+        }
+
         adjust(key, value) {
-            this.values[key] = isTime(key) ? Math.round(value) : value;
+            this.values[key] = isTime(key) ? this.snapTime(value) : value;
             // 拖动只改游标层，无需再次遍历波形样本。
             this.render(this.view);
         }

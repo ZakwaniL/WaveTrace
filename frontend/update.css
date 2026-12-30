@@ -2,13 +2,12 @@
 #version {
     display: grid; gap: 2px; min-width: 49px; height: auto; min-height: 23px; padding: 3px 6px;
     border: 1px solid transparent; border-radius: 6px;
-    color: var(--mint); background: var(--chip); letter-spacing: 0;
+    color: var(--hint); background: var(--soft); letter-spacing: 0;
 }
 #versionNumber { font: 600 12px/14px var(--mono); }
-#versionFlag { font: 600 11px/14px "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+#versionFlag { font: 600 11px/14px var(--ui); }
 #version:hover, #version[aria-expanded="true"] { border-color: var(--mint); }
-#version.highlight { color: var(--accent-ink); background: var(--mint); }
-.light #version.highlight { color: #fff; }
+#version.highlight { color: var(--on-tint); background: var(--tint); }
 #version.highlight:hover { border-color: var(--text); }
 #showReleaseNotes { height: 26px; gap: 3px; padding: 0 3px 0 6px; color: var(--mint); font-size: 13px; }
 #showReleaseNotes i { width: 14px; height: 14px; }
@@ -34,9 +33,8 @@
     position: fixed; z-index: 9; top: 60px; left: clamp(12px, 11vw, 168px);
     width: min(396px, 96vw); max-height: calc(100vh - 72px); overflow: auto;
     padding: 14px 18px 16px; background: var(--panel); color: var(--text);
-    border: 1px solid var(--hairline); border-radius: 14px; box-shadow: 0 15px 55px #0006;
+    border: 1px solid var(--hairline); border-radius: 14px; box-shadow: var(--popup-shadow);
 }
-.light #updatePanel { box-shadow: 0 15px 48px #19375729; }
 .update-heading, #updateTransfer > div, .update-actions {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }

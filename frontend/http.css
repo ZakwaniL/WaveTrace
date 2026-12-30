@@ -1,17 +1,16 @@
 /* HTTP 工作区沿用终端的分栏、主题及字号，滚动限制在各自的内容区。 */
 #panels:not([data-screen="http"]) #http, #panels[data-screen="http"] > .panel:not(#http) {display:none}
 #http {
-    --pad:clamp(13px,1.35vw,24px); --http-good:var(--mint); --http-gap:14px;
+    --pad:clamp(13px,1.35vw,24px); --http-gap:14px;
     display:grid; grid-template-rows:minmax(238px,var(--http-top,48fr)) var(--http-gap) minmax(135px,52fr);
     border:0; background:none; box-shadow:none; border-radius:0; font-size:13px; min-width:0;
 }
-.light #http {--http-good:#078167}
 #http[data-zoom] {grid-template-rows:minmax(0,1fr)}
 #http[data-zoom] #htSplit, #http[data-zoom="request"] .ht-response,
 #http[data-zoom="response"] .ht-request {display:none}
 #http .ht-bar {padding:0 var(--pad); gap:8px; height:48px}
-#http .ht-bar strong {font-size:15px; color:var(--text); flex:none}
-#http .ht-bar > i {color:var(--mint)}
+#http .ht-bar strong {font-size:15px; font-weight:600; color:var(--text); flex:none}
+#http .ht-bar > i {color:var(--hint)}
 #http .ht-name {margin-left:6px; padding-left:14px; border-left:1px solid var(--edge); overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; color:var(--hint); min-width:0}
 #http #htEnvironment {width:clamp(100px,11vw,154px);height:30px;flex:none;text-overflow:ellipsis;font-size:13px}
@@ -21,39 +20,41 @@
     display:flex; align-items:center; gap:10px; flex:none
 }
 #http .ht-urlbar {padding:14px var(--pad) 6px}
-#http .ht-address {min-width:0; gap:0; flex:1; background:var(--field,var(--base)); border:1px solid var(--hairline,var(--edge));
+#http .ht-address {min-width:0; gap:0; flex:1; background:var(--field); border:1px solid var(--hairline);
     border-radius:8px;transition:border-color .16s,box-shadow .16s}
-#http .ht-address:focus-within {border-color:var(--mint); box-shadow:0 0 0 3px color-mix(in srgb,var(--mint) 12%,transparent)}
+#http .ht-address:focus-within {border-color:var(--mint); box-shadow:0 0 0 3px color-mix(in srgb,var(--tint) 20%,transparent)}
 #http .ht-address :is(select,input) {height:38px; background-color:transparent; border:0; box-shadow:none; font:14px var(--mono)}
 #http #htUrl {flex:1; padding:0 14px}
-#http #htMethod {width:108px; color:var(--http-good); font-weight:700; padding-left:15px; border-radius:0; border-right:1px solid var(--edge); height:24px}
-#http #htMethod[data-color="write"] {color:var(--blue)}
+#http #htMethod {width:108px; color:var(--success); font-weight:600; padding-left:15px; border-radius:0; border-right:1px solid var(--edge); height:24px}
+#http #htMethod[data-color="write"] {color:var(--mint)}
 #http #htMethod[data-color="delete"],#http #htSend.ht-stop {color:var(--red)}
 #http #htMethod option {background:var(--panel); color:var(--text)}
 #http #htSend {height:40px; min-width:102px; font-size:14px}
-#http #htSend.ht-stop {background:transparent; border-color:var(--red)}
+#http #htSend.ht-stop {background:color-mix(in srgb,var(--red) 8%,var(--panel)); border-color:transparent}
 #http .ht-tabs {margin:0 var(--pad);gap:18px;border-bottom:1px solid var(--edge);height:42px}
 #http .ht-tabs [data-tab] {background:transparent; font-weight:500; color:var(--hint);border:0;border-radius:0;
-    position:relative; padding:0 1px; height:100%; gap:5px; font-size:13px}
-#http .ht-tabs [data-tab]::after {content:"";position:absolute;bottom:-1px;left:0;right:0;background:var(--mint);
-    height:2px;transform:scaleX(0);transition:transform .16s}
-#http .ht-tabs [data-tab]:hover, #http .ht-tabs [aria-pressed="true"] {color:var(--mint)}
+    position:relative; padding:0 1px; height:100%; gap:5px; font-size:13px; box-shadow:none}
+#http .ht-tabs [data-tab]::after {content:"";position:absolute;bottom:-1px;left:0;right:0;background:var(--tint);
+    height:2px;border-radius:2px;transform:scaleX(0);transition:transform .16s var(--move-ease)}
+#http .ht-tabs [data-tab]:hover {color:var(--text)}
+#http .ht-tabs [aria-pressed="true"] {color:var(--mint);font-weight:600}
 #http .ht-tabs [aria-pressed="true"]::after {transform:scaleX(1)}
-#http .ht-tabs button span:not(:empty) {color:var(--http-good);font:600 12px var(--mono)}
+#http .ht-tabs button span:not(:empty) {font:500 12px var(--mono)}
 #http #htAdd {height:29px;gap:4px;color:var(--mint);font-size:13px}
 #htEditor {display:flex;flex:1;min-height:0;flex-direction:column;padding:12px var(--pad) 14px}
 #http .ht-scroll,#htPayload {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-#http .ht-table {border:1px solid var(--edge);border-radius:8px;overflow:clip}
+#http .ht-table {border-bottom:1px solid var(--edge)}
 #http .ht-line {display:grid;grid-template-columns:44px minmax(115px,0.82fr) minmax(135px,1.45fr) 42px;align-items:center;min-height:36px}
 #http .ht-line+.ht-line {border-top:1px solid var(--edge)}
-#http .ht-line:first-child {color:var(--hint);background:var(--soft);min-height:30px}
+#http .ht-line:first-child {color:var(--hint);background:var(--soft);min-height:30px;font-weight:500;border-radius:6px}
+#http .ht-line:not(:first-child):focus-within {background:color-mix(in srgb,var(--tint) 4%,var(--panel))}
 #http .ht-line span {padding:0 11px;font-size:12px}
 #http .ht-line .icon {justify-self:center; height:28px}
-#http .ht-line input:not([type="checkbox"]) {height:35px; border:0;border-radius:0;border-left:1px solid var(--edge);background:transparent;
+#http .ht-line input:not([type="checkbox"]) {height:35px; border:0;border-radius:0;background:transparent;box-shadow:none;
     width:100%;font:13px var(--mono);user-select:text}
 #http .ht-line input:not([type="checkbox"]):focus {box-shadow:inset 0 0 0 1px var(--mint)}
 #http .ht-line:has(input:not(:checked)[type="checkbox"]) input:not([type="checkbox"]) {color:var(--hint); text-decoration:line-through}
-#http input[type="checkbox"] {width:15px;height:15px;accent-color:var(--mint);justify-self:center;cursor:pointer}
+#http input[type="checkbox"] {width:15px;height:15px;accent-color:var(--tint);justify-self:center;cursor:pointer}
 #http .ht-fields label {justify-content:space-between;max-width:530px;margin-bottom:10px;color:var(--text)}
 #http .ht-fields label :is(select,input:not([type="checkbox"])) {flex:0 1 70%;width:70%}
 #http .ht-fields .ht-check {justify-content:flex-start}
@@ -72,11 +73,11 @@
 #http #htReport.ht-fail {color:var(--red)}
 #htReport {white-space:nowrap}
 #http .ht-parts .ht-line {grid-template-columns:38px minmax(105px,1fr) 78px minmax(138px,1.9fr) minmax(110px,1fr) 38px}
-#http .ht-parts select {width:100%;padding-left:8px;background-color:transparent;border:0;border-radius:0}
+#http .ht-parts select {width:100%;padding-left:8px;background-color:transparent;border:0;box-shadow:none}
 #http .ht-line .ht-picker {display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;color:var(--mint);
     white-space:nowrap;min-width:0;padding:0 10px;height:30px}
 #http .ht-parts .ht-line>* {min-width:0}
-#http .ht-line textarea {height:35px;width:100%;border:0;border-inline:1px solid var(--edge);border-radius:0;
+#http .ht-line textarea {height:35px;width:100%;border:0;border-radius:0;box-shadow:none;
     background:transparent;padding:6px 9px;white-space:pre;overflow:auto}
 #http .ht-line textarea:focus {height:72px;box-shadow:inset 0 0 0 1px var(--mint)}
 #http .ht-parts .ht-line:has(input:not(:checked)[type="checkbox"]) .ht-picker {color:var(--hint)}
@@ -91,15 +92,15 @@
 #htTime,#htBytes {font:12px var(--mono);color:var(--hint);white-space:nowrap}
 #htStatus {max-width:30%;font:600 12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
     color:var(--hint);border-radius:5px;padding:4px 8px;background:var(--soft)}
-#htStatus[data-state="success"] {color:var(--http-good); background:color-mix(in srgb,var(--http-good) 10%,transparent)}
+#htStatus[data-state="success"] {color:var(--success); background:color-mix(in srgb,var(--success) 10%,transparent)}
 #htStatus[data-state="error"],#htWarning,#htDialogError {color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent)}
-#htStatus[data-state="busy"] {color:var(--mint)}
+#htStatus[data-state="busy"] {color:var(--mint);background:var(--chip)}
 #htWarning,#htDialogError {padding:8px var(--pad);overflow:auto;overflow-wrap:anywhere;max-height:94px;user-select:text}
 #htEmpty {display:flex;min-height:0;align-items:center;justify-content:center;flex:1;flex-direction:column;gap:10px;color:var(--hint)}
-#http #htEmpty i {width:28px;height:28px;color:var(--mint);margin-bottom:3px}
-#htEmpty strong {color:var(--text);font-size:15px}
-#htEmpty kbd {background:var(--soft);padding:3px 6px;border-radius:5px;font:12px var(--mono)}
-#http #htResult {flex:1;width:100%;height:auto;white-space:pre-wrap;border:none;border-radius:0;background:var(--chart-bg);
+#http #htEmpty i {width:32px;height:32px;margin-bottom:3px}
+#htEmpty strong {color:var(--text);font-size:16px;font-weight:600}
+#htEmpty kbd {background:var(--surface-raised);padding:2px 6px;border-radius:5px;font:12px var(--mono);box-shadow:var(--control-shadow)}
+#http #htResult {flex:1;width:100%;height:auto;white-space:pre-wrap;border:none;border-radius:0;background:var(--panel);
     color:var(--text);box-shadow:none; padding:14px var(--pad);tab-size:2}
 #htSearchBar {padding:6px var(--pad);border-bottom:1px solid var(--edge)}
 #htSearch {flex:1}
@@ -115,12 +116,16 @@
 #htDialogBody .ht-batch-options {gap:18px;flex-wrap:wrap}
 #htDialogBody .ht-batch-options label, #htDialogBody .ht-batch-list label {gap:8px;cursor:pointer}
 #htDialogBody label input[type="checkbox"] {flex:none}
-#htDialogBody :is(.ht-batch-list,.ht-results) {border:1px solid var(--edge);border-radius:9px}
+#htDialogBody :is(.ht-batch-list,.ht-results) {border-block:1px solid var(--edge)}
 #htDialogBody .ht-batch-list {max-height:32vh}
+#htDialogBody .ht-batch-entry {display:flex;align-items:center}
+#htDialogBody .ht-batch-entry label:first-child {flex:1;min-width:0}
+#htDialogBody .ht-batch-entry label:last-child {flex:none;font-size:12px}
+#htDialogBody .ht-batch-entry label[hidden] {display:none}
 #htDialogBody .ht-batch-list label {padding:9px 10px}
 #htDialogBody .ht-batch-list label:hover {background:var(--soft)}
 #htDialogBody .ht-batch-list label:has(input:disabled) {color:var(--hint);cursor:default}
-#htDialogBody .ht-batch-list b {width:66px;flex:none;color:var(--http-good);font:600 13px var(--mono)}
+#htDialogBody .ht-batch-list b {width:66px;flex:none;color:var(--text);font:600 13px var(--mono)}
 #htDialogBody .ht-batch-list span {min-width:0;flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 #htDialogBody .ht-batch-list small {flex:none;color:var(--hint)}
 #htDialogBody :is(.ht-batch-list,.ht-results)>*+* {border-top:1px solid var(--edge)}
@@ -128,16 +133,16 @@
 #htDialogBody details textarea {width:100%;height:90px;margin-top:8px}
 #htDialogBody .ht-result-line {display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px 15px;
     padding:10px 12px;overflow-wrap:anywhere;user-select:text}
-#htDialogBody .ht-result-line b {color:var(--http-good)}
+#htDialogBody .ht-result-line b {color:var(--success)}
 #htDialogBody [data-outcome="failed"] b {color:var(--red)}
 #htDialogBody :is(.ht-result-line small,[data-outcome="cancelled"] b,.ht-detail) {color:var(--hint)}
 #htDialogBody .ht-detail {grid-column:1/-1;font-size:12px}
 .ht-list {overflow:auto;min-height:84px;max-height:42vh}
 #http .ht-item {display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--edge);padding:4px 0}
-#http .ht-select {display:grid;grid-template-columns:72px 1fr;gap:10px;padding:8px 6px;flex:1;min-width:0;height:auto;justify-items:start;text-align:left;
-    background:transparent;border:none;color:var(--text)}
-#http .ht-select:hover {background:var(--soft);color:var(--mint)}
-.ht-select b {font:600 13px var(--mono);color:var(--http-good)}
+#http .ht-select {display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;padding:8px 6px;flex:1;min-width:0;height:auto;justify-items:start;text-align:left;
+    background:transparent;border:none;color:var(--text);box-shadow:none}
+#http .ht-select:hover {background:var(--chip)}
+.ht-select b {font:600 13px var(--mono);color:var(--hint)}
 .ht-select span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .ht-item small {font:12px var(--mono);color:var(--hint)}
 @media(max-width:1130px) {

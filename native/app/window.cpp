@@ -136,6 +136,12 @@ void Workbench::setup() {
 
 // 所有来源经过同一条收发路径。回放只读，命令预览不能直接写设备。
 void Workbench::bindSession() {
+    protocol->bindModbus([this] {
+        auto state = link->settings();
+        state["ready"] = link->ready();
+        state["replay"] = replay;
+        return state;
+    }, [this](const QByteArray &b) { return dispatch(b); });
     connect(link, &LinkPanel::stateChanged, this, &Workbench::updateState);
     // 更换网络对端或 MQTT 意外掉线后不能沿用此前的半帧或自动发送任务。
     connect(link, &LinkPanel::routingChanged, this, [this] {
@@ -144,14 +150,17 @@ void Workbench::bindSession() {
         meter.stop("通信目标已切换，测速已停止");
         loop->setChecked(false);
         cycle.stop();
-        protocol->stopPolling();
+        protocol->stopModbus(true);
         automation->stop();
         protocol->resetStream();
     });
     connect(link, &LinkPanel::message, this, &Workbench::notify);
     connect(link, &LinkPanel::received, this, [this](auto b, auto meta) {
-        if (!replay)
+        if (!replay) {
             ingest({QDateTime::currentMSecsSinceEpoch(), "RX", b, meta});
+            if (link->type() == "serial")
+                protocol->feedModbusSerial(b);
+        }
     });
     connect(link, &LinkPanel::transmitted, this, [this](auto b, auto meta) {
         if (!replay)
@@ -179,12 +188,7 @@ void Workbench::bindSession() {
             return;
         }
         const auto target = qint64(playbackTime());
-        int end = cursor;
-        while (end < trace.size() && end - cursor < 1000 && trace[end].time <= target)
-            ++end;
-        step(end);
-        if (cursor < trace.size() && trace[cursor].time > target)
-            analysis->advanceReplayTime(target);
+        step(cursor + qMin(1000, trace.size() - cursor), target);
     });
     connect(parser, &QComboBox::currentIndexChanged, this,
             [this](int i) { protocol->setMode(modes.value(i)); });
@@ -192,16 +196,24 @@ void Workbench::bindSession() {
         QSignalBlocker block(parser);
         parser->setCurrentIndex(modes.indexOf(s));
         analysis->clearData();
-        if (replay && !seeking)
+        if (recorder.active())
+            recorder.protocolChanged(protocol->settings());
+        if (replay && !seeking) {
+            replayCustom = true;
             seek(cursor);
+        }
+    });
+    connect(protocol, &ProtocolPanel::modbusAddressChanged, this, [this] {
+        if (recorder.active())
+            recorder.protocolChanged(protocol->settings());
     });
     connect(protocol, &ProtocolPanel::prepareSend, this, &Workbench::prepare);
     connect(tools, &ToolsPanel::prepareSend, this, &Workbench::prepare);
-    connect(protocol, &ProtocolPanel::sendRequested, this, [this](QByteArray b) {
-        if (!dispatch(b))
-            protocol->stopPolling();
-    });
     connect(analysis, &AnalysisPanel::frameSelected, this, &Workbench::reveal);
+    connect(analysis, &AnalysisPanel::samplingChanged, this, [this] {
+        if (replay && !seeking)
+            seek(cursor);
+    });
     connect(analysis, &AnalysisPanel::alarm, this, [this](quint64 id, QString s) {
         if (seeking || replay)
             return;
@@ -217,8 +229,8 @@ void Workbench::bindSession() {
 }
 
 void Workbench::navigate(int group, int index) {
-    if (replay && group == Toolbox && index == 4) {
-        notify("请退出只读回放后使用烧录与调试", true);
+    if (replay && group == Toolbox && (index == 4 || index == 7)) {
+        notify("请退出只读回放后使用" + sections.at(Toolbox).at(index), true);
         return;
     }
     current = group;
@@ -248,7 +260,7 @@ void Workbench::updateState() {
         analysis->finishPendingCapture();
         loop->setChecked(false);
         cycle.stop();
-        protocol->stopPolling();
+        protocol->stopModbus(true);
         automation->stop();
         finishRecord();
         protocol->resetStream();

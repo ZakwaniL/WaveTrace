@@ -47,7 +47,9 @@ QVariant load(const QString &key) {
 
 QStringList validatedPins(const QJsonArray &items) {
     static const QStringList allowed{"mqtt", "http", "tcp", "udp", "ble", "serialRate", "eda", "2-1", "2-2", "4-0", "5-0",
-                                     "5-1", "5-2", "5-3", "5-4", "5-5", "6-0", "7-can", "7-hid",
+                                     "5-1", "5-2", "5-3", "5-4", "5-5", "5-6", "5-7", "6-0", "7-can", "7-hid",
+                                     "broker", "liveRate", "modbusSlave", "modbusStats", "library",
+                                     "pwm", "uartCalc", "adc", "divider", "rgb565", "dbc",
                                      "ota", "bandwidth", "netdiag", "relay", "codec", "timestamp", "regex"};
     QStringList pins;
     for (const auto item : items) {

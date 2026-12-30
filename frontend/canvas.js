@@ -2,21 +2,53 @@
 (() => {
     'use strict';
     const views = new WeakMap();
-    const aqua = '#56dfc2', amber = '#ffc574', ink = '#deebff', dim = '#92aac9', grid = '#24364d';
+    // 切换外观时读取一次样式，不在每帧收样或移动游标时查询布局。
+    // 两套色板中同一通道的色相保持一致，前四种也用于逻辑分析图。
+    let palette;
+    window.chartPalette = () => {
+        const root = document.documentElement;
+        const dark = root.dataset.design === 'night', os = root.dataset.os;
+        if (palette?.dark === dark && palette.os === os) return palette;
+        const style = getComputedStyle(root);
+        const read = name => style.getPropertyValue('--' + name).trim();
+        const blue = read('mint'), green = read('success'), amber = read('amber'), red = read('red');
+        const colors = dark ? [
+            blue, green, amber, '#c8a1ff', red, '#56d5de', '#e9d460', '#fa8dcc',
+            '#9aaaff', '#b2d876', '#ff9570', '#c6b5ee', '#ffabc1', '#73c9f1', '#a9dcbe', '#ebebf0'
+        ] : [
+            blue, green, amber, '#7546c9', red, '#007181', '#866000', '#ad327b',
+            '#4657bd', '#507621', '#b33e18', '#8654a1', '#aa365a', '#006594', '#376c5b', '#48484a'
+        ];
+        palette = {dark, os, colors, blue, green, amber, red, mono:read('mono'),
+            bg:read('chart-bg'), ink:read('chart-ink'), dim:read('chart-text'), grid:read('chart-line')};
+        return palette;
+    };
+    let theme = window.chartPalette();
+    new MutationObserver(() => {
+        const next = window.chartPalette();
+        if (theme === next) return;
+        theme = next;
+        // 复用原有实例及相机、选中点和缩放状态，不为已关闭的工具保留引用。
+        for (const canvas of document.querySelectorAll('canvas')) {
+            const view = views.get(canvas);
+            if (view?.kind === 'attitude') view.applyTheme();
+            else view?.draw();
+        }
+    }).observe(document.documentElement, {attributes:true, attributeFilter:['data-design','data-os']});
     const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
     const num = (v, digits = 5) => Number.isFinite(v) ? String(+v.toPrecision(digits)) : '—';
     const clock = ms => {
         const t = new Date(ms);
         return t.toTimeString().slice(0, 8) + '.' + String(t.getMilliseconds()).padStart(3, '0');
     };
-    function text(g, value, x, y, color = dim, align = 'left', max = 1e4, size = 12) {
-        g.font = size + 'px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    function text(g, value, x, y, color = theme.dim, align = 'left', max = 1e4, size = 12) {
+        g.font = size + 'px system-ui, sans-serif';
         g.textAlign = align;
         g.textBaseline = 'middle';
         g.fillStyle = color;
         g.fillText(value, x, y, Math.max(1, max));
     }
-    function line(g, x, y, x2, y2, color = grid, width = 1) {
+    function line(g, x, y, x2, y2, color = theme.grid, width = 1) {
         g.strokeStyle = color;
         g.lineWidth = width;
         g.beginPath();
@@ -44,6 +76,7 @@
                 dot(g, x(points[i]), y(points[i + 1]), color, 2.7);
     }
     function gridLines(g, r, xLabel, yLabel) {
+        const {dim} = theme;
         const nx = clamp(Math.floor(r.w / 96), 2, 10);
         const ny = clamp(Math.floor(r.h / 52), 2, 8);
         for (let j = 0; j <= nx; ++j) {
@@ -109,6 +142,14 @@
     }
 
     class ScopePlot extends Plot {
+        markerAt(x, y) {
+            let best = 10, selected;
+            for (const m of this.markers || []) {
+                const distance = Math.hypot(x - m.x, y - m.y);
+                if (distance <= best) { best = distance; selected = m; }
+            }
+            return selected;
+        }
         nextMeasurement(y) {
             const d = this.d;
             if (!this.metricBar || y < this.c.clientHeight - 28) return -1;
@@ -144,6 +185,8 @@
             c.oncontextmenu = e => e.preventDefault();
             c.onpointerdown = e => {
                 if (!e.isPrimary || !this.plot || this.drag) return;
+                const marker = this.markerAt(e.offsetX, e.offsetY);
+                if (!e.button && marker) return this.emit({op:'inspect',frame:marker.frame});
                 const index = this.legendAt(e.offsetX, e.offsetY);
                 const next = this.nextMeasurement(e.offsetY);
                 if (!e.button && next >= 0) return this.emit({op:'measure',index:next});
@@ -218,6 +261,7 @@
             return i < this.d.channels.length ? i : -1;
         }
         paint(g, w, h, d) {
+            const {colors, ink, dim, amber, red, bg} = theme;
             const cols = this.cols = clamp(Math.floor(w / 144), 2, 8);
             this.cell = w / cols;
             const top = 18 + Math.ceil(d.channels.length / cols) * 26;
@@ -248,9 +292,10 @@
                 const x = i % cols * this.cell + 12, y = 18 + Math.floor(i / cols) * 26;
                 const value = grabbed ? d[grabbed]?.values[i] : hover && ch.points.length ? nearest(ch.points, time) :
                     d.a ? d.a.values[i] : ch.last;
-                line(g, x, y - 6, x, y + 6, ch.visible ? ch.color : '#486076', 4);
+                const color = colors[i % colors.length];
+                line(g, x, y - 6, x, y + 6, ch.visible ? color : theme.grid, 4);
                 text(g, ch.label, x + 10, y, ch.visible ? ink : dim, 'left', this.cell * .45 - 14);
-                text(g, num(value), x + this.cell - 24, y, ch.visible ? ch.color : dim, 'right', this.cell * .45);
+                text(g, num(value), x + this.cell - 24, y, ch.visible ? color : dim, 'right', this.cell * .45);
                 if (i === over) this.c.title = ch.label + '   ·   ' + ch.count + ' 个采样\n最小 ' +
                     num(ch.min) + '   最大 ' + num(ch.max) + '\n平均 ' + num(ch.mean) + '   峰峰值 ' +
                     num(ch.count ? ch.max - ch.min : null) + '\n单击切换可见性，右键单独显示';
@@ -266,7 +311,9 @@
             hi = d.manual ? d.high : hi + margin;
             const px = t => r.x + r.w * t / d.span;
             const py = v => r.y + r.h * (1 - clamp((v - lo) / (hi - lo), -2, 3));
-            gridLines(g, r, f => num((f - 1) * d.span / 1000, 4) + ' s', f => num(lo + (hi - lo) * f, 4));
+            const scale = ms => d.span < 1000 ? num(ms, 4) + ' ms' : num(ms / 1000, 4) + ' s';
+            const stamp = ms => d.clock ? num(ms, 9) + ' ms' : clock(ms);
+            gridLines(g, r, f => scale((f - 1) * d.span), f => num(lo + (hi - lo) * f, 4));
             if (empty) text(g, d.channels.length ? '当前窗口没有可见采样' : '等待遥测数据',
                 r.x + r.w / 2, r.y + r.h / 2, dim, 'center');
             g.save();
@@ -279,7 +326,9 @@
                 g.setLineDash([]);
                 text(g, '参考   ' + d.reference, r.x + r.w - 10, r.y + 16, ink, 'right', r.w / 2);
             }
-            for (const ch of d.channels) if (ch.visible) path(g, ch.points, px, py, ch.color);
+            d.channels.forEach((ch, i) => {
+                if (ch.visible) path(g, ch.points, px, py, colors[i % colors.length]);
+            });
             const captured = Number.isFinite(d.triggerMs);
             if (captured && d.triggerMs !== d.a?.ms && d.triggerMs >= d.end - d.span && d.triggerMs <= d.end) {
                 const x = px(d.triggerMs - d.end + d.span);
@@ -299,13 +348,28 @@
                 text(g, key.toUpperCase(), x > w - 40 ? x - 14 : x + 6, y, color);
                 d.channels.forEach((ch, i) => {
                     if (ch.visible && Number.isFinite(s.values[i])) {
-                        dot(g, x, py(s.values[i]), '#0e182a', 5);
-                        dot(g, x, py(s.values[i]), ch.color, 3.5);
+                        dot(g, x, py(s.values[i]), bg, 5);
+                        dot(g, x, py(s.values[i]), colors[i % colors.length], 3.5);
                     }
                 });
             };
             marker('a', ink);
             marker('b', amber);
+            this.markers = [];
+            for (const event of d.markers || []) {
+                const x = clamp(px(event.ms - d.end + d.span), r.x + 7, r.x + r.w - 7);
+                const y = r.y + (event.error ? 29 : 10);
+                if (y + 7 >= r.y + r.h) continue;
+                const color = event.error ? red : amber;
+                this.markers.push({...event,x,y});
+                dot(g, x, y, color, 7);
+                text(g, event.error ? '!' : 'T', x, y, bg, 'center', 12, 11);
+            }
+            const event = this.pointer && !this.drag && this.markerAt(this.pointer.x, this.pointer.y);
+            if (event) {
+                this.c.style.cursor = 'pointer';
+                this.c.title = (event.error ? '解码异常' : '触发快照') + ' #' + event.frame + ' · 点击查看关联报文';
+            }
             if (hover) {
                 const {x, y} = this.pointer;
                 g.setLineDash([3, 4]);
@@ -314,12 +378,13 @@
             }
             g.restore();
             let summary = (captured ? (d.limited ? '已触发 · 样本受限' : '已触发') : d.frozen ? '已冻结' : '实时')
-                + '    ·    ' + num(d.span / 1000) + ' s';
-            if (d.end) summary += '    ·    ' + clock(hover ? d.end - d.span + time : d.end);
+                + '    ·    ' + scale(d.span);
+            if (d.clock) summary += '    ·    ' + d.clock;
+            if (d.end) summary += '    ·    ' + stamp(hover ? d.end - d.span + time : d.end);
             for (const key of ['a', 'b']) {
                 const s = d[key];
                 if (s) summary += '     ' + key.toUpperCase() +
-                    (preview && key === grabbed ? ' ≈ ' : ' #' + s.frame + '    ') + clock(s.ms);
+                    (preview && key === grabbed ? ' ≈ ' : ' #' + s.frame + '    ') + stamp(s.ms);
             }
             if (d.a && d.b) {
                 const dt = d.b.ms - d.a.ms;
@@ -334,7 +399,7 @@
                 const next = this.nextMeasurement(h);
                 const nameWidth = Math.min(150, w * .19);
                 line(g, 12, h - 29, w - 12, h - 29);
-                text(g, m.name + (next >= 0 ? '  ›' : ''), 14, h - 14, d.channels[m.index].color, 'left', nameWidth - 8);
+                text(g, m.name + (next >= 0 ? '  ›' : ''), 14, h - 14, colors[m.index % colors.length], 'left', nameWidth - 8);
                 const metrics = Number.isFinite(m.frequencyHz)
                     ? '频率 ' + num(m.frequencyHz) + ' Hz     周期 ' + num(m.periodMs) +
                       ' ms     占空比 ' + num(m.dutyPercent) + ' %'
@@ -352,6 +417,7 @@
 
     class SpectrumPlot extends Plot {
         paint(g, w, h, d) {
+            const {blue, amber, ink, dim} = theme;
             const n = d.bins.length - 1;
             if (n <= 0) {
                 text(g, d.hint || '等待频谱数据', w / 2, h / 2, dim, 'center', w - 28);
@@ -364,11 +430,11 @@
             text(g, d.title, 16, 20, ink, 'left', w - 32, 13);
             gridLines(g, r, t => num(t * d.rate / 2), f => num(max * f, 4));
             const fade = g.createLinearGradient(0, r.y, 0, r.y + r.h);
-            fade.addColorStop(0, '#52d0e885');
-            fade.addColorStop(1, '#52d0e803');
+            fade.addColorStop(0, blue + '38');
+            fade.addColorStop(1, blue + '03');
             g.beginPath();
             for (let k = 0; k <= n; ++k) g.lineTo(x(k), y(d.bins[k]));
-            g.strokeStyle = aqua;
+            g.strokeStyle = blue;
             g.lineWidth = 1.65;
             g.stroke();
             g.lineTo(x(n), y(0));
@@ -413,6 +479,7 @@
             c.ondblclick=()=>{this.guides=[];this.draw();};
         }
         paint(g, w, h, d) {
+            const {blue, amber, dim, ink} = theme;
             const rows = d.rows;
             if (this.revision !== d.revision) {
                 this.guides=[]; this.drag=-1; this.revision=d.revision;
@@ -428,7 +495,7 @@
             let pos = 0;
             if (hover) while (pos + 1 < rows.length && x(pos + 1) <= this.pointer.x) ++pos;
             d.lanes.forEach((name, lane) => {
-                const c = [aqua, '#79afff', amber, '#d2a6ff'][lane];
+                const c = theme.colors[lane % theme.colors.length];
                 const top = 3 + height * lane;
                 const y = i => top + height * (rows[i][lane + 1] ? .16 : .84);
                 text(g, name, 10, top + height / 2, c);
@@ -455,7 +522,7 @@
             g.setLineDash([]);
             this.guides.forEach((v,i)=>{
                 if (v<lo || v>hi || hi<=lo) return;
-                const x=65+(w-80)*(v-lo)/(hi-lo),color=i?amber:aqua;
+                const x=65+(w-80)*(v-lo)/(hi-lo),color=i?amber:blue;
                 line(g,x,0,x,h-26,color,1.25);
                 text(g,i?'B':'A',x+4,10,color);
             });
@@ -469,6 +536,7 @@
 
     class TrendPlot extends Plot {
         paint(g, w, h, d) {
+            const {blue, amber, dim} = theme;
             if (!d.count) {
                 text(g, '等待 CAN 信号', w / 2, h / 2, dim, 'center');
                 return;
@@ -484,7 +552,7 @@
             text(g, num(lo), 8, h - 16);
             line(g, 70, 16, w - 16, 16);
             line(g, 70, h - 16, w - 16, h - 16);
-            path(g, d.points, x, y, aqua, d.count < 24);
+            path(g, d.points, x, y, blue, d.count < 24);
             if (this.pointer && this.pointer.x >= 70 && this.pointer.x <= w - 16) {
                 const at = Math.round((this.pointer.x - 70) * (d.count - 1) / (w - 86));
                 const value = nearest(d.points, at);
@@ -669,7 +737,7 @@
                     if (this.tiles[i]?.revision !== f.revision) this.tiles[i] = pixels(f);
                     g.drawImage(this.composite(i, this.tiles[i].tile), left, top, f.w * s, f.h * s);
                     if (s >= 6) {
-                        const c = '#6581a467';
+                        const c = '#88888e70';
                         for (let j = 1; j < f.w; ++j)
                             line(g, left + j * s, top, left + j * s, top + f.h * s, c);
                         for (let j = 1; j < f.h; ++j)
@@ -689,7 +757,8 @@
         let view = views.get(canvas);
         if (!view || view.kind !== kind) {
             view?.observer.disconnect();
-            canvas.style.background = '#0e182a';
+            // 用中性衬底区分字模白色像素和画布边界，不修改点阵或 RGBA 数据。
+            canvas.style.background = kind === 'glyph' ? 'var(--edge)' : 'var(--chart-bg)';
             canvas.style.touchAction = 'none';
             view = new kinds[kind](canvas);
             view.kind = kind;

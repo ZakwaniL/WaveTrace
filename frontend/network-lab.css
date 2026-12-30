@@ -5,7 +5,7 @@
     flex:1; font-size:13px; line-height:1.5;
     container:nl / size;
 }
-.nl-shell .nl-state.live { color:var(--mint); background:var(--chip); }
+.nl-shell .nl-state.live { color:var(--success); background:color-mix(in srgb,var(--success) 10%,var(--panel)); }
 .nl-body {
     flex:1; min-height:0; display:grid;
     grid-template-columns:clamp(275px,28%,360px) minmax(0,1fr);
@@ -15,7 +15,7 @@
     min-width:0; display:flex; flex-direction:column;
     padding:var(--nl-pad); gap:var(--nl-gap); overflow:auto;
 }
-.nl-controls { border-right:1px solid var(--edge); }
+.nl-controls { border-right:1px solid var(--edge); background:color-mix(in srgb,var(--soft) 35%,var(--panel)); }
 .nl-controls > *, .nl-report > * { flex:none; }
 .nl-controls label, .nl-field { display:flex; flex-direction:column; gap:6px; min-width:0; color:var(--hint); }
 .nl-controls :is(input,select) { width:100%; min-width:0; color:var(--text); }
@@ -35,19 +35,20 @@
 .nl-report { user-select:text; color:var(--hint); }
 .nl-row { display:flex; align-items:center; gap:10px; min-width:0; }
 .nl-row h3 { color:var(--text); font-size:15px; font-weight:600; margin:0 auto 0 0; flex:none; }
-.nl-time, .nl-limit, .nl-chart { font:12px var(--mono); }
-.nl-rates, .nl-summary { display:grid; grid-template-columns:1fr 1fr; }
+.nl-time, .nl-chart small, .nl-chart .nl-row { font:12px var(--mono); }
+.nl-rates, .nl-summary { display:grid; grid-template-columns:1fr 1fr; font-variant-numeric:tabular-nums; }
 .nl-rates > div, .nl-summary > div { min-width:0; }
 .nl-rates > div + div, .nl-summary > div + div { padding-left:var(--nl-pad); border-left:1px solid var(--edge); }
 .nl-up { --series:var(--mint); }
 .nl-down { --series:var(--amber); }
 .nl-legend { display:flex; gap:5px; align-items:center; }
-.nl-legend::before { content:""; width:8px; height:8px; background:var(--series); border-radius:50%; margin-right:2px; }
-.nl-rates strong { color:var(--series); font:600 clamp(23px,2.2vw,35px)/1.45 "Segoe UI",sans-serif; }
+.nl-legend::before { content:""; width:17px; border-top:2px solid var(--series); margin-right:2px; }
+.nl-down .nl-legend::before { border-top-style:dashed; }
+.nl-rates strong { color:var(--series); font-size:clamp(23px,2.2vw,35px); font-weight:600; line-height:1.45; letter-spacing:-.02em; }
 .nl-rates small { font-size:12px; }
 .nl-rates b, .nl-summary b { font-weight:500; color:var(--text); }
 .nl-summary b { margin-left:8px; font:600 14px var(--mono); }
-.nl-chart { display:flex; flex-direction:column; flex:1 0 108px; gap:5px; }
+.nl-chart { display:flex; flex-direction:column; flex:1 0 108px; gap:5px; color:var(--chart-text); }
 .nl-chart small { font-size:12px; height:14px; }
 .nl-chart .nl-row { justify-content:space-between; }
 .nl-grid {
@@ -59,7 +60,8 @@
 }
 .nl-grid svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
 .nl-grid polyline { fill:none; stroke:var(--series); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
-.nl-grid span:not(:empty) { background:var(--chart-bg); padding:4px 8px; font:13px "Segoe UI","Microsoft YaHei UI",sans-serif; }
+.nl-grid .nl-down { stroke-dasharray:6 3; }
+.nl-grid span:not(:empty) { background:var(--chart-bg); padding:4px 8px; }
 .nl-caption { font-size:12px; }
 .nl-row select { width:min(65%,410px); text-overflow:ellipsis; }
 .nl-info, .nl-result { overflow:auto; min-height:0; }
@@ -67,10 +69,10 @@
 .nl-report .nl-result { flex:1 0 90px; }
 .nl-report dl {
     display:grid; grid-template-columns:max-content minmax(0,1fr); margin:0;
-    gap:8px var(--nl-pad); padding:12px 15px; background:var(--field);
-    border-radius:8px; align-items:baseline;
+    gap:8px var(--nl-pad); padding:12px 15px; background:var(--soft);
+    border-radius:10px; align-items:baseline;
 }
-.nl-report dt { min-width:78px; }
+.nl-report dt { min-width:78px; font-size:12px; }
 .nl-report dd { margin:0; font:13px/1.55 var(--mono); color:var(--text); overflow-wrap:anywhere; }
 .nl-sub { padding-top:var(--nl-gap); border-top:1px solid var(--edge); }
 @container nl (max-height:580px) {

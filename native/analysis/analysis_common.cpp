@@ -58,8 +58,10 @@ QByteArray csvName(QString text) {
     return '"' + text.replace("\"", "\"\"").toUtf8() + '"';
 }
 
-bool History::append(qint64 ms, quint64 id, const QMap<QString, double> &input) {
-    Sample s{ms, id, {}};
+bool History::append(double ms, quint64 id, const QMap<QString, double> &input, qint64 hostMs, quint64 batch) {
+    if (!std::isfinite(ms))
+        return false;
+    Sample s{ms, id, {}, clockLabel.isEmpty() ? qint64(ms) : hostMs, batch ? batch : id};
     s.v.fill(missing);
     bool any = false;
     for (auto it = input.cbegin(); it != input.cend(); ++it) {
@@ -82,7 +84,7 @@ bool History::append(qint64 ms, quint64 id, const QMap<QString, double> &input) 
     } else {
         // 迟到的帧插在已有同毫秒样本之后，保留接收顺序。
         auto pos = std::upper_bound(samples.begin(), samples.end(), ms,
-                                    [](qint64 t, const Sample &a) { return t < a.ms; });
+                                    [](double t, const Sample &a) { return t < a.ms; });
         samples.insert(pos, s);
     }
     // 同时限制样本数量和缓存时长，避免高采样率或重复时间戳占用过多内存。
@@ -94,6 +96,23 @@ bool History::append(qint64 ms, quint64 id, const QMap<QString, double> &input) 
 Samples::const_iterator History::beginAt(double start) const {
     return std::lower_bound(samples.begin(), samples.end(), start,
                             [](const Sample &s, double t) { return s.ms < t; });
+}
+
+bool sameSampleTime(double a, double b, double reference) {
+    // 限制在 0.1 ns 以内，避免长时间运行后把相邻纳秒的设备时间戳合并。
+    const auto scale = std::max({std::abs(a), std::abs(b), std::abs(reference)});
+    return std::abs(a - b) <= std::min(1e-7, 4 * std::numeric_limits<double>::epsilon() * scale);
+}
+
+double History::snapBoundary(double time, double reference) const {
+    if (clockLabel.isEmpty())
+        return time;
+    const auto it = beginAt(time);
+    if (it != samples.end() && sameSampleTime(time, it->ms, reference))
+        return it->ms;
+    if (it != samples.begin() && sameSampleTime(time, (it - 1)->ms, reference))
+        return (it - 1)->ms;
+    return time;
 }
 
 void Stats::add(double x) {

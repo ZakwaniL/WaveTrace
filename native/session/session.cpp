@@ -23,100 +23,113 @@ bool atomicWrite(const QString &path, const QByteArray &data, QString &error) {
     }
     return true;
 }
-static QByteArray line(const QJsonObject &o) {
-    return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
+QByteArray traceEventLine(const Event &e) {
+    QJsonObject obj{{"t",e.time}, {"dir",e.dir}, {"data",QString::fromLatin1(e.data.toBase64())},
+                    {"selected",e.selected},{"route",e.route},{"note",e.note}};
+    if (!e.protocol.isEmpty())
+        obj["protocol"] = e.protocol;
+    return QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n';
 }
-QString Recorder::start(const QString &path, const QJsonObject &snapshot) {
+
+QString Recorder::start(const QString &path, const QJsonObject &snapshot, TraceSplit limits, bool exclusive) {
     finish();
     format = captureFormat(path);
-    QByteArray header;
-    if (format == CaptureFormat::Trace)
-        header = line({{"format", WaveTraceRelease::recordingFormat}, {"config", snapshot}});
-    if (format == CaptureFormat::Csv)
-        header = QByteArray(csvHeader) + "\r\n";
-    QFile test(path);
-    if (!test.open(QIODevice::WriteOnly))
-        return test.errorString();
-    test.close();
+    split = format == CaptureFormat::Trace ? limits : TraceSplit{};
+    if (QFileInfo(path).isSymLink() || (format == CaptureFormat::Trace &&
+        (QFileInfo::exists(path + ".idx") || QFileInfo(path + ".idx").isSymLink())))
+        return "目标为链接或已有录制索引，请更换文件名";
     error.clear();
-    done = false;
+    done = ready = false;
     pending = 0;
+    volume = 0;
+    failed = false;
     queue.clear();
-    worker = std::thread(&Recorder::run, this, path, header);
-    return {};
+    first = true;
+    exporting = resume = false;
+    current = {};
+    current.protocol = snapshot.value("protocol").toObject();
+    previousProtocol = current.protocol;
+    worker = std::thread(&Recorder::run, this, path, snapshot, exclusive || split.enabled());
+    std::unique_lock lock(mutex);
+    wake.wait(lock, [this] { return ready; });
+    const auto result = error;
+    lock.unlock();
+    if (!result.isEmpty())
+        finish();
+    return result;
 }
-bool Recorder::append(const Event &e) {
+
+bool Recorder::append(const Event &e, const QByteArray &prefix, quint64 frame) {
     if (!active())
         return false;
-    QByteArray b;
-    if (format == CaptureFormat::Trace)
-        b = line({{"t", e.time},
-                  {"dir", e.dir},
-                  {"data", QString::fromLatin1(e.data.toBase64())},
-                  {"selected",e.selected},{"route",e.route},{"note", e.note}});
-    else if (format == CaptureFormat::Csv && (e.dir == "RX" || e.dir == "TX"))
-        b = QByteArray::number(e.time) + "," + e.dir.toLatin1() + "," + QByteArray::number(e.data.size()) +
-            "," + e.data.toHex(' ').toUpper() + "\r\n";
-    else if (format == CaptureFormat::Binary && e.dir == "RX")
-        b = e.data;
-    std::lock_guard lock(mutex);
+    Item item;
+    item.time = e.time;
+    if (format == CaptureFormat::Trace) {
+        Event row = e;
+        if (previousProtocol != current.protocol) {
+            previousProtocol = current.protocol;
+            row.protocol = current.protocol;
+        }
+        item.raw = traceEventLine(row);
+        if (split.enabled()) {
+            if (first) {
+                initialId = frame;
+                if (!resume) {
+                    current.peer = e.note;
+                    current.route = e.route;
+                }
+                first = false;
+            }
+            current.frame = frame >= initialId ? qint64(frame - initialId) : 0;
+            item.before = current;
+            item.before.pending = prefix;
+            if (e.dir == "MARK" || e.dir == "GAP")
+                item.mark = e.note.left(256);
+            if (e.dir == "TX") current.tx += e.data.size();
+            if (e.dir == "RX") {
+                current.rx += e.data.size();
+                if (e.selected) {
+                    current.peer = e.note;
+                    current.route = e.route;
+                }
+            }
+        }
+    } else if (format == CaptureFormat::Csv && (e.dir == "RX" || e.dir == "TX")) {
+        item.raw = QByteArray::number(e.time) + "," + e.dir.toLatin1() + "," + QByteArray::number(e.data.size()) +
+                   "," + e.data.toHex(' ').toUpper() + "\r\n";
+    } else if (format == CaptureFormat::Binary && e.dir == "RX") {
+        item.raw = e.data;
+    }
+    std::unique_lock lock(mutex);
+    const qint64 cost = item.raw.size() + item.before.pending.size() + qint64(sizeof(Item));
+    constexpr int ceiling = 16 * 1024 * 1024;
+    if (exporting && cost <= ceiling)
+        wake.wait(lock, [&] { return pending + cost <= ceiling || !error.isEmpty(); });
     if (!error.isEmpty())
         return false;
-    if (b.isEmpty())
+    if (item.raw.isEmpty())
         return true;
-    if (pending + b.size() > 16 * 1024 * 1024) {
+    if (pending + cost > ceiling) {
         error = "写入队列已满，录制已中断，后续记录缺失";
-        if (format == CaptureFormat::Trace)
-            queue.push_back(line({{"t", e.time}, {"dir", "GAP"}, {"note", error}}));
+        if (format == CaptureFormat::Trace) {
+            item.raw = traceEventLine({e.time, "GAP", {}, error});
+            item.mark = error;
+            queue.push_back(std::move(item));
+        }
         return false;
     }
-    pending += b.size();
-    queue.push_back(std::move(b));
+    pending += cost;
+    queue.push_back(std::move(item));
     wake.notify_one();
     return true;
 }
-void Recorder::run(QString path, QByteArray header) {
-    QFile f(path);
-    auto fail = [&] {
-        std::lock_guard lock(mutex);
-        error = f.errorString();
-    };
-    if (!f.open(QIODevice::WriteOnly) || f.write(header) != header.size()) {
-        fail();
-        return;
-    }
-    QElapsedTimer clock;
-    clock.start();
-    for (;;) {
-        std::unique_lock lock(mutex);
-        wake.wait_for(lock, std::chrono::milliseconds(400), [this] { return done || !queue.empty(); });
-        if (done && queue.empty())
-            break;
-        std::deque<QByteArray> local;
-        // 在锁内交换队列，然后释放锁再访问磁盘，避免阻塞生产者。
-        queue.swap(local);
-        pending = 0;
-        lock.unlock();
-        for (const auto &b : local)
-            if (f.write(b) != b.size()) {
-                fail();
-                return;
-            }
-        if (clock.elapsed() > 350) {
-            if (!f.flush()) {
-                fail();
-                return;
-            }
-            clock.restart();
-        }
-    }
-    if (!f.flush())
-        fail();
-}
-QString Recorder::finish() {
+QString Recorder::finish(const QByteArray &tail, quint64 frame) {
     if (active()) {
         {
             std::lock_guard lock(mutex);
+            current.pending = tail;
+            if (frame >= initialId && !first)
+                current.frame = qint64(frame - initialId);
             done = true;
         }
         wake.notify_one();
@@ -194,16 +207,19 @@ bool loadCapture(QIODevice &f, CaptureFormat format, QVector<Event> &events, QJs
                     return bad();
             } else {
                 auto o = QJsonDocument::fromJson(raw).object();
-                if (!o["t"].isDouble())
-                    return bad();
                 e.dir = o["dir"].toString();
-                e.time = o["t"].toInteger();
+                // 空载荷可合法表示零字节报文或标记，缺少字段、错误类型不能静默转成空包。
+                if (!o["data"].isString() || (e.dir != "RX" && e.dir != "TX" && e.dir != "MARK" &&
+                                              e.dir != "GAP" && e.dir != "ERR"))
+                    return bad();
+                e.time = o["t"].toInteger(-1);
                 e.note = o["note"].toString();
                 e.selected = o["selected"].toBool(true);
                 e.route = o["route"].toInteger();
+                e.protocol = o["protocol"].toObject();
                 auto b = QByteArray::fromBase64Encoding(o["data"].toString().toLatin1(),
                                                         QByteArray::AbortOnBase64DecodingErrors);
-                if (!b || e.dir.isEmpty())
+                if (!b)
                     return bad();
                 e.data = b.decoded;
             }

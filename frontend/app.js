@@ -100,15 +100,16 @@
         document.addEventListener(event, cancelLink, {capture:true, passive:true});
     const attitude = new AxisView($('triad'));
     const scope = new ScopeView($('plot'), linked(id => {
-        if (!terminal.reveal(id)) toast('对应报文已超出终端预览范围');
+        const source = terminal.raw && scope.cursor?.id === id ? (scope.cursor.batch ?? id) : id;
+        if (!terminal.reveal(source)) toast('对应报文已超出终端预览范围');
         else panes.revealLog();
     },'terminal'));
     const terminal = new TerminalView(post, toast, linked(id => {
-        if (studio.page === 3 && studio.split) {
+        if ((studio.page === 3 && studio.split) || terminal.visible.get(id)?.item.dir === 'ERR') {
             post('frame', {id, action: 'plot'});
             return;
         }
-        if (!scope.reveal(id)) toast('这条报文没有可定位的采样值');
+        if (!scope.reveal(id, terminal.raw)) toast('这条报文没有可定位的采样值');
         else if (!panes.has('scope')) panes.toggle('scope');
     }));
     const mqtt = new MqttView(post, toast);
@@ -167,7 +168,27 @@
         requestAnimationFrame(() => { scope.draw(); attitude.draw(); });
     }
 
-    const studio = new Studio(post, screen);
+    const studio = new Studio(post, screen, key => {
+        if (['terminal','scope','axis','spectrum'].includes(key)) {
+            if (panes.view !== 'terminal') screen('terminal');
+            if (!panes.has(key)) panes.toggle(key);
+            return;
+        }
+        if (key === 'protocol' || key === 'sender') {
+            const button = $(key === 'protocol' ? 'editProtocol' : 'advanced');
+            if (button.disabled) return toast('当前状态下此功能不可用');
+            button.click();
+            return;
+        }
+        if (http.active || http.batch) return toast('请等待当前 HTTP 请求完成');
+        if (panes.view !== 'http') screen('http');
+        if (key === 'scripts') {
+            http.zoom('');
+            http.select('scripts');
+        } else $({history:'htHistory',collection:'htLibrary',curl:'htCurl'}[key]).click();
+    });
+    for (const id of ['mqClientMode','mqServerMode','mqUseLocal','rateEstimate','rateLive','edaCollection','edaLocal'])
+        $(id).addEventListener('click',() => studio.refreshSelection());
     function page(group, tab = 0) {
         if (dialog.open) dialog.close();
         post('page', {group, tab});
@@ -399,6 +420,7 @@
             updateAngles();
         }
         if (s.scopeTrigger) scope.syncTrigger(s.scopeTrigger);
+        if (s.timebase) scope.syncTimebase(s.timebase);
         panes.sync(s,state);
         if (s.spectrum) spectrum.update(s.spectrum);
         const wasLinked = studio.split;
@@ -427,7 +449,9 @@
         dialog.querySelector('fieldset').disabled = s.active || s.replay;
         if ((s.active || s.replay) && dialog.open) dialog.close();
         const hint = $('plotHint').querySelector('p');
-        const waiting = s.active || s.replay ? '等待可解析的数值通道' : '连接后显示波形';
+        const waiting = s.timebase?.skipped && !scope.samples.length
+            ? '请检查时间字段 ' + s.timebase.field + ' · ' + s.timebase.reason
+            : s.active || s.replay ? '等待可解析的数值通道' : '连接后显示波形';
         if (hint.textContent !== waiting) hint.textContent = waiting;
         $('record').disabled = (!s.ready && !s.recording) || s.replay;
         $('record').classList.toggle('on', s.recording);
@@ -473,9 +497,14 @@
         else if (e.key === 'F1') $('help').click();
         else if (e.key === 'F5') toggleCurrent();
         else if (command && e.code === 'KeyR') $('record').click();
+        else if (command && e.code === 'KeyK' && !e.altKey && !e.shiftKey) $('quickLaunch').click();
         else if (command && e.code === 'KeyF') {
             const view = $('panels').dataset.screen;
-            if (!channels.current && !['terminal','tools','mqtt'].includes(view)) screen('terminal');
+            if (!channels.current && !['terminal','tools','mqtt'].includes(view)) {
+                e.preventDefault();
+                $('quickLaunch').click();
+                return;
+            }
             panes.revealSearch();
             const field = channels.current?.search || $(view === 'tools' ? 'toolSearch' :
                 view === 'mqtt' ? (mqtt.broker.visible ? 'mqServerSearch' : 'mqSearch') : 'search');
@@ -521,6 +550,13 @@
         case 'mqttData': mqtt.append(msg); break;
         case 'mqttBroker': mqtt.broker.receive(msg); break;
         case 'channelData': channels.append(msg); break;
+        case 'samplingReset':
+            cancelLink();
+            scope.reset();
+            spectrum.reset();
+            attitude.reset();
+            updateAngles();
+            break;
         case 'reset':
             cancelLink();
             mqtt.clear();

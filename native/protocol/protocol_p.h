@@ -2,6 +2,7 @@
 
 #include "protocol.h"
 #include "modbus.h"
+#include "modbus_slave.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -14,6 +15,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -90,6 +92,26 @@ struct ProtocolPanel::Impl {
     QVector<int> lastValues;
     bool updating = false;
 
+    std::function<QJsonObject()> connection;
+    WaveProtocol::ModbusSlave slave;
+    WaveProtocol::ModbusLine waitLine;
+    QMap<int, WaveProtocol::StationStats> masterStats;
+    QJsonObject lastResult;
+    int waitBytes = 0;
+    QTabWidget *modbusTabs = new QTabWidget;
+    QComboBox *slaveLink = WaveProtocol::combo({"TCP", "RTU · 已连接串口"});
+    QComboBox *slaveBind = WaveProtocol::combo({"127.0.0.1 · 本机", "0.0.0.0 · 所有网卡"});
+    QSpinBox *slavePort = WaveProtocol::spin(1, 65535, 1502), *slaveUnit = WaveProtocol::spin(0, 255, 1);
+    QSpinBox *slaveDelay = WaveProtocol::spin(0, 60000, 0), *slaveSkip = WaveProtocol::spin(0, 10000, 0);
+    QComboBox *slaveBank = WaveProtocol::combo({"线圈", "离散输入", "保持寄存器", "输入寄存器"});
+    QSpinBox *slaveFirst = WaveProtocol::spin(0, 65535, 0);
+    QTableWidget *slaveTable = WaveProtocol::table({"地址", "HEX", "值 · 可编辑", "有符号"});
+    QTableWidget *statsTable = WaveProtocol::table({"角色", "封装", "站号", "请求", "应答", "异常", "CRC", "超时", "丢弃", "响应 ms", "周期 ms", "理论 ms"});
+    QPushButton *slaveRun = nullptr;
+    QLabel *slaveStatus = WaveProtocol::note(""), *slaveHint = WaveProtocol::note("");
+    QLabel *statsHint = WaveProtocol::note("");
+    bool statsDirty = false;
+
     explicit Impl(ProtocolPanel *owner);
     void init();
     QVBoxLayout *page();
@@ -107,7 +129,17 @@ struct ProtocolPanel::Impl {
     void build();
     void showPacket(const WaveProtocol::ModbusPacket &m);
     void showRegisters(const QVector<int> &values);
-    void send();
+    bool send(bool confirmed = false);
+    void startPoll();
+    void setupLab();
+    void renderSlave();
+    void renderStats();
+    void renderBank();
+    void clearStats();
+    QString startSlave();
+    WaveProtocol::ModbusLine serialLine() const;
+    WaveProtocol::StationStats &masterRow();
+    QJsonObject command(const QJsonObject &input);
     void updateStats(const QString &message);
     void accept(DecodedFrame &item);
     QJsonObject save() const;
