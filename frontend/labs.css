@@ -12,11 +12,11 @@
 .lab-note,.lab-error { color:var(--hint); font-size:13px; line-height:1.65; overflow-wrap:anywhere }
 .lab-error { color:var(--red) }
 .lab-dual,.lab-time { display:grid; flex:1; min-height:0; grid-template-columns:repeat(2,minmax(0,1fr)) }
-.lab-sheet { display:flex; flex-direction:column; min-height:0; min-width:0; overflow:auto; gap:var(--lab-gap); padding:var(--lab-pad) }
+.lab-sheet { display:flex; flex-direction:column; min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain; gap:var(--lab-gap); padding:var(--lab-pad) }
 .lab-sheet + .lab-sheet { border-left:1px solid var(--edge) }
-.lab-sheet textarea,#rxResult { flex:1; min-height:70px; min-width:0; width:100%; margin:0; padding:14px;
+.lab-sheet textarea,#rxResult,#rxError { flex:1; min-height:70px; min-width:0; width:100%; margin:0; padding:14px;
     font:14px/1.65 var(--mono); border:1px solid var(--hairline); border-radius:9px; background:var(--field);
-    color:var(--text); resize:none; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; overflow:auto }
+    color:var(--text); resize:none; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; overflow:auto; overscroll-behavior:contain }
 .lab-sheet textarea:focus,#rxResult:focus { border-color:var(--mint); outline:none; box-shadow:0 0 0 2px var(--chip) }
 .lab-pattern { margin:var(--lab-pad) var(--lab-pad) 0 }
 .lab-pattern input,#rxReplace,.lab-time input { font-family:var(--mono) }
@@ -25,6 +25,9 @@
 .lab-flags button[aria-pressed="true"] { color:var(--mint); background:var(--surface-raised); box-shadow:var(--control-shadow); font-weight:600 }
 #rxResult mark { background:var(--chip); color:var(--text); border-bottom:2px solid var(--mint); border-radius:2px }
 #regex .lab-sheet > label { line-height:34px }
+/* 错误可能包含完整正则表达式，在空的结果区内展示，保留上方操作行。 */
+#rxResult:has(+ #rxError:not([hidden])) { display:none }
+#rxError { color:var(--red) }
 .lab-time { grid-template-columns:minmax(0,1fr) minmax(388px,1.1fr) }
 .lab-time .lab-sheet { padding:clamp(16px,2.7vw,52px); gap:clamp(10px,1.8vh,24px) }
 .lab-time .lab-sheet > label:not(:first-child) { margin-top:var(--lab-gap) }
@@ -117,6 +120,7 @@
 .relay-metrics { padding:var(--lab-pad) 0; gap:calc(1.7 * var(--lab-gap)); color:var(--hint) }
 .relay-metrics output { display:block; margin-top:6px; font-size:clamp(18px,1.8vw,27px); font-weight:600; font-variant-numeric:tabular-nums; color:var(--text); overflow-wrap:anywhere }
 .relay-report button { margin-top:auto; flex:none; height:40px }
+.relay-report .lab-error { min-height:0; overflow:auto; overscroll-behavior:contain; user-select:text }
 .lab-page button.primary.lab-stop { background:none; border-color:var(--red); color:var(--red) }
 @media (max-width:1160px),(max-height:710px) {
     .lab-time .lab-sheet { padding:16px; gap:10px }

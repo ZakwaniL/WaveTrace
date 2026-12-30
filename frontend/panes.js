@@ -161,8 +161,8 @@
             this.setHeight = divider(this.root,'splitY',true,'调整图表和收发记录高度',60,
                 () => [$(this.charts[0]),$('terminal'),225,148],splitY => this.save({splitY}));
             divider(this.root,'splitStudio',true,'调整工具和收发记录高度',58,() =>
-                this.root.dataset.group === '1' ? [$('terminal'),$('studio'),140,155] :
-                    [$('studio'),$('terminal'),155,140]);
+                this.root.dataset.group === '1' ? [$('terminal'),$('studio'),140,210] :
+                    [$('studio'),$('terminal'),210,140]);
             this.pairs = new Map();
             for (const id of ['mqtt','tcp','udp','ble']) this.communication($(id));
             this.refresh();

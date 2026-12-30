@@ -1,10 +1,7 @@
 #include "release_notes.h"
-#include "release.h"
 
 #include <QDir>
 #include <QFile>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLockFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -15,17 +12,6 @@ QVersionNumber parseVersion(const QString &text) {
     qsizetype end = 0;
     const auto version = QVersionNumber::fromString(text, &end);
     return end == text.size() && version.segmentCount() == 3 ? version : QVersionNumber{};
-}
-
-// 首次使用独立的启动版本记录时，从旧版正常退出时保存的工作区迁移。
-QVersionNumber previousVersion(QSettings &updates) {
-    const auto saved = parseVersion(updates.value("highestStartedVersion").toString());
-    if (!saved.isNull())
-        return saved;
-    const auto last = QJsonDocument::fromJson(QSettings().value("workbench").toByteArray()).object();
-    if (last["schema"] != WaveTraceRelease::projectFormat)
-        return {};
-    return parseVersion(last["appVersion"].toString());
 }
 } // namespace
 
@@ -60,7 +46,7 @@ bool claimReleaseNotes(QSettings &updates, const QString &current, bool defer) {
     if (!lock.tryLock())
         return false;
     updates.sync();
-    const auto previous = previousVersion(updates);
+    const auto previous = parseVersion(updates.value("highestStartedVersion").toString());
     // 等待回放表单或日志授权时先保留旧版本。此时退出也不会丢掉尚未展示的更新。
     const bool upgrade = !previous.isNull() && previous < version;
     const auto highest = previous > version || (defer && upgrade) ? previous.toString() : current;

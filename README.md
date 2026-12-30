@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[最新版本 1.5.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v1.5.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[最新版本 2.0.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.0.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -13,17 +13,27 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 ## 下载与安装
 
+> **2.0.0 是破坏性更新。** 本机配置独立保存，需重新设置连接、侧栏快捷方式和日志偏好。2.0.0 无法打开 1.x 的 `.wtp` 工程、`.wtr` 录制和分卷索引。旧数据保留在原处。升级前请先阅读[备份与升级说明](docs/release-2.0.0.md#升级前)。
+
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.5.0/WaveTrace-v1.5.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.5.0/WaveTrace-v1.5.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v1.5.0/WaveTrace-v1.5.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.0/WaveTrace-v2.0.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.0/WaveTrace-v2.0.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.0/WaveTrace-v2.0.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 1.5.0 更新
+## 2.0.0 更新
 
-新版统一了浅色和深色外观。工具箱、快速打开和侧栏用同一套分类图标。时间戳转换可直接选择日期和时间，或粘贴带小数秒的完整时间。
+长日志、代码和表格各自在面板内滚动，标题和操作按钮保持原位。终端仍可拖动分隔条、放大单个面板或还原布局。
+
+- **点阵字库**　滚轮缩放预览，按住 Shift 拖动平移。修改取模宽高时，代码框和导出按钮保持原位。[图片取模步骤](docs/guide.md#串口与点阵字库)
+- **通信调试**　HTTP 切换脚本和文件上传时保留请求、响应分隔位置。TCP 客户端列表、UDP 来源和蓝牙服务列表可独立滚动。
+- **数据分析**　Modbus 寄存器翻页、总线分析载入长记录和元件库粘贴多行料号时，相邻面板保持原位。
+
+[2.0.0 更新说明](docs/release-2.0.0.md)　·　[完整更新日志](CHANGELOG.md#200)
+
+## 工具箱速览
 
 按 **Ctrl+K**（macOS 为 **⌘K**）搜索工具或功能，回车直接打开。搜索「485」进入串口速率，搜索「从站模拟」进入 Modbus 从站。点击图钉可将常用子页直接固定到侧栏。
 
@@ -32,11 +42,7 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 - **长时间录制**　WTR 按大小或时间分卷，支持按毫秒跳转、跨卷回放和片段导出。
 - **HTTP 自动化**　命令行可先用 `http collection --dry-run` 检查集合，再执行并获取逐条断言。界面和命令行都能指定关键请求，失败后停止后续写入。
 
-[1.5.0 更新说明](docs/release-1.5.0.md)　·　[新功能指南](docs/guide.md#150-新功能)　·　[1.5.0 CLI](docs/cli.md#150-新增命令)　·　[更新日志](CHANGELOG.md#150)
-
-## 工具箱速览
-
-工具箱把 28 项工具分成 6 组，另有 11 个子页可单独固定。ELF / MAP 分析、STM32 烧录和 RTT / SWO 日志各有独立入口。升级后会保留固定到侧栏的工具、排列顺序和收起状态。截图使用离线演示数据。
+工具箱把 28 项工具分成 6 组，另有 11 个子页可单独固定。ELF / MAP 分析、STM32 烧录和 RTT / SWO 日志各有独立入口。截图使用离线演示数据。
 
 | 想做什么 | 在工具箱打开 |
 | --- | --- |
@@ -56,14 +62,7 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 
 ### 回看更新
 
-升级后首次打开时，WaveTrace 会显示本次更新。关闭后，点击左上角 **关于 → 本次更新** 即可离线回看。内容较长时，只需滚动正文，标题和关闭按钮始终可见。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/web-release-notes-night.png">
-  <img alt="WaveTrace 1.3.0 本次更新弹窗" src="docs/web-release-notes.png" width="476">
-</picture>
-
-升级后可继续使用上次正常退出时保存的连接参数、解析规则和常用命令。设备需手动连接，轮询和循环发送保持停止。详见[更新日志](CHANGELOG.md)。
+检测到升级后，WaveTrace 会显示一次更新说明。点击左上角 **关于 → 本次更新** 可离线回看。内容较长时，只需滚动正文，标题和关闭按钮始终可见。
 
 ## 接口与消息调试
 
@@ -140,6 +139,6 @@ Windows 使用安装目录下的 `WaveTrace-cli.exe`，macOS 使用应用包内�
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,qt6-websockets,mosquitto,hidapi,nsis}
 ```
 
-在仓库根目录运行 `.\Build-UCRT64.cmd` 编译程序，或运行 `.\Build-Setup.cmd` 生成安装包。产物位于 `dist`，运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
+在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.0.0\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.0.0-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 **macOS**　使用 Xcode、CMake、Ninja、Qt 6.10.2 和同版本 Qt MQTT，配置 `-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0`。Apple 芯片用 Homebrew 安装 HIDAPI 和 Mosquitto，Intel 依赖由[构建脚本](installer/mac/dependencies.sh)编译。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 namespace {
-constexpr auto indexFormat = "WaveTrace/WTI/1";
+using WaveTraceRelease::indexFormat;
 constexpr qint64 maxTime = 253402300799999LL;
 constexpr qint64 maxIndex = 64 * 1024 * 1024;
 constexpr qint64 maxBlock = 16 * 1024 * 1024;
@@ -260,6 +260,10 @@ bool TraceArchive::open(const QString &path, QString &error, int rate) {
         return QJsonObject{};
     };
     auto head = path.endsWith(".wtr",Qt::CaseInsensitive) ? inspect(root) : QJsonObject{};
+    if (head.contains("format") && head["format"] != WaveTraceRelease::recordingFormat) {
+        error = QString("录制格式不匹配。请使用 %1 格式的录制文件。").arg(WaveTraceRelease::recordingFormat);
+        return false;
+    }
     series = head.value("series").toString();
     if (series.isEmpty()) {
         if (head.contains("volume") || head.contains("series")) {
@@ -303,29 +307,22 @@ bool TraceArchive::open(const QString &path, QString &error, int rate) {
         return false;
     const auto firstLine = index.readLine(4096);
     const auto header = QJsonDocument::fromJson(firstLine).object();
-    if (header["format"] != indexFormat || header["series"] != series)
+    if (header["format"] != indexFormat || header["series"] != series || header["checksum"] != "sha256")
         return false;
-    const bool checked = header.contains("checksum");
     QCryptographicHash indexHash(QCryptographicHash::Sha256);
-    if (checked) {
-        if (header["checksum"] != "sha256")
-            return false;
-        indexHash.addData(firstHeader);
-        indexHash.addData(firstLine);
-    }
+    indexHash.addData(firstHeader);
+    indexHash.addData(firstLine);
     bool ended = false;
     TraceSeed seed;
     while (!index.atEnd()) {
         const auto line = index.readLine(maxBlock + 2);
         auto obj = QJsonDocument::fromJson(line).object();
         if (obj.contains("end")) {
-            if (checked || obj.contains("sha256")) {
-                const auto stored = obj.take("sha256").toString().toLatin1();
-                indexHash.addData(jsonLine(obj));
-                if (!checked || stored != indexHash.result().toHex()) {
-                    error = "录制文件头或时间索引校验失败，请核对原始录制";
-                    return false;
-                }
+            const auto stored = obj.take("sha256").toString().toLatin1();
+            indexHash.addData(jsonLine(obj));
+            if (stored != indexHash.result().toHex()) {
+                error = "录制文件头或时间索引校验失败，请核对原始录制";
+                return false;
             }
             if (obj["end"].toInteger(-1) != total || !index.atEnd() || !readSeed(obj["tail"].toObject(),tail))
                 return false;
@@ -333,8 +330,7 @@ bool TraceArchive::open(const QString &path, QString &error, int rate) {
             ended = true;
             break;
         }
-        if (checked)
-            indexHash.addData(line);
+        indexHash.addData(line);
         TraceBlock block;
         block.base = total;
         block.volume = obj["volume"].toInt();

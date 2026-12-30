@@ -53,9 +53,10 @@ const QString pipeRoot = QStringLiteral("\\\\.\\pipe\\");
 
 QString prefix() {
     // Scope discovery to this installation. The prefix is not an authenticator.
-    const auto path = QCoreApplication::applicationDirPath().toCaseFolded().toUtf8();
-    return "WaveTrace-cli-v1-" +
-           QString::fromLatin1(QCryptographicHash::hash(path, QCryptographicHash::Sha256).toHex().left(16)) +
+    const auto scope = QCoreApplication::applicationName().toUtf8() + '\0' +
+                       QCoreApplication::applicationDirPath().toCaseFolded().toUtf8();
+    return "WaveTrace-cli-v2-" +
+           QString::fromLatin1(QCryptographicHash::hash(scope, QCryptographicHash::Sha256).toHex().left(16)) +
            "-";
 }
 

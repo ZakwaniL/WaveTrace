@@ -253,7 +253,6 @@
             };
             $('Input').oninput = () => {
                 const box = $('Input');
-                box.rows = Math.min(3,box.value.split('\n').length);
                 $('Add').disabled = !box.value.trim() || !!this.job;
                 const query = box.value.trim();
                 const multi = /[\r\n\t]|https?:\/\/|C\d+[\s,;，；]+C\d+/i.test(query);

@@ -77,7 +77,10 @@
 #mqSubscription p { color: var(--hint); font-size: 13px; margin: 14px 0 22px; }
 #mqSetup button[type="submit"], #mqSubscription button[type="submit"] { height: 40px; width: 100%; }
 #mqSetupTabs { --mq-options: 3; margin-bottom: 18px; }
-#mqSetup .mq-fields { min-height: 274px; align-content: start; }
+#mqSetup .mq-fields {
+    height:290px; align-content:start; overflow:auto; overscroll-behavior:contain;
+    padding:4px; margin-inline:-4px;
+}
 #mqSetup :is(.mq-option,.mq-row) label { display: flex; align-items: center; gap: 8px; color: var(--text); }
 #mqSetup input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--tint); cursor: pointer; }
 #mqSetup .mq-option p, #mqTemplateDialog p { margin: 5px 0 0; font-size: 12px; line-height: 1.65; color: var(--hint); }
@@ -130,7 +133,8 @@
     #mqtt .mq-composer #mqQos { padding-inline:5px; }
 }
 @media (max-height:720px) {
-    #mqBasic { gap:10px; margin-bottom:16px; }
+    #mqBasic { gap:10px; }
+    #mqSetup .mq-fields { margin-bottom:16px; }
     #mqSetup { padding-block:14px; }
 }
 

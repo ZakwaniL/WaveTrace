@@ -45,6 +45,12 @@ body:has(#panels:is([data-screen="tcp"],[data-screen="udp"],[data-screen="ble"])
 .ch-info dl { display:grid; grid-template-columns:auto 1fr; gap:12px; margin:0; align-items:baseline; }
 .ch-info dt { font-size:13px; color:var(--hint); }
 .ch-info dd { font:14px var(--mono); text-align:right; margin:0; overflow-wrap:anywhere; user-select:text; }
+/* 在线客户端和来源列表只占用连接按钮与流量统计之间的空间。 */
+#tcpPeers, #tcpRoute { display:flex; flex-direction:column; flex:1; min-height:0; }
+#tcpClients, #udpSources, #tcpRoute dl {
+    flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+}
+#tcpRoute dl { align-content:start; }
 .ch-peer { border-radius:7px; padding-inline:2px; margin-bottom:3px; gap:2px; }
 .ch-peer:hover { background:var(--soft); }
 .ch-peer.chosen { background:var(--chip); }
@@ -62,7 +68,11 @@ body:has(#panels:is([data-screen="tcp"],[data-screen="udp"],[data-screen="ble"])
 .ch-ble-actions button { font-size:13px; }
 #bleReadable { text-overflow:ellipsis; }
 #bleReadPanel h3 { margin-top:15px; padding-top:13px; }
-#bleUUIDs { container-type:inline-size; }
+/* 发现服务后新增的 UUID 下拉列表在内部滚动，连接和单次读取始终可见。 */
+#bleUUIDs {
+    container-type:inline-size; flex:1; min-height:0;
+    overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+}
 #bleUUIDs label { margin-top:14px; }
 #bleUUIDs input {
     font-size:clamp(11px,4.7cqw,12px); padding-inline:6px;

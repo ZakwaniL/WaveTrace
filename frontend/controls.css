@@ -26,9 +26,10 @@
 }
 .baud-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
 
-/* 取模演示与编辑画布并列，切换扫描方式时不改变编辑区大小。 */
+/* 点阵页使用固定工作区。RGB 模式隐藏扫描演示时，画布只能横向扩展。 */
 #studio[data-page="5"][data-tab="2"] .f-form {
-    grid-template-columns: 64px minmax(0,1fr); row-gap: 9px; min-height:min(100cqh,710px);
+    grid-template-columns: 64px minmax(0,1fr); row-gap: 9px;
+    height:100cqh; overflow:auto; overscroll-behavior:contain;
     border-radius: 14px; padding: 14px;
 }
 #studio[data-page="5"][data-tab="2"] .f-form .f-label { font-size: 12px; }
@@ -44,11 +45,19 @@
     background: var(--chip); color: var(--mint); font-weight: 600;
     border-color: color-mix(in srgb, var(--mint) 25%, var(--edge));
 }
+#studio[data-page="5"][data-tab="2"] .f-row:has(> .glyphSummary) {
+    flex-wrap:nowrap; gap:4px;
+}
+#studio[data-page="5"][data-tab="2"] .f-row:has(> .glyphSummary) .f-label { white-space:nowrap; }
 #studio[data-page="5"][data-tab="2"] .f-row .f-label.glyphSummary {
     font-size: 13px; font-weight: 600; color: var(--text);
 }
+@container studio-body (max-width: 970px) {
+    #studio[data-page="5"][data-tab="2"] .f-row .f-label.glyphSummary { font-size:12px; }
+}
 #studio[data-page="5"][data-tab="2"] .f-area textarea:read-only {
-    height:max(158px,26cqh); padding:10px 13px; color:var(--text); line-height:1.7;
+    scrollbar-gutter:stable;
+    height:100%; padding:10px 13px; color:var(--text); line-height:1.7;
 }
 .scan-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .scan-picker button {
@@ -57,9 +66,10 @@
 }
 .scan-picker svg { width: 29px; height: 29px; }
 #studio[data-page="5"][data-tab="2"] .f-column:has(> .scan-preview) {
-    display:grid; min-height:calc(100cqh - 1px);
+    display:grid; height:100cqh; min-height:0;
+    --code-height:max(158px,26cqh);
     grid-template-columns: minmax(0,1fr) clamp(201px,31%,338px);
-    grid-template-rows:auto minmax(194px,1fr) auto auto auto;
+    grid-template-rows:auto minmax(0,1fr) auto var(--code-height) auto;
     gap:9px 12px;
 }
 .f-column:has(> .scan-preview) > :not(.f-canvas, .scan-preview) { grid-column: 1 / -1; }
@@ -130,8 +140,8 @@
     #studio[data-page="5"][data-tab="2"] .f-form :is(.f-number, .f-combo, .f-button, .f-select, .f-input) {
         height: 29px; min-height: 29px;
     }
-    #studio[data-page="5"][data-tab="2"] .f-column:has(> .scan-preview) { gap: 6px; }
+    #studio[data-page="5"][data-tab="2"] .f-column:has(> .scan-preview) { gap:6px; --code-height:140px; }
     #studio[data-page="5"][data-tab="2"] .f-area textarea:read-only {
-        height:140px; line-height:1.5; padding-block:9px;
+        line-height:1.5; padding-block:9px;
     }
 }

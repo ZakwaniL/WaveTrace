@@ -16,7 +16,7 @@
       <path d="M5 21H11L15.5 10L21 30L26 15L29 21H35" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>WaveTrace
     <button id="version" title="检查更新" aria-haspopup="dialog" aria-controls="updatePanel" aria-expanded="false">
-      <span id="versionNumber">1.5.0</span><span id="versionFlag" hidden></span>
+      <span id="versionNumber">2.0.0</span><span id="versionFlag" hidden></span>
     </button>
   </div>
   <div class="about-menu">
@@ -350,16 +350,18 @@
       <div id="studioLayout">
         <div id="formContent"></div>
         <details id="quickCheck" hidden>
-        <summary>快速核对 CRC-16、CRC-32 和 LRC</summary>
-        <label for="bytes">HEX 字节流<span id="byteSize"></span></label>
-        <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840"></textarea>
-        <button class="primary" id="calc">计算校验值</button>
-        <dl class="checks">
-          <dt>CRC-16 / Modbus <small>低字节在前</small></dt><dd id="crc16">—</dd>
-          <dt>CRC-32 / ISO-HDLC</dt><dd id="crc32">—</dd>
-          <dt>LRC</dt><dd id="lrc">—</dd>
-        </dl>
-      </details>
+          <summary>快速核对 CRC-16、CRC-32 和 LRC</summary>
+          <div class="quick-body">
+            <label for="bytes">HEX 字节流<span id="byteSize"></span></label>
+            <textarea id="bytes" spellcheck="false" placeholder="输入 HEX 字节" maxlength="163840"></textarea>
+            <button class="primary" id="calc">计算校验值</button>
+            <dl class="checks">
+              <dt>CRC-16 / Modbus <small>低字节在前</small></dt><dd id="crc16">—</dd>
+              <dt>CRC-32 / ISO-HDLC</dt><dd id="crc32">—</dd>
+              <dt>LRC</dt><dd id="lrc">—</dd>
+            </dl>
+          </div>
+        </details>
         <canvas id="calculatorView" hidden aria-label="硬件参数示意图"></canvas>
         <div id="deviceActions" hidden><button class="primary" id="openDevice">连接</button></div>
       </div>

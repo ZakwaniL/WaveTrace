@@ -103,9 +103,9 @@ bool appendLine(const QString &path, const QByteArray &line) {
 
 struct Journal {
     QDir dir;
-    // 该键不属于工程或具体版本。不存在时只能提示，不能创建日志或运行标记。
-    QSettings preferences{QSettings::defaultFormat(), QSettings::UserScope,
-                          QCoreApplication::organizationName(), QStringLiteral("Diagnostics")};
+    // 日志须在当前工作区明确授权。CLI 临时会话启动前读取，不能通过 CLI 改写。
+    QSettings preferences;
+    static constexpr auto consentKey = "diagnostics/enabled";
     bool decided = false, enabled = false;
     const QString session = QUuid::createUuid().toString(QUuid::Id128).left(12);
     QDate day;
@@ -171,7 +171,7 @@ struct Journal {
 
     void sync(bool startup = false) {
         preferences.sync();
-        const auto value = preferences.value("enabled").toString();
+        const auto value = preferences.value(consentKey).toString();
         decided = value == "true" || value == "false";
         const bool requested = value == "true" && preferences.status() == QSettings::NoError;
         if (requested == enabled)
@@ -228,11 +228,11 @@ bool setEnabled(bool value) {
         return false;
     if (!value)
         journal->stop();
-    journal->preferences.setValue("enabled", value);
+    journal->preferences.setValue(Journal::consentKey, value);
     journal->sync();
     if (value && !journal->enabled) {
         // 开启失败时保持关闭，避免目录恢复可写后在后台意外启动记录。
-        journal->preferences.setValue("enabled", false);
+        journal->preferences.setValue(Journal::consentKey, false);
         journal->preferences.sync();
         return false;
     }

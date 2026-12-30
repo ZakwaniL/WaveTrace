@@ -79,7 +79,7 @@
 #http .ht-parts .ht-line>* {min-width:0}
 #http .ht-line textarea {height:35px;width:100%;border:0;border-radius:0;box-shadow:none;
     background:transparent;padding:6px 9px;white-space:pre;overflow:auto}
-#http .ht-line textarea:focus {height:72px;box-shadow:inset 0 0 0 1px var(--mint)}
+#http .ht-line textarea:focus {box-shadow:inset 0 0 0 1px var(--mint)}
 #http .ht-parts .ht-line:has(input:not(:checked)[type="checkbox"]) .ht-picker {color:var(--hint)}
 #http #htMime {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #http .ht-scroll#htForm {min-height:78px}
@@ -104,6 +104,15 @@
     color:var(--text);box-shadow:none; padding:14px var(--pad);tab-size:2}
 #htSearchBar {padding:6px var(--pad);border-bottom:1px solid var(--edge)}
 #htSearch {flex:1}
+/* 分隔条拉到底且同时显示查找与错误提示时，仍给响应正文留一行。 */
+.ht-response {container:http-response / size}
+@container http-response (max-height:230px) {
+    #http .ht-bar {height:38px}
+    #htSearchBar,#htWarning {padding-block:2px}
+    #htSearchBar :is(input,button) {height:30px}
+    #http #htResult {min-height:34px;padding-block:4px}
+    #http #htEmpty i {display:none}
+}
 #htDialog {width:min(640px,83vw);max-height:82vh}
 #htDialog[open] {display:flex;flex-direction:column}
 #htDialogBody {padding:var(--pad);overflow:auto;min-height:0;display:flex;flex-direction:column;gap:12px}
@@ -152,9 +161,8 @@
     #http .ht-bar button.quiet i {display:none}
 }
 @media(max-height:770px) {
-    #http:not([data-zoom]):has(#htScripts:not([hidden]),#htPayload:not([hidden]) #htForm:not([hidden])) {
-        grid-template-rows:minmax(238px,var(--http-top,57fr)) var(--http-gap) minmax(135px,43fr);
-    }
+    /* 仅收紧请求编辑区，切换脚本或表单时保留请求和响应的分隔位置。 */
+    #http .ht-scroll#htForm {min-height:0}
     #http .ht-bar {height:40px} #http .ht-urlbar {padding-top:9px;padding-bottom:3px}
     #http .ht-tabs {height:36px} #htEditor {padding-top:8px;padding-bottom:9px}
     #htEmpty {gap:6px} #http #htEmpty i {display:none}

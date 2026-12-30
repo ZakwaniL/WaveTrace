@@ -12,7 +12,7 @@
     font-size:13px; line-height:1.55;
 }
 /* 展开走线说明或输入校验失败时，两栏各自滚动，另一侧保持当前位置。 */
-.rate-inputs, .rate-output { min-width:0; overflow:auto; }
+.rate-inputs, .rate-output { min-width:0; overflow:auto; overscroll-behavior:contain; }
 .rate-inputs { padding:var(--pad); border-right:1px solid var(--edge); background:color-mix(in srgb,var(--soft) 35%,var(--panel)); }
 .rate-layout h3 { font-size:15px; margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-weight:600; }
 .rate-layout h3 small { margin-left:auto; color:var(--hint); font-size:13px; font-weight:400; }
@@ -129,14 +129,24 @@
     .rate-section :is(th,td) { padding-block:7px; }
 }
 .rate-tabs button[aria-pressed=true] { background:var(--surface-raised); color:var(--text); box-shadow:var(--control-shadow); font-weight:600 }
-#rateMonitor { display:flex; flex-direction:column; min-height:0; flex:1; padding:var(--pad); gap:clamp(12px,2vh,25px); font-size:13px; overflow:auto }
+/* 实时状态、缺帧统计与趋势图分别占位，数据刷新不改变曲线高度。 */
+#rateMonitor {
+    display:grid; min-height:0; flex:1; padding:var(--pad); gap:clamp(10px,1.8vh,24px); font-size:13px;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:34px clamp(110px,14vh,126px) minmax(135px,1fr) 46px 38px auto;
+}
+#rateMonitor :is(#rateStatus,.rate-summary>div,.rate-details,#rateGaps) {
+    min-height:0; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+#rateStatus { min-width:0; flex:1; max-height:34px }
+#rateMonitor p { grid-row:6 }
 .rate-control,.rate-control label,.rate-plot>div:first-child { display:flex; align-items:center; gap:10px }
 .rate-control span { margin-right:auto; color:var(--mint) }
 .rate-control label,.rate-summary,.rate-details,#rateMonitor p,.rate-plot span { color:var(--hint) }
 #rateTimeout { width:86px }
 #rateSequence { width:103px }
 #rateSeqBits { width:78px }
-#rateGaps { color:var(--text); overflow-wrap:anywhere; font-size:13px }
+#rateGaps { color:var(--text); font-size:13px; line-height:1.42 }
 .rate-summary,.rate-details { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px }
 .rate-summary { gap:0; border-radius:10px; background:var(--soft); font-variant-numeric:tabular-nums }
 .rate-summary>div { padding:14px; overflow-wrap:anywhere }
@@ -144,7 +154,7 @@
 .rate-summary small { font-size:12px }
 #rateRxLive,.rate-plot span:nth-child(3) { color:var(--mint) }
 #rateTxLive,.rate-plot span:last-child { color:var(--amber) }
-.rate-plot { flex:1; min-height:135px; display:flex; flex-direction:column; gap:14px }
+.rate-plot { display:flex; flex-direction:column; gap:14px }
 .rate-plot b { font-size:15px; font-weight:600 }
 .rate-plot span:nth-child(3) { margin-left:auto }
 .rate-plot > div:first-child span:nth-child(n+3)::before { content:""; display:inline-block; width:17px; border-top:2px solid; vertical-align:middle; margin-right:7px }

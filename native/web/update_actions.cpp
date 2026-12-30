@@ -16,25 +16,19 @@
 #include <QUrl>
 
 namespace {
-QSettings updateSettings() {
-    // 更新偏好和启动版本跨窗口、跨版本保留。
-    return QSettings(QSettings::defaultFormat(), QSettings::UserScope,
-                     QStringLiteral("WaveTrace"), QStringLiteral("DesktopUpdates"));
-}
-
 bool autoEnabled() {
-    return updateSettings().value("checkOnStartup", true).toBool();
+    return QSettings().value("updates/checkOnStartup", true).toBool();
 }
 
 void checkWhenDue(WaveUpdate::Updater *service) {
     if (!autoEnabled() || service->state().value("phase") != "idle")
         return;
     const auto now = QDateTime::currentSecsSinceEpoch();
-    auto settings = updateSettings();
-    const auto last = settings.value("lastCheck", 0).toLongLong();
+    QSettings settings;
+    const auto last = settings.value("updates/lastCheck", 0).toLongLong();
     if (now >= last && now - last < 24 * 60 * 60)
         return;
-    settings.setValue("lastCheck", now);
+    settings.setValue("updates/lastCheck", now);
     service->check(true);
 }
 } // namespace
@@ -47,7 +41,9 @@ void SessionBridge::initializeUpdates() {
     if (!notes.isEmpty()) {
         bool show = false;
         if (regular && !updater) {
-            auto settings = updateSettings();
+            // 只跨版本比较已启动的版本号，不从旧工程或旧设置恢复用户偏好。
+            QSettings settings(QSettings::defaultFormat(), QSettings::UserScope,
+                               QCoreApplication::organizationName(), QStringLiteral("DesktopUpdates"));
             show = WaveUpdate::claimReleaseNotes(settings, current, updatesDeferred);
         }
         if (!updatesDeferred)
@@ -83,8 +79,8 @@ void SessionBridge::updateAction(const QJsonObject &request) {
     const auto action = request["action"].toString();
     const auto phase = updater->state().value("phase").toString();
     if (action == "toggleAuto" && request["enabled"].isBool()) {
-        auto settings = updateSettings();
-        settings.setValue("checkOnStartup", request["enabled"].toBool());
+        QSettings settings;
+        settings.setValue("updates/checkOnStartup", request["enabled"].toBool());
         settings.sync();
         updater->refreshPreferences();
         if (settings.status() != QSettings::NoError)
@@ -92,7 +88,7 @@ void SessionBridge::updateAction(const QJsonObject &request) {
     } else if (action == "check") {
         if (phase == "downloading" || phase == "checking")
             return;
-        updateSettings().setValue("lastCheck", QDateTime::currentSecsSinceEpoch());
+        QSettings().setValue("updates/lastCheck", QDateTime::currentSecsSinceEpoch());
         updater->check(false);
     } else if (action == "cancel") {
         updater->cancel();

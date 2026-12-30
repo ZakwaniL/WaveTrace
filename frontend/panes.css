@@ -54,10 +54,10 @@
 #panels[data-screen="terminal"].with-log:not([data-charts="0"]) #splitY { display:flex; }
 
 #panels[data-screen="studio"].linked:not([data-focus-pane]) {
-    gap:0; grid-template-rows:minmax(155px,var(--splitStudio)) var(--gap) minmax(140px,var(--splitStudioRest));
+    gap:0; grid-template-rows:minmax(210px,var(--splitStudio)) var(--gap) minmax(140px,var(--splitStudioRest));
 }
 #panels[data-screen="studio"].linked[data-group="1"]:not([data-focus-pane]) {
-    grid-template-rows:minmax(140px,var(--splitStudio)) var(--gap) minmax(155px,var(--splitStudioRest));
+    grid-template-rows:minmax(140px,var(--splitStudio)) var(--gap) minmax(210px,var(--splitStudioRest));
 }
 #panels[data-screen="studio"].linked:not([data-focus-pane]) #splitStudio { display:flex; grid-row:2; grid-column:1; }
 #panels[data-screen="studio"].linked #studio { max-height:none; }

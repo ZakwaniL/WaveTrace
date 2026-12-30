@@ -52,7 +52,7 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
 }
 #studioScroll {
     container: studio-body / size; flex: 1; min-height: 0;
-    overflow: auto; padding: min(var(--gutter), 2.35vh) var(--gutter);
+    overflow:clip; padding:min(var(--gutter), 2.35vh) var(--gutter);
 }
 #formContent, #sheetBody, #transport { font-size: 13px; }
 #formContent { max-width: 1840px; margin: 0 auto; }
@@ -60,11 +60,14 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
 
 #studio[data-page="1"] .f-area textarea { height:52px; min-height:50px; }
 #studio[data-page="1"] #formContent > .f-column {
-    display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto 1fr auto; gap:9px 12px;
+    display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr) auto; gap:9px 12px;
 }
 #studio[data-page="1"] .f-row:first-child, #studio[data-page="1"] .f-area { grid-column:1 / -1; }
 #studio[data-page="1"] .f-row:has(> .f-area) { display:contents; }
-#studio[data-page="1"] .f-label.preview { grid-column:1; grid-row:3; align-self:center; }
+#studio[data-page="1"] .f-label.preview {
+    grid-column:1; grid-row:3; align-self:center; min-width:0; max-height:35px;
+    overflow:auto; overscroll-behavior:contain;
+}
 #studio[data-page="1"] .f-row .primary { grid-column:2; grid-row:3; height:35px; width:144px; white-space:nowrap; }
 #studio[data-page="1"] .f-row select { max-width: 24%; }
 #studio[data-page="1"] #studioScroll { padding-block: 13px; }
@@ -76,14 +79,20 @@ main:has(#transport:not([hidden])) { padding-top: calc(49px + var(--gap)); }
 #studio[data-page="7"] .f-combo > select { width: 31px; }
 #sheet { width: fit-content; min-width: min(460px,90vw); max-width: 90vw; max-height: 90vh; }
 #sheet:has(.f-table), #sheet:has(.f-area) { width: min(960px,86vw); }
-#sheet > .bar { position: sticky; top: 0; background: var(--bar); z-index: 2; }
-#sheetBody { padding: 22px; }
+#sheet > .bar { background:var(--bar); }
+#sheetBody { padding:22px; }
 #sheetBody > .f-column { gap: 18px; }
 #sheetBody .f-label { max-width: 58ch; }
 #sheetBody .f-row:last-child { justify-content: flex-end; }
 #sheetBody .f-button { min-width: 76px; }
-#guide[open] { display: flex; flex-direction: column; max-height: calc(100vh - 48px); overflow: hidden; }
-#guide > .connection-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* 长报文、配置与指南只滚动弹窗正文，标题和关闭按钮留在原位。 */
+:is(#sheet,#details,#shareDialog,#connection,#guide)[open] {
+    display:flex; flex-direction:column; overflow:clip;
+}
+#guide, #details, #connection { max-height:calc(100vh - 48px); }
+:is(#sheetBody,#detailBody,#shareForm,#connection > .connection-body,#guide > .connection-body) {
+    min-height:0; overflow:auto; overscroll-behavior:contain;
+}
 #guide p { color: var(--hint); line-height: 1.8; font-size: 13px; }
 .about-menu { position:relative; flex:none; }
 #about { padding:0 7px; font-size:13px; }
@@ -236,18 +245,26 @@ kbd {
 @container tool-area (max-height: 660px) {
     #catalog .tool-list small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; margin-top:2px }
 }
-#quickCheck { margin:22px auto 0; background:var(--bar); border:1px solid var(--edge); padding:16px; border-radius:10px; }
-#quickCheck summary { cursor:pointer; font-size:14px; }
-#quickCheck[open] summary { margin-bottom:14px; }
+#quickCheck {
+    position:relative; flex:none; margin:14px auto 0; background:var(--bar);
+    border:1px solid var(--edge); border-radius:10px;
+}
+#quickCheck summary { cursor:pointer; font-size:14px; padding:12px 16px; }
+#quickCheck[open] summary { color:var(--mint); }
+.quick-body {
+    position:absolute; z-index:2; bottom:calc(100% + 8px); left:0; width:min(100%,440px);
+    max-height:calc(100cqh - 72px); overflow:auto; overscroll-behavior:contain;
+    border:1px solid var(--edge); border-radius:12px; padding:16px;
+    background:var(--panel); box-shadow:var(--popup-shadow);
+}
 #quickCheck label { display: flex; justify-content: space-between; color: var(--hint); font-size: 12px; }
 #bytes { display: block; margin: 9px 0 12px; width: 100%; height: 88px; font-size: 15px; }
 #quickCheck button { width: 100%; }
-.checks { margin: 24px 0; }
+.checks { display:grid; grid-template-columns:1fr auto; align-items:center; gap:12px; margin:18px 0 0; }
 .checks dt { font-size: 13px; color: var(--hint); }
 .checks small { font-size: 11px; margin-left: 7px; }
 .checks dd {
-    margin: 7px 0 17px; font: 22px var(--mono); color: var(--mint); user-select: text;
-    padding-bottom: 17px; border-bottom: 1px solid var(--edge);
+    margin:0; text-align:right; font:16px var(--mono); color:var(--mint); user-select:text;
 }
 
 /* 统一的参数控件，响应式换行时仍按业务顺序排列。 */
@@ -289,7 +306,10 @@ kbd {
 .f-check { cursor: pointer; color: var(--text); white-space: nowrap; min-height: 24px; }
 .f-check input, .f-toggle { width: 15px; height: 15px; margin: 0 2px 0 0; accent-color: var(--mint); cursor: pointer; }
 .f-slider { padding: 0; min-width: 80px; accent-color: var(--mint); }
-textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--field); padding: 10px 12px; resize: vertical; outline: 0; user-select: text; }
+textarea {
+    font:13px/1.65 var(--mono); color:var(--text); background:var(--field); padding:10px 12px;
+    resize:none; overflow:auto; overscroll-behavior:contain; outline:0; user-select:text;
+}
 .f-area, .f-table, .f-list { min-width: 0; }
 .f-area textarea { display: block; width: 100%; height: clamp(108px,17vh,245px); min-height: 72px; }
 .f-area textarea:read-only { color: var(--text); background: var(--field); }
@@ -325,30 +345,48 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
 
 /* 逐层传递内容区的可用高度，保留原生表单的 stretch 比例。工具栏按实际行数占位。 */
 #studioLayout, #formContent { display:flex; flex-direction:column; }
-#studioLayout { max-width:1840px; margin:0 auto; min-height:100%; }
-#studioLayout > #formContent { width:100%; min-width:0; flex:1 0 auto; }
+#studioLayout { max-width:1840px; margin:0 auto; height:100%; }
+#studioLayout > #formContent { width:100%; min-width:0; min-height:0; flex:1 1 auto; }
 #formContent > .f-column,
 #formContent :is(.f-column,.f-tabs,.f-split.vertical) > :is(.f-column,.f-tabs,.f-split.vertical) {
-    flex:1 0 auto;
+    flex:1 1 auto; min-height:0;
 }
+#formContent :is(.f-row,.f-tabs-nav,.f-grid,.f-form,.f-label) { flex-shrink:0; }
+#formContent .f-row > .f-label { flex-shrink:1; }
+#formContent .f-row > .f-label[style*="flex-grow"] { flex-basis:0; min-width:0; }
+#formContent .f-column > .f-label:not(.preview,.heading), #formContent .f-row > .f-label[style*="flex-grow"] {
+    max-height:1.7em; overflow:auto; overscroll-behavior:contain;
+}
+/* 分页栏从所属编辑器或表格内部取空间，数据翻页不改变相邻面板的比例。 */
 #formContent :is(.f-area,.f-table,.f-list) {
-    display:flex; flex-direction:column; flex-shrink:0;
+    display:flex; flex-direction:column; min-height:0;
 }
-#formContent .f-area textarea { flex:1 0 auto; height:80px; }
-#formContent .f-area textarea[style*="height"] { flex:none; }
-#formContent .f-scroll { flex:1 0 auto; min-height:0; height:94px; max-height:none; }
-#formContent .f-canvas { flex-shrink:0; min-height:0; height:150px; }
-#formContent .f-row:has(> .f-area) { align-items:stretch; }
+#formContent .f-column > .f-area { flex-basis:80px; }
+#formContent .f-column > :is(.f-table,.f-list) { flex-basis:94px; }
+#formContent .f-area textarea { flex:1 1 auto; min-height:0; height:80px; }
+#formContent .f-scroll { flex:1 1 auto; min-height:0; height:94px; max-height:none; overscroll-behavior:contain; }
+#formContent .f-canvas { contain:size; min-height:0; height:150px; }
+#formContent .f-row:has(> .f-area) { align-items:stretch; flex-shrink:1; min-height:0; }
 #formContent .f-pager { flex:none; }
 #studio[data-page="2"][data-tab="1"] #quickCheck { width:100%; }
 #studio[data-page="3"] .f-canvas { height:175px; }
+/* 采样定位滑块和状态共用一排，载入长记录时波形、解码列表都保持原位。 */
+#formContent .f-column:has(> .f-canvas[data-instrument="logic"]) {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr);
+    grid-template-rows:auto auto auto auto minmax(0,1.5fr) 24px minmax(0,1fr);
+}
+#formContent .f-column:has(> .f-canvas[data-instrument="logic"]) > :not(.f-slider) { grid-column:1/-1; }
+#formContent .f-column > .f-slider { min-width:0; width:100%; height:100%; margin:0; }
+#formContent .f-column:has(> .f-canvas[data-instrument="logic"]) > .f-slider + .f-label { grid-column:2; }
+#formContent .f-canvas[data-instrument="logic"] { height:100%; }
+#studio[data-page="5"][data-tab="5"] .f-row:has(> .f-area) { flex-basis:74px; flex-wrap:nowrap; }
 #studio[data-page="5"][data-tab="5"] .f-canvas[data-instrument="dbc"] { height:98px; }
 #studio[data-page="5"][data-tab="5"] .f-area textarea { height:74px; }
 #studio[data-page="6"] .f-tabs:not(:has(.f-table,.f-area)) { flex:none; }
-#studio[data-page="6"] .f-tabs > .f-area { flex:1 0 auto; }
-#studio[data-page="6"] .f-tabs > .f-area textarea { height:clamp(177px,44cqh,300px); line-height:1.45; }
+#studio[data-page="6"] .f-tabs > .f-area { flex:1 1 clamp(177px,44cqh,300px); }
+#studio[data-page="6"] .f-tabs > .f-area textarea { line-height:1.45; }
 #studio[data-page="6"] .f-tabs:has(.f-table) { flex-grow:1.6; }
-#studio[data-page="6"] .f-table .f-scroll { height:158px; }
+#studio[data-page="6"] .f-column > .f-table { flex-basis:158px; }
 .f-label.warning { color: var(--red); }
 .f-label.checksum { color: var(--mint); font: 600 18px var(--mono); }
 .f-combo > select { appearance: none; }
@@ -356,7 +394,8 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
     position: absolute; right: 13px; top: 12px; pointer-events: none; content: ""; width: 5px; height: 5px;
     border: solid var(--hint); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
-#studio[data-page="7"] #studioLayout { max-width:770px; min-height:auto; margin:18px auto; }
+#studio[data-page="7"] #studioLayout { max-width:770px; height:auto; max-height:calc(100% - 36px); margin:18px auto; }
+#studio[data-page="7"] #formContent { overflow:auto; overscroll-behavior:contain; padding:3px; }
 #studio[data-page="7"] .f-form { gap: 14px; }
 #studio[data-page="7"] .f-form > .f-number { width: 100%; }
 #studio[data-page="0"] #formContent, #studio[data-page="4"] #formContent { max-width: 1130px; }
@@ -381,19 +420,20 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
 #studio[data-page="5"][data-tab="0"] .f-check.on { background: var(--chip); border-color: var(--mint); color: var(--mint); }
 #studio[data-page="5"][data-tab="0"] .f-check:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 #studio[data-page="5"][data-tab="0"] .f-check input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; }
-#studio[data-page="5"][data-tab="0"] .f-area textarea:not(:read-only) { height:clamp(72px,15cqh,136px); }
+#studio[data-page="5"][data-tab="0"] .f-column > .f-area:has(textarea:not(:read-only)) { flex-basis:clamp(88px,15cqh,136px); }
 #studio[data-page="5"][data-tab="0"] .f-area textarea:read-only { font-size:14px; }
 /* 硬件计算的示意图与参数共用一排，计算结果和操作栏占满下方。 */
 #studio[data-page="5"][data-tab="1"] #studioLayout {
     display:grid; max-width:1300px; gap:clamp(9px,2.4cqh,18px) var(--gutter);
     grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-    grid-template-rows:auto auto auto 1fr auto;
+    grid-template-rows:auto auto auto minmax(0,1fr) auto;
 }
 #studio[data-page="5"][data-tab="1"] :is(#formContent,.f-column,.f-tabs) { display:contents; }
 #studio[data-page="5"][data-tab="1"] .f-column > .f-label { grid-column:1 / -1; color:var(--hint); }
 #studio[data-page="5"][data-tab="1"] :is(.f-tabs-nav,.f-area,.f-row) { grid-column:1 / -1; }
 #studio[data-page="5"][data-tab="1"] .f-form {
-    min-height:clamp(250px,46cqh,295px);
+    /* 按分压页的七个参数预留高度，切换计算类型时保持示意图和结果区位置。 */
+    height:337px; overflow:auto; overscroll-behavior:contain;
     gap:12px 15px; padding:16px; background:var(--field); border:1px solid var(--edge); border-radius:12px;
 }
 #studio[data-page="5"][data-tab="1"] .f-number { background:var(--panel); }
@@ -415,15 +455,22 @@ textarea { font: 13px/1.65 var(--mono); color: var(--text); background: var(--fi
 #studio[data-page="3"] .f-grid .f-row { padding: 0 5px; }
 @container studio-body (max-height: 615px) {
     #formContent :is(.f-column,.f-tabs) { gap:9px; }
+    #formContent .f-pager { margin-top:4px; font-size:12px; }
+    #formContent .f-pager button { height:25px; }
+    #studio[data-page="2"][data-tab="2"] .f-column:has(> .protocolResult) { gap:5px; }
+    #studio[data-page="2"][data-tab="2"] .f-grid { row-gap:5px; }
+    #studio[data-page="2"][data-tab="2"] .f-scroll :is(th,td) {
+        padding-block:3px; height:28px;
+    }
     #studio[data-page="5"][data-tab="0"] .f-row:has(.f-check) { padding-block:4px; }
     #studio[data-page="5"][data-tab="1"] #studioLayout { row-gap:10px; }
-    #studio[data-page="5"][data-tab="1"] .f-form { gap:7px 12px; padding:10px 12px; }
+    #studio[data-page="5"][data-tab="1"] .f-form { height:295px; gap:7px 12px; padding:10px 12px; }
     #studio[data-page="5"][data-tab="1"] .f-area textarea { height:86px; padding:10px 12px; line-height:1.5; }
     #studio[data-page="5"][data-tab="5"] .f-area textarea { line-height:1.4; padding:6px 10px; font-size:12px; }
 }
 @container studio-body (max-height: 525px) {
     #formContent .f-tabs-nav { padding-bottom:6px; }
-    #studio[data-page="5"][data-tab="1"] .f-form { row-gap:5px; }
+    #studio[data-page="5"][data-tab="1"] .f-form { height:262px; row-gap:5px; }
     #studio[data-page="5"][data-tab="1"] .f-form .f-number { height:30px; }
     #studio[data-page="5"][data-tab="1"] #studioLayout { row-gap:7px; }
     #studio[data-page="5"][data-tab="0"] .f-area textarea:read-only { font-size:13px; line-height:1.45; }

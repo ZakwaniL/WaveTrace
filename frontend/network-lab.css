@@ -13,7 +13,7 @@
 }
 .nl-controls, .nl-report {
     min-width:0; display:flex; flex-direction:column;
-    padding:var(--nl-pad); gap:var(--nl-gap); overflow:auto;
+    padding:var(--nl-pad); gap:var(--nl-gap); overflow:auto; overscroll-behavior:contain;
 }
 .nl-controls { border-right:1px solid var(--edge); background:color-mix(in srgb,var(--soft) 35%,var(--panel)); }
 .nl-controls > *, .nl-report > * { flex:none; }
@@ -28,7 +28,7 @@
 .nl-address .nl-field > div { display:flex; gap:6px; }
 .nl-address:has(.nl-field:not([hidden])) label:last-child { grid-column:1/-1; }
 .nl-shell p { margin:0; color:var(--hint); line-height:1.75; overflow-wrap:anywhere; }
-.nl-shell .nl-error { color:var(--red); user-select:text; }
+.nl-shell .nl-error { flex:0 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; color:var(--red); user-select:text; }
 .nl-shell .nl-error:empty { display:none; }
 .nl-start { height:40px; margin-top:auto; font-size:14px; }
 .nl-start:not(.primary) { color:var(--red); }
@@ -64,8 +64,9 @@
 .nl-grid span:not(:empty) { background:var(--chart-bg); padding:4px 8px; }
 .nl-caption { font-size:12px; }
 .nl-row select { width:min(65%,410px); text-overflow:ellipsis; }
-.nl-info, .nl-result { overflow:auto; min-height:0; }
-.nl-info { flex:0 1 auto; max-height:45%; }
+.nl-info, .nl-result { overflow:auto; min-height:0; overscroll-behavior:contain; }
+/* 网卡切换和地址变化不改变下方诊断结果的起点。 */
+.nl-info { flex:0 0 45%; }
 .nl-report .nl-result { flex:1 0 90px; }
 .nl-report dl {
     display:grid; grid-template-columns:max-content minmax(0,1fr); margin:0;
@@ -79,7 +80,7 @@
     .nl-body { --nl-pad:16px; --nl-gap:12px; }
     .nl-shell .bar { height:48px; }
     .nl-report dl { gap:5px 14px; padding:10px 13px; }
-    .nl-info { max-height:40%; }
+    .nl-info { flex-basis:40%; }
     .nl-controls .nl-hint { font-size:12px; }
 }
 @container nl (max-width:740px) {

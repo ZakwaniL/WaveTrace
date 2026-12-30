@@ -38,7 +38,10 @@
 .eda-entry, .eda-tools, .eda-foot, .eda-feedback { flex:none; padding-inline:var(--eda-gap); }
 .eda-entry { padding-block:var(--eda-gap); border-bottom:1px solid var(--edge); }
 .eda-entry button { flex:none; }
-#edaInput { flex:1; min-width:0; line-height:20px; height:auto; min-height:36px; padding:7px 11px; resize:none; user-select:text; }
+#edaInput {
+    flex:1; min-width:0; line-height:20px; height:36px; padding:7px 11px;
+    resize:none; overflow:auto; overscroll-behavior:contain; user-select:text;
+}
 #eda .eda-add { color:var(--mint); background:var(--chip); border-color:transparent; font-weight:600; }
 #eda .eda-add:hover:not(:disabled) { border-color:var(--mint); }
 .eda-elide { flex:1; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
@@ -133,8 +136,9 @@
 #eda .eda-feedback button { height:30px; padding-inline:6px; }
 .eda-feedback progress { accent-color:var(--mint); width:clamp(80px,11vw,180px); height:9px; }
 .eda-feedback span { user-select:text; }
-#edaDialog { width:min(560px,82vw); max-height:80vh; overflow:auto; }
-#edaDialog .bar { position:sticky; top:0; background:var(--panel); z-index:1; }
+#edaDialog { width:min(560px,82vw); max-height:80vh; overflow:clip; }
+#edaDialog[open] { display:flex; flex-direction:column; }
+#edaDialog > :not(.bar) { min-height:0; overflow:auto; overscroll-behavior:contain; }
 #edaDialog :is(#edaReport,#edaConfirm,#edaMergeInfo) { padding:21px 23px; }
 #edaDialog :is(p,pre) { color:var(--hint); margin:9px 0 15px; line-height:1.65; overflow-wrap:anywhere; user-select:text; }
 #edaDialog #edaReport { white-space:pre-wrap; font:13px/1.7 var(--mono); margin:0; color:var(--text); }

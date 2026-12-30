@@ -36,7 +36,8 @@ QString socketDirectory(bool create) {
     const auto install = installDirectory();
     if (install.isEmpty() || !currentToken(ours))
         return {};
-    const auto scope = install.toUtf8() + '\0' + QByteArray::number(audit_token_to_asid(ours));
+    const auto scope = QCoreApplication::applicationName().toUtf8() + '\0' + install.toUtf8() +
+                       '\0' + QByteArray::number(audit_token_to_asid(ours));
     const auto tag = QCryptographicHash::hash(scope, QCryptographicHash::Sha256).toHex().left(24);
     const auto dir = QString("/private/tmp/.wtc-%1-%2").arg(geteuid()).arg(QString::fromLatin1(tag));
     const auto name = QFile::encodeName(dir);

@@ -206,6 +206,12 @@
     $('newSession').onclick = () => post('newSession');
     $('axisHome').onclick = () => attitude.home();
     $('axisZero').onclick = () => { attitude.zero(); updateAngles(); };
+    const quickCheck = $('quickCheck');
+    const closeQuickCheck = e => {
+        if (quickCheck.open && !quickCheck.contains(e.target)) quickCheck.open = false;
+    };
+    document.addEventListener('pointerdown', closeQuickCheck);
+    document.addEventListener('focusin', closeQuickCheck);
     $('bytes').oninput = () => {
         text('byteSize', '');
         for (const id of ['crc16','crc32','lrc']) text(id, '—');
@@ -473,7 +479,10 @@
         // Option + 数字在 macOS 上可能输入符号，优先采用数字键的物理位置。
         const digit = mac && /^Digit[1-4]$/.test(e.code) ? e.code.slice(-1) : e.key;
         if (e.key === 'Escape') {
-            if (!$('channelList').hidden) $('channelList').hidden = true;
+            if (quickCheck.open && !quickCheck.hidden && panes.view === 'studio') {
+                quickCheck.open = false;
+                quickCheck.querySelector('summary').focus();
+            } else if (!$('channelList').hidden) $('channelList').hidden = true;
             else if (!panes.escape()) {
                 if (panes.view === 'studio') $('back').click();
                 else if (panes.view === 'eda') { if (!eda.escape()) screen('tools'); }

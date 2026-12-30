@@ -43,14 +43,10 @@ QWidget *Workbench::projects() {
 }
 // 本机工作区恢复和手动打开使用同一规则，在切换设备或修改当前会话前完成检查。
 bool Workbench::isCurrentProject(const QJsonObject &obj) {
-    const auto version = obj["appVersion"].toString();
     return obj["schema"] == WaveTraceRelease::projectFormat &&
-           (version == WaveTraceRelease::version || version == "1.4.1" || version == "1.4.0" || version == "1.3.0" ||
-            version == "1.2.1" || version == "1.2.0" || version == "1.1.1" ||
-            version == WaveTraceRelease::projectBaseVersion) &&
-           obj["link"].isObject() &&
+           obj["appVersion"] == WaveTraceRelease::version && obj["link"].isObject() &&
            obj["protocol"].isObject() && obj["analysis"].isObject() && obj["automation"].isObject() &&
-           obj["commands"].isArray();
+           obj["recording"].isObject() && obj["commands"].isArray();
 }
 
 QJsonObject Workbench::project() const {
@@ -100,7 +96,7 @@ void Workbench::applyProject(const QJsonObject &obj) {
     setRecordSettings(obj["recording"].toObject());
     parser->setCurrentIndex(modes.indexOf(protocol->mode()));
     const auto name = obj["name"].toString().trimmed();
-    projectName->setText(name.isEmpty() || name == "未命名工程" ? "本机配置" : name);
+    projectName->setText(name.isEmpty() ? "本机配置" : name);
     viewMode->setCurrentText(obj["display"].toString("文本"));
     encoding->setCurrentText(obj["encoding"].toString("UTF-8"));
     format->setCurrentText(obj["format"].toString("文本"));

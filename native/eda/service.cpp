@@ -89,8 +89,6 @@ EdaService::EdaService(QWidget *window, bool temporary, QObject *parent)
     QSettings prefs;
     output = prefs.value("eda/output").toString();
     cadenceRoot = prefs.value("eda/cadenceRoot").toString();
-    // 旧版本无条件保存的路径不能代表用户选择了记住目录。
-    prefs.remove("eda/libraryPath");
     libraryCheck.setInterval(1000);
     connect(&libraryCheck, &QTimer::timeout, this, &EdaService::validateLibrary);
     restoreLibrary();

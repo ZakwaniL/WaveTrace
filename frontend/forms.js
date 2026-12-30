@@ -43,7 +43,9 @@
         const left = input.scrollLeft;
         const atEnd = input.scrollHeight <= top + input.clientHeight + 3;
         input.value = value;
-        input.scrollTop = input.readOnly && atEnd ? input.scrollHeight : top;
+        // 生成的点阵代码从数组头开始阅读，不跟随日志一样跳到末行。
+        const follow = input.readOnly && atEnd && !input.closest('.f-column:has(> .scan-preview)');
+        input.scrollTop = follow ? input.scrollHeight : top;
         input.scrollLeft = left;
     }
 
