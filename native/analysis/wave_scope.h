@@ -24,6 +24,9 @@ struct Scope : QWidget {
         bool limited;
     };
     std::optional<Capture> capture;
+    // 定位捕获窗口外的报文时单独冻结浏览副本，保留单次触发原始数据。
+    std::optional<History> browsing;
+    bool viewingCapture() const { return capture && !browsing; }
     std::function<void()> change;
     std::function<void(quint64)> select;
     std::array<Stats, maxChannels> stats;
@@ -35,6 +38,7 @@ struct Scope : QWidget {
     void freeze();
     void freezeTrigger(double start, double stop, const Sample &trigger, bool limited);
     void resetView();
+    void returnToCapture();
     void resume();
     void locate(quint64 id);
     QByteArray csv() const;

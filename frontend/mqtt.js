@@ -395,6 +395,13 @@
                 }
                 $('mqPassword').value = '';
                 $('mqWillPayload').value = '';
+                // 确认连接才切换目标，取消配置对话框仍保留编辑中的草稿。
+                if (this.profile) {
+                    $('mqTopic').value = config.topic;
+                    $('mqQos').value = config.qos;
+                    $('mqRetain').checked = false;
+                    this.validate();
+                }
                 $('mqSetup').close();
                 this.request('connect', {config});
             };
@@ -514,6 +521,8 @@
             const root = topicTree(this.topicStats,tick);
             const old = this.treeRows;
             const rows = new Map();
+            // 以节点的路径保留选中状态。节点由叶子变成分支时同步更新实际筛选。
+            const selectedPath = this.filter ? this.filter.replace(/\/#$/, '') : null;
             let next = target.firstElementChild;
             const add = (node,level) => {
                 const {path,name,rx,tx,last,perSecond,children} = node;
@@ -521,13 +530,14 @@
                 const branch = !top && children.size > 0;
                 const collapsed = branch && this.collapsed.has(path);
                 const filter = top ? '' : branch ? path + '/#' : path;
+                if (path === selectedPath) this.filter = filter;
                 const row = old.get(path) || make('div','','mq-topic mq-branch');
                 if (!row.firstChild) {
                     const toggle = make('button','','mq-fold');
                     toggle.onclick = () => {
                         if (!this.collapsed.delete(path)) this.collapsed.add(path);
                         this.lastTreeTick = -1;
-                        this.drawTree();
+                        this.render();
                     };
                     const select = make('button','','mq-filter');
                     select.append(make('span',top ? '全部消息' : name || '（空层）'),make('small',''));
@@ -561,6 +571,14 @@
                 obsolete.remove();
             }
             this.treeRows = rows;
+            if (!rows.has(selectedPath)) {
+                // 被折叠或已从最近 256 个主题中淘汰，避免留下不可见的过滤条件。
+                this.filter = '';
+                const all = rows.get(null);
+                all.classList.add('selected');
+                all.lastElementChild.setAttribute('aria-pressed','true');
+            }
+            this.lastTreeFilter = this.filter;
             if (!this.rateTimer && total.perSecond) this.rateTimer = setTimeout(this.rateTick,300);
         }
 
@@ -909,6 +927,7 @@
                 const bytes = Uint8Array.from(atob(item.payload), x => x.charCodeAt(0));
                 this.total.add(item,tick);
                 if (!this.topicStats.has(item.topic)) {
+                    this.lastTreeTick = -1;
                     if (this.topicStats.size >= 256) {
                         let oldest;
                         for (const [name,stat] of this.topicStats)
@@ -950,8 +969,15 @@
                 edit.title = '载入到发布编辑器，不会自动发送';
                 edit.onclick = () => {
                     $('mqTopic').value = item.topic;
-                    $('mqFormat').value = binary ? 'hex' : 'text';
-                    $('mqPayload').value = binary ? hex(item.payload) : item.text;
+                    // textarea 会把 CR/CRLF 归一化，文本显示也可能替换无效 UTF-8。
+                    // 以实际编辑器回读的字节为准，不能原样往返时自动改用 HEX。
+                    const editor = $('mqPayload');
+                    if (!binary) editor.value = item.text;
+                    const encoded = binary ? null : encoder.encode(editor.value);
+                    const exact = encoded && encoded.length === item.payload.length &&
+                        encoded.every((byte,i) => byte === item.payload[i]);
+                    $('mqFormat').value = exact ? 'text' : 'hex';
+                    if (!exact) editor.value = hex(item.payload);
                     $('mqRetain').checked = false;
                     this.validate();
                     $('mqPayload').focus();

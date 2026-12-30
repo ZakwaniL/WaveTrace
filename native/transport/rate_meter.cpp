@@ -2,6 +2,7 @@
 #include <QJsonArray>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 void RateMeter::start(QString channel, double bytesPerSecond, int deadline, QString field, int bits) {
     *this = RateMeter{};
@@ -31,6 +32,8 @@ void RateMeter::advance(double now) {
 void RateMeter::stop(const QString &reason) {
     if (!running) return;
     advance(seconds());
+    unfinished = pending >= 0;
+    pending = -1;
     stopped = reason;
     running = false;
 }
@@ -80,22 +83,35 @@ void RateMeter::frame(const QString &error, const QMap<QString,double> &values, 
     const qint64 modulo = qint64(1) << sequenceBits;
     const auto key = source == "mqtt" ? peer : QString();
     if (!std::isfinite(value) || value < 0 || value >= modulo || value != std::floor(value) ||
-        (lastSequence.size() >= 256 && !lastSequence.contains(key))) {
+        (sequences.size() >= 256 && !sequences.contains(key))) {
         ++ignored;
         return;
     }
     const auto seq = qint64(value);
-    auto last = lastSequence.find(key);
-    if (last == lastSequence.end()) {
-        lastSequence.insert(key,seq);
+    auto &window = sequences[key];
+    if (!window.span) {
+        window.span = 1;
     } else {
-        const qint64 delta = (seq - last.value() + modulo) % modulo;
+        const qint64 delta = (seq - window.high + modulo) % modulo;
         if (!delta) { ++duplicates; return; }
-        // A backwards jump/reset is not evidence of a huge burst of lost packets.
-        if (delta >= modulo / 2) { ++backwards; last.value() = seq; return; }
+        if (delta >= modulo / 2) {
+            // A late frame can fill an existing hole, but must never move the high-water mark.
+            const auto back = modulo - delta;
+            if (back >= window.span) { ++backwards; return; }
+            if (window.seen.test(back)) { ++duplicates; return; }
+            window.seen.set(back);
+            ++backwards;
+            ++recovered;
+            ++sequenced;
+            --gaps;
+            return;
+        }
         gaps += delta - 1;
-        last.value() = seq;
+        window.seen <<= delta;
+        window.span = int(std::min<qint64>(window.seen.size(), window.span + delta));
     }
+    window.high = seq;
+    window.seen.set(0);
     ++sequenced;
 }
 
@@ -109,6 +125,10 @@ QJsonObject RateMeter::status() {
     };
     const double elapsed = std::max(.001, duration);
     const double rxMean = rx / elapsed, txMean = tx / elapsed;
+    qint64 tentative = 0;
+    if (running)
+        for (const auto &w : std::as_const(sequences))
+            tentative += w.span - int(w.seen.count());
     return {{"ok",true},{"running",running},{"source",source},{"reason",stopped},
             {"seconds",duration},{"rx",rx},{"tx",tx},{"rxBps",windowRx},{"txBps",windowTx},
             {"avgRxBps",rxMean},{"avgTxBps",txMean},{"peakRxBps",peakRx},{"peakTxBps",peakTx},
@@ -116,7 +136,8 @@ QJsonObject RateMeter::status() {
             {"frames",frames},{"errors",errors},{"crcErrors",crc},{"frameRate",frames / elapsed},
             {"sequenceField",sequenceField},{"sequenceBits",sequenceBits},{"sequenced",sequenced},
             {"gaps",gaps},{"duplicates",duplicates},{"backwards",backwards},{"ignored",ignored},
-            {"gapPercent",sequenced > lastSequence.size() ? QJsonValue(100.*gaps/(sequenced+gaps)) : QJsonValue::Null},
+            {"recovered",recovered},{"tentativeGaps",tentative},{"unfinished",unfinished},
+            {"gapPercent",sequenced > sequences.size() ? QJsonValue(100.*gaps/(sequenced+gaps)) : QJsonValue::Null},
             {"requests",requests},{"replies",replies},{"overlaps",overlaps},{"timeouts",timeouts},
             {"pending",pending>=0},{"timeoutMs",timeout},{"p50Ms",quantile(.5)},{"p95Ms",quantile(.95)},
             {"meanMs", replies ? QJsonValue(latencySum / replies) : QJsonValue::Null},

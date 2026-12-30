@@ -91,10 +91,11 @@ private:
     void resetMqttSubscriptions();
     bool mqttPersistent() const;
     QString mqttSessionKey() const;
-    bool trackRemoval(const QString &topic);
+    bool trackRemoval(const QString &key, const QString &topic);
     void forgetRemoval(const QString &topic);
     void restoreRemovals();
     QMap<QString, QStringList> mqttRemovals;
+    QJsonObject mqttSessionFilters;
     QJsonObject mqttProfiles;
     bool mqttRestored = false;
     void clearMqttWill();

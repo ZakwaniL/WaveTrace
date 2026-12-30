@@ -5,6 +5,7 @@
 #include <QVector>
 #include <QMap>
 #include <QHash>
+#include <bitset>
 
 // Only counters and monotonic host times are kept. The meter never writes to a device.
 class RateMeter {
@@ -23,7 +24,15 @@ private:
     bool running = false;
     int timeout = 1000, sequenceBits = 16;
     QString sequenceField;
-    QHash<QString,qint64> lastSequence;
+    struct SequenceWindow {
+        qint64 high = 0;
+        // Bit 0 is the newest sequence. A zero bit within span is a recoverable gap.
+        std::bitset<128> seen;
+        int span = 0;
+    };
+    QHash<QString,SequenceWindow> sequences;
+    qint64 recovered = 0;
+    bool unfinished = false;
     qint64 sequenced = 0, gaps = 0, duplicates = 0, backwards = 0, ignored = 0;
     qint64 rx = 0, tx = 0, frames = 0, errors = 0, crc = 0;
     qint64 timeouts = 0, requests = 0, overlaps = 0, replies = 0;

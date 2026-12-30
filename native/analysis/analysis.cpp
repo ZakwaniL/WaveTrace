@@ -50,8 +50,10 @@ struct AnalysisPanel::Impl {
     double level = 0, hysteresis = 0;
     bool hold = false;
     TriggerDetector detector;
-    // 按样本时刻截取，不依赖主机墙钟，回放倍率不改变触发范围。
+    // 实时采集用单次计时器处理静默，回放仅按录制时间推进。
     std::optional<Sample> pendingTrigger;
+    bool replayMode = false;
+    QTimer captureDeadline;
 
     explicit Impl(AnalysisPanel *parent) : q(parent) {
         auto *root = new QVBoxLayout(parent);
@@ -64,6 +66,9 @@ struct AnalysisPanel::Impl {
         setupScope();
         setupOrientation();
         setupSpectrum();
+        captureDeadline.setSingleShot(true);
+        captureDeadline.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&captureDeadline, &QTimer::timeout, parent, [this] { completeCapture(); });
         auto *timer = new QTimer(parent);
         QObject::connect(timer, &QTimer::timeout, parent, [this] {
             // 控件状态可合并刷新，FFT 只在有可见视图请求时计算。
@@ -86,15 +91,17 @@ struct AnalysisPanel::Impl {
     void setupScope() {
         auto *bar = makePage(scope);
         pause = button(bar, "暂停", [this] {
-            if (scope->paused) {
+            if (scope->browsing) {
+                scope->returnToCapture();
+            } else if (scope->paused) {
                 scope->resume();
             } else
                 scope->freeze();
         });
         scope->change = [this] {
-            pendingTrigger.reset();
+            resetPending();
             period->setEnabled(!scope->capture);
-            pause->setText(scope->capture ? "重新布防" : scope->paused ? "继续" : "暂停");
+            pause->setText(scope->browsing ? "返回捕获" : scope->capture ? "重新布防" : scope->paused ? "继续" : "暂停");
         };
         scope->select = [this](quint64 id) { emit q->frameSelected(id); };
         period = new QComboBox;
@@ -261,7 +268,7 @@ struct AnalysisPanel::Impl {
         pre = before->value();
         post = after->value();
         detector = {};
-        pendingTrigger.reset();
+        resetPending();
         if (scope->capture || (triggerMode && hold))
             scope->resume();
     }
@@ -471,11 +478,25 @@ struct AnalysisPanel::Impl {
                      !fftWindow->currentIndex(), removeDc->isChecked());
         spectrumDirty = false;
     }
-    void completeCapture(bool limited = false) {
-        const Sample trigger = *pendingTrigger;
+    void resetPending() {
+        captureDeadline.stop();
         pendingTrigger.reset();
+    }
+    void completeCapture(bool limited = false) {
+        if (!pendingTrigger)
+            return;
+        const Sample trigger = *pendingTrigger;
+        resetPending();
         const double start = double(trigger.ms) - pre;
         const double stop = double(trigger.ms) + post;
+        // 其他通道仍在采样时，也要识别触发通道从此静默的情况。
+        if (post && !limited) {
+            const int index = live.names.indexOf(triggerName);
+            const auto first = live.beginAt(trigger.ms);
+            limited = index < 0 || std::none_of(first, live.samples.cend(), [&](const Sample &s) {
+                return s.ms > trigger.ms && s.ms <= stop && std::isfinite(s.v[index]);
+            });
+        }
         scope->freezeTrigger(start, stop, trigger, limited || live.samples.front().ms > start);
     }
     void append(qint64 ms, quint64 id, const QMap<QString, double> &values) {
@@ -508,8 +529,11 @@ struct AnalysisPanel::Impl {
             double x = v.value(triggerName);
             const int direction = detector.feed(triggerMode, x, level, hysteresis);
             if (direction && (!hold || (!scope->paused && !pendingTrigger))) {
-                if (hold)
+                if (hold) {
                     pendingTrigger = live.samples.back();
+                    if (post && !replayMode)
+                        captureDeadline.start(post);
+                }
                 const QString event = triggerMode == Below ? "低于阈值" : triggerMode == Above ? "高于阈值"
                                       : direction > 0 ? "上升沿" : "下降沿";
                 emit q->alarm(id, QString("%1 = %2   %3 · %4").arg(triggerName, number(x), event, number(level)));
@@ -524,7 +548,6 @@ struct AnalysisPanel::Impl {
         zero->setText("相对归零");
         zero->setEnabled(false);
         scope->resume();
-        pendingTrigger.reset();
         detector = {};
         if (fftPause->isChecked())
             fftPause->click();
@@ -536,6 +559,8 @@ struct AnalysisPanel::Impl {
 AnalysisPanel::AnalysisPanel(QWidget *parent) : QWidget(parent), d(std::make_unique<Impl>(this)) {}
 AnalysisPanel::~AnalysisPanel() = default;
 void AnalysisPanel::setPage(int page) {
+    if (!page)
+        d->scope->returnToCapture();
     d->pages->setCurrentIndex(std::clamp(page, 0, 2));
     d->refresh();
     if (d->pages->currentIndex() == 2)
@@ -543,6 +568,19 @@ void AnalysisPanel::setPage(int page) {
 }
 void AnalysisPanel::addSample(qint64 timeMs, quint64 id, const QMap<QString, double> &values) {
     d->append(timeMs, id, values);
+}
+void AnalysisPanel::setReplayMode(bool replay) {
+    if (d->replayMode != replay) {
+        finishPendingCapture();
+        d->replayMode = replay;
+    }
+}
+void AnalysisPanel::advanceReplayTime(qint64 timeMs) {
+    if (d->replayMode && d->pendingTrigger && timeMs >= d->pendingTrigger->ms + d->post)
+        d->completeCapture();
+}
+void AnalysisPanel::finishPendingCapture() {
+    d->completeCapture(true);
 }
 void AnalysisPanel::clearData() {
     d->clear();
@@ -605,6 +643,7 @@ QJsonObject AnalysisPanel::scopeTriggerState() const {
         state["start"] = capture->start;
         state["end"] = capture->end;
         state["limited"] = capture->limited;
+        state["browsing"] = d->scope->browsing.has_value();
     }
     return state;
 }

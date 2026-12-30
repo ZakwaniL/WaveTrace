@@ -89,7 +89,7 @@
             const mode = ['','低于阈值','高于阈值','上升沿','下降沿','双边沿'][info.mode] || '';
             const title = info.field + ' · ' + mode + ' · ' + label +
                 (info.state === 'captured' ? ' #' + info.frame + ' · ' + clock(info.time) : '') +
-                (info.limited ? ' · 可用历史样本不足' : '') + ' · 点击打开波形分析';
+                (info.limited ? ' · 捕获窗口样本不足' : '') + ' · 点击打开波形分析';
             if (this.trigger.title !== title) {
                 this.trigger.title = title;
                 this.trigger.textContent = label;

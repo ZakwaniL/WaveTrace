@@ -151,6 +151,7 @@
         }
 
         receive(m) {
+            const f=(v,d=1)=>Number.isFinite(v)?format(v,d):'—';
             const prev=this.live;
             this.live=m;
             if (!m.source || m.seconds < prev.seconds || (m.running && !prev.running)) this.trend=[];
@@ -169,10 +170,11 @@
             $('Gaps').hidden=!m.sequenceField;
             if (m.sequenceField) text('Gaps','序号 '+m.sequenceField+' · 缺帧估算 '+
                 (m.gapPercent==null?'等待连续序号':f(m.gapPercent,2)+'%')+
-                '　缺失 '+m.gaps+'　重复 '+m.duplicates+'　逆序或重置 '+m.backwards+'　未识别 '+m.ignored);
+                '　缺失 '+m.gaps+(m.tentativeGaps?'（暂缺 '+m.tentativeGaps+'）':'')+
+                '　重复 '+m.duplicates+'　逆序 '+m.backwards+(m.recovered?'（补回 '+m.recovered+'）':'')+
+                '　未识别 '+m.ignored);
             $('Clear').disabled=!!m.running || !m.source;
             text('Start',m.running?'停止测速':'开始测速');
-            const f=(v,d=1)=>Number.isFinite(v)?format(v,d):'—';
             const full=m.seconds>=1;
             for(const [name,key] of [['Rx','rx'],['Tx','tx']]) {
                 text(name+'Live',full?f(m[key+'Bps'])+' B/s':'—');

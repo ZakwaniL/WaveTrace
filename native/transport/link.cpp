@@ -160,6 +160,7 @@ bool profileNameValid(const QString &name) {
 
 constexpr int maxProfiles = 12, maxProfileBytes = 96 * 1024;
 constexpr int maxPendingSessions = 16, maxPendingFilters = 128;
+constexpr int maxSessionFilterBytes = 512 * 1024;
 QString sessionKey(const QString &host, int port, bool tls, const QString &id, const QString &user) {
     if (id.isEmpty())
         return {};
@@ -335,6 +336,7 @@ QJsonObject LinkPanel::settings() const {
     for (auto it = mqttRemovals.cbegin(); it != mqttRemovals.cend(); ++it)
         removals[it.key()] = QJsonArray::fromStringList(it.value());
     o["mqttRemovals"] = removals;
+    o["mqttSessionFilters"] = mqttSessionFilters;
     o["tcpNoDelay"] = noDelay;
     o["tcpKeepAlive"] = keepAlive;
     return o;
@@ -417,6 +419,23 @@ void LinkPanel::setSettings(const QJsonObject &o) {
                 const auto v = it.value().toObject();
                 if (profileNameValid(it.key()) && checkMqttConfig(v).isEmpty())
                     mqttProfiles[it.key()] = connectionProfile(v);
+            }
+        }
+        // 只恢复固定身份的订阅参数，不保存密码、遗嘱、报文或连接状态。
+        mqttSessionFilters = {};
+        const auto sessions = o["mqttSessionFilters"].toObject();
+        if (sessions.size() <= maxPendingSessions &&
+            QJsonDocument(sessions).toJson(QJsonDocument::Compact).size() <= maxSessionFilterBytes) {
+            for (auto it = sessions.constBegin(); it != sessions.constEnd(); ++it) {
+                const auto list = it.value().toArray();
+                if (!it.key().isEmpty() && it.value().isArray() && checkMqttFilters(list).isEmpty()) {
+                    QJsonArray filters;
+                    for (const auto &entry : list) {
+                        const auto f = entry.toObject();
+                        filters.append(QJsonObject{{"topic", f["topic"]}, {"qos", f["qos"]}});
+                    }
+                    mqttSessionFilters[it.key()] = filters;
+                }
             }
         }
         mqttRemovals.clear();
@@ -767,10 +786,9 @@ QString LinkPanel::mqttSessionKey() const {
     return sessionKey(get("broker"), port("mqtt"), get("tls") == "TLS", get("mqttClientId"), get("user"));
 }
 
-bool LinkPanel::trackRemoval(const QString &topic) {
-    if (!mqttPersistent())
+bool LinkPanel::trackRemoval(const QString &key, const QString &topic) {
+    if (mqttRemovals.value(key).contains(topic))
         return true;
-    const auto key = mqttSessionKey();
     if (key.isEmpty() || (!mqttRemovals.contains(key) && mqttRemovals.size() >= maxPendingSessions))
         return false;
     // 多服务器累计待退订记录有大小上限，避免把工程撑到超过读取限制。
@@ -870,22 +888,40 @@ QString LinkPanel::configureMqtt(const QJsonObject &options) {
     const auto willError = decodeMqttWill(options["will"], payload);
     if (!willError.isEmpty())
         return willError;
-    // 同一会话若由 CLI 或保存的配置替换完整订阅列表，也需要撤销不再需要的旧订阅。
+    // 订阅归属于持久会话。切换身份后，使用目标身份的列表核对删除项，
+    // 不把上一台服务器的列表当作当前服务器的实际订阅。
+    const auto currentKey = mqttSessionKey();
     const auto nextKey = sessionKey(config["broker"].toString(), config["port"].toInt(),
                                     config["tls"].toBool(), config["clientId"].toString(),
                                     config["username"].toString());
-    if (!nextKey.isEmpty() && nextKey == mqttSessionKey() && mqttPersistent() && !config["cleanSession"].toBool()) {
+    if (!nextKey.isEmpty() && !config["cleanSession"].toBool()) {
+        const auto previous = nextKey == currentKey && mqttPersistent() ? mqttFilters()
+                                                                       : mqttSessionFilters.value(nextKey).toArray();
+        // 快捷连接省略列表时沿用该身份原有的订阅，只有显式列表才表示替换。
+        if (!options.contains("subscriptions") && mqttSessionFilters.contains(nextKey))
+            config["subscriptions"] = previous;
         const auto original = mqttRemovals;
         QSet<QString> next;
         for (const auto entry : config["subscriptions"].toArray())
             next.insert(entry.toObject()["topic"].toString());
-        for (const auto entry : mqttFilters()) {
+        for (const auto entry : previous) {
             const auto topic = entry.toObject()["topic"].toString();
-            if (!next.contains(topic) && !trackRemoval(topic)) {
+            if (!next.contains(topic) && !trackRemoval(nextKey, topic)) {
                 mqttRemovals = original;
                 return "待退订列表已满，请先恢复原会话并完成退订";
             }
         }
+    }
+    if (!config["cleanSession"].toBool())
+        mqttSessionFilters.remove(nextKey);
+    if (!currentKey.isEmpty() && mqttPersistent() && (currentKey != nextKey || config["cleanSession"].toBool())) {
+        auto saved = mqttSessionFilters;
+        saved[currentKey] = mqttFilters();
+        if (saved.size() <= maxPendingSessions &&
+            QJsonDocument(saved).toJson(QJsonDocument::Compact).size() <= maxSessionFilterBytes)
+            mqttSessionFilters = saved;
+        else
+            emit message("持久会话记录已满，切回原身份后请核对服务器订阅", true);
     }
     // 遗嘱与密码只属于本次连接，快捷连接到另一台服务器时禁止沿用。
     const auto will = payload.isEmpty() ? QJsonObject{} : options["will"].toObject();
@@ -1011,7 +1047,7 @@ QString LinkPanel::unsubscribeMqtt(const QString &topic) {
     const auto status = mqttStatus.value(topic);
     if (status == "pending" || status == "unsubscribing")
         return "请等待上次订阅操作完成";
-    if (!trackRemoval(topic))
+    if (mqttPersistent() && !trackRemoval(mqttSessionKey(), topic))
         return "待退订列表已满，请先重连完成退订";
     if (mqttClient && status == "subscribed") {
         mqttStatus[topic] = "unsubscribing";
@@ -1126,6 +1162,7 @@ void LinkPanel::startMqttClient() {
             if (mqttClient == c)
                 mqttBackoff = 1;
         });
+        mqttSessionFilters.remove(mqttSessionKey());
         for (const auto entry : mqttFilters())
             forgetRemoval(entry.toObject()["topic"].toString());
         restoreRemovals();

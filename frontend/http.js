@@ -34,16 +34,18 @@
     const fail = text => { throw new Error(text); };
     const blank = () => ({key:'',value:'',enabled:true});
     const used = r => r.key || r.value;
-    const pairList = text => Array.from(new URLSearchParams(text), ([key,value])=>({key,value,enabled:true}));
+    const placeholder = /\{\{([^{}\r\n]{1,128})\}\}/g;
+    const formPart = text => new URLSearchParams([['',text]]).toString().slice(1);
+    // 只编码字面量，保留占位符给 resolve()，让变量值在实际发送前编码一次。
+    const encodeField = text => text.split(placeholder).map((s,i)=>i%2 ? '{{'+s+'}}' : formPart(s)).join('');
+    const pairList = text => Array.from(new URLSearchParams(text.replace(placeholder,formPart)),
+        ([key,value])=>({key,value,enabled:true}));
     const query = url => {
         const target = url.split('#',1)[0], start = target.indexOf('?');
         return start < 0 ? [] : pairList(target.slice(start+1));
     };
-    const encodePairs = rows => {
-        const params = new URLSearchParams();
-        for (const r of rows) if (r.enabled && used(r)) params.append(r.key,r.value);
-        return params.toString().replace(/%7B%7B([\w.%-]+)%7D%7D/gi, (_,name)=>'{{'+decodeURIComponent(name)+'}}');
-    };
+    const encodePairs = rows => rows.filter(r=>r.enabled && used(r))
+        .map(r=>encodeField(r.key)+'='+encodeField(r.value)).join('&');
     const withQuery = (url, rows) => {
         const base = url.split(/[?#]/,1)[0], at = url.indexOf('#'), params = encodePairs(rows);
         return base + (params ? '?' + params : '') + (at < 0 ? '' : url.slice(at));
@@ -51,7 +53,6 @@
     const limit = 512*1024 - 64;
     const transferNote = '认证及常见敏感字段会被替换。文件须重新选择。脚本按原文保存，请检查脚本和正文中的密钥。';
     const formMethods = method => !['GET','HEAD'].includes(method);
-    const placeholder = /\{\{([^{}\r\n]{1,128})\}\}/g;
     const jsonParts = /"(?:\\.|[^"\\])*"|\{\{[^{}\r\n]{1,128}\}\}/g;
     // 仅验证语法，不把数字转成 JS Number 再输出。保留原始字面量、键顺序和重复键。
     function prettyJson(raw, template = false) {
@@ -940,7 +941,7 @@
             options.append(stop,scripts);
             const data = node('details');
             const rows = node('textarea');
-            rows.placeholder = '粘贴 JSON 对象数组，每个对象运行一轮。字段会覆盖本轮的同名环境变量，不修改环境。';
+            rows.placeholder = '粘贴 JSON 对象数组，每个对象运行一轮。同名变量仅本轮生效。长设备 ID 请用双引号包成字符串。';
             rows.maxLength = 128*1024;
             rows.setAttribute('aria-label','批量运行数据');
             rows.spellcheck = false;
@@ -978,6 +979,9 @@
                     for (const [key,value] of Object.entries(row)) {
                         if (!key.trim() || key!==key.trim() || key.length>128 || !['string','number','boolean'].includes(typeof value))
                             fail('第 '+(index+1)+' 行字段需要有效名称和文本、数字或布尔值');
+                        if (typeof value==='number' && (!Number.isFinite(value) ||
+                            (Number.isInteger(value) && !Number.isSafeInteger(value))))
+                            fail('第 '+(index+1)+' 行字段「'+key+'」的数字超出安全范围，请用双引号包成字符串再运行');
                         values.set(key,String(value));
                     }
                     for (const {item,i} of selected) queue.push({item,i,round:index+1,values});
@@ -1051,8 +1055,8 @@
             const {item,i,round} = batch.queue[results.length];
             const failed = this.report.filter(t=>t.type==='fail');
             const passed = this.report.filter(t=>t.type==='pass');
-            const problem = message.error || message.scriptError || failed[0]?.label;
-            const ok = !problem && !message.truncated && message.status>=200 && message.status<400;
+            const problem = message.error || message.scriptError || (failed.length ? failed[0].label || '测试未通过' : '');
+            const ok = !failed.length && !problem && !message.truncated && message.status>=200 && message.status<400;
             const outcome = batch.cancel ? 'cancelled' : ok ? 'passed' : 'failed';
             const detail = batch.cancel ? '运行已停止' : problem || (message.truncated ? '响应被截断' :
                 failed.length+passed.length ? '测试通过 '+passed.length+' / '+(failed.length+passed.length) : '');

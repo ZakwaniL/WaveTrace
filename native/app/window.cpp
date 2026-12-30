@@ -140,6 +140,7 @@ void Workbench::bindSession() {
     // 更换网络对端或 MQTT 意外掉线后不能沿用此前的半帧或自动发送任务。
     connect(link, &LinkPanel::routingChanged, this, [this] {
         ++routeGeneration;
+        analysis->finishPendingCapture();
         meter.stop("通信目标已切换，测速已停止");
         loop->setChecked(false);
         cycle.stop();
@@ -177,11 +178,13 @@ void Workbench::bindSession() {
             playBtn->setText("播放");
             return;
         }
-        auto target = trace.at(startIndex).time + qint64(elapsed.elapsed() * speed->currentData().toDouble());
+        const auto target = qint64(playbackTime());
         int end = cursor;
         while (end < trace.size() && end - cursor < 1000 && trace[end].time <= target)
             ++end;
         step(end);
+        if (cursor < trace.size() && trace[cursor].time > target)
+            analysis->advanceReplayTime(target);
     });
     connect(parser, &QComboBox::currentIndexChanged, this,
             [this](int i) { protocol->setMode(modes.value(i)); });
@@ -242,6 +245,7 @@ void Workbench::updateState() {
         return;
     if (!link->ready()) meter.stop("连接已断开，保留最后一次结果");
     if (wasActive && !link->active()) {
+        analysis->finishPendingCapture();
         loop->setChecked(false);
         cycle.stop();
         protocol->stopPolling();

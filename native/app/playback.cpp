@@ -71,8 +71,12 @@ QWidget *Workbench::player() {
     });
     connect(slider, &QSlider::sliderReleased, this, [this] { seek(slider->value()); });
     connect(speed, &QComboBox::currentIndexChanged, this, [this] {
-        startIndex = cursor;
-        elapsed.restart();
+        // First settle the time spent at the old rate, including any partial gap.
+        if (playerTimer.isActive()) {
+            playbackAnchor = playbackTime();
+            elapsed.restart();
+        }
+        playbackRate = speed->currentData().toDouble();
     });
     connect(prev, &QPushButton::clicked, this, [this] { seek(qMax(0, cursor - 1)); });
     connect(next, &QPushButton::clicked, this, [this] { seek(cursor + 1); });
@@ -154,6 +158,8 @@ void Workbench::loadTrace(const QString &path) {
     clearSession();
     trace = std::move(events);
     replay = true;
+    analysis->setReplayMode(true);
+    playbackAnchor = double(trace.first().time);
     marks->clear();
     cursor = 0;
     for (int i = 0; i < trace.size(); i++)
@@ -191,17 +197,21 @@ void Workbench::mark(const QString &title, int index, bool imported) {
     // 从帧详情添加的标记也有明确的记录序号，导出时只排除录制中已有的标记。
     item->setData(Qt::UserRole + 2, !imported);
 }
+double Workbench::playbackTime() const {
+    return playbackAnchor + elapsed.nsecsElapsed() * 1e-6 * playbackRate;
+}
 void Workbench::play() {
     if (!replay)
         return;
     if (playerTimer.isActive()) {
+        playbackAnchor = playbackTime();
         playerTimer.stop();
         playBtn->setText("播放");
         return;
     }
     if (cursor == trace.size())
         seek(0);
-    startIndex = cursor;
+    playbackRate = speed->currentData().toDouble();
     elapsed.restart();
     playerTimer.start();
     playBtn->setText("暂停");
@@ -215,6 +225,8 @@ void Workbench::step(int to) {
         event.traceIndex = cursor;
         ingest(std::move(event));
     }
+    if (cursor == trace.size())
+        analysis->finishPendingCapture();
     QSignalBlocker block(slider);
     slider->setValue(cursor);
     position->setText(QString("%1 / %2").arg(cursor).arg(trace.size()));
@@ -231,6 +243,8 @@ void Workbench::seek(int to) {
         cursor = 0;
     }
     step(to);
+    // The cursor points to the next unread event. Seek anchors to the one already shown.
+    playbackAnchor = double(trace.at(qMax(0, cursor - 1)).time);
     flush();
     seeking = false;
 }
@@ -238,6 +252,7 @@ void Workbench::exitReplay() {
     if (!replay)
         return;
     replay = false;
+    analysis->setReplayMode(false);
     playerTimer.stop();
     playBtn->setText("播放");
     trace.clear();

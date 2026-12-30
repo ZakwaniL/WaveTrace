@@ -116,8 +116,8 @@ QJsonObject scopeData(Scope &scope) {
     }
     return {{"channels", rows},
             {"measurement", scope.measurement(measuring)},
-            {"triggerMs", scope.capture ? QJsonValue(scope.capture->trigger.ms) : QJsonValue(QJsonValue::Null)},
-            {"limited", scope.capture && scope.capture->limited},
+            {"triggerMs", scope.viewingCapture() ? QJsonValue(scope.capture->trigger.ms) : QJsonValue(QJsonValue::Null)},
+            {"limited", scope.viewingCapture() && scope.capture->limited},
             {"end", end},
             {"span", scope.span},
             {"frozen", scope.paused},
@@ -166,7 +166,7 @@ bool scopeAction(Scope &scope, const QJsonObject &action) {
         if (!(anchor >= 0 && anchor <= 1 && delta && std::abs(delta) <= 16))
             return false;
         scope.freeze();
-        const double span = std::clamp(scope.span * std::pow(.8, delta), scope.capture ? 1. : 250., 120000.);
+        const double span = std::clamp(scope.span * std::pow(.8, delta), scope.viewingCapture() ? 1. : 250., 120000.);
         scope.end += (span - scope.span) * (1. - anchor);
         scope.span = span;
         scope.clampEnd();

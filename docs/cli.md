@@ -18,6 +18,8 @@
 
 测速中 `rxBps`、`txBps` 表示最近一秒的接收与发送字节数，`avgRxBps`、`avgTxBps` 为全程平均。单问单答可查看 `p50Ms`、`p95Ms`、`maxMs`、`timeouts`、`overlaps`。只有设备带递增序号时才传入字段名，位宽可选 8、16、32，返回 `gaps`、`duplicates`、`backwards`、`ignored`、`gapPercent`。参数与统计口径见[实际测速](guide.md#实际测速)。
 
+自 1.4.1 起，`gaps` 为尚未补回的缺帧估计，`tentativeGaps` 为其中仍在乱序窗口内的数量，`recovered` 为累计补回数量。停止时 `pending` 为 false，`unfinished` 表示停止瞬间仍有未完成的应答，该次未计为超时。单次触发捕获保留期间，可通过 `settings scope` 中的 `native.triggerState.browsing` 判断当前是否在查看捕获区间以外的数据。
+
 `logic run -` 要求 `protocol` 取 `i2c`、`spi` 或 `uart`，`csv` 为文本，`unit` 取 `s`、`ms`、`us`、`ns`，默认秒。整条 JSON 仍受 512 KiB 限制。可用 `columns` 指定从 1 开始的列号，默认按下列顺序。
 
 - I²C 依次为时间、SCL、SDA。
@@ -30,7 +32,7 @@
 
 ## 版本与入口
 
-本文适用于 WaveTrace 1.4.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 1.4.1。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
 [OTA 服务](#ota-服务) · [转换与转发](#转换与转发) · [数据处理](#数据处理) · [网络工具](#带宽测试与网络诊断)
 

@@ -58,6 +58,8 @@ Scope::Scope(History *h) : live(h) {
 }
 
 const History &Scope::dataSet() const {
+    if (browsing)
+        return *browsing;
     return paused ? frozen : *live;
 }
 
@@ -70,9 +72,10 @@ double Scope::left() const {
 }
 
 void Scope::clampEnd() {
-    if (frozen.samples.empty())
+    const auto &samples = dataSet().samples;
+    if (samples.empty())
         return;
-    const double last = capture ? capture->end : double(frozen.samples.back().ms);
+    const double last = viewingCapture() ? capture->end : double(samples.back().ms);
     end = std::clamp(end, last - 120000. + span, last);
 }
 
@@ -106,7 +109,7 @@ void Scope::freezeTrigger(double start, double stop, const Sample &trigger, bool
 }
 
 void Scope::resetView() {
-    if (capture) {
+    if (viewingCapture()) {
         span = std::max(1., capture->end - capture->start);
         end = capture->end;
         a = capture->trigger;
@@ -114,12 +117,22 @@ void Scope::resetView() {
         return;
     }
     span = seconds * 1000;
-    end = paused && !frozen.samples.empty() ? frozen.samples.back().ms : 0;
+    end = paused && !dataSet().samples.empty() ? dataSet().samples.back().ms : 0;
     a.reset();
     b.reset();
 }
 
+void Scope::returnToCapture() {
+    if (!browsing)
+        return;
+    browsing.reset();
+    resetView();
+    if (change)
+        change();
+}
+
 void Scope::resume() {
+    browsing.reset();
     frozen = History();
     capture.reset();
     paused = false;
@@ -137,12 +150,21 @@ void Scope::locate(quint64 id) {
         return {};
     };
     auto sample = paused ? find(frozen.samples) : std::optional<Sample>{};
-    if (!sample) {
+    if (sample) {
+        returnToCapture();
+    } else {
         sample = find(live->samples);
         if (!sample)
             return;
-        paused = false;
-        freeze();
+        if (capture) {
+            browsing = *live;
+            resetView();
+            if (change)
+                change();
+        } else {
+            paused = false;
+            freeze();
+        }
     }
     a = sample;
     if (a->ms < left() || a->ms > right()) {
@@ -323,13 +345,13 @@ void Scope::renderPlot(QPainter &p, QSize target) {
                     p.drawEllipse(QPointF(xx, y(s->v[i])), 4, 4);
                 }
         };
-        marker(a, ink, capture && a && a->id == capture->trigger.id ? "触发" : "A");
+        marker(a, ink, viewingCapture() && a && a->id == capture->trigger.id ? "触发" : "A");
         marker(b, color(2), "B");
         p.restore();
     }
     p.setPen(dim);
     QString desc = QString("%1   ·   %2 s   ·   %3")
-                       .arg(capture ? "触发冻结" : paused ? "已冻结" : "实时", number(span / 1000.),
+                       .arg(viewingCapture() ? "触发冻结" : paused ? "已冻结" : "实时", number(span / 1000.),
                             QDateTime::fromMSecsSinceEpoch(qint64(stop)).toString("HH:mm:ss.zzz"));
     if (current)
         desc += QString("    #%1   %2")

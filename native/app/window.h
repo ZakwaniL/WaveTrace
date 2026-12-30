@@ -65,6 +65,7 @@ private:
     void step(int to);
     void seek(int to);
     void play();
+    double playbackTime() const;
     void saveSlice();
     void mark(const QString &title, int index = 0, bool imported = false);
 
@@ -111,7 +112,8 @@ private:
     QByteArray selected;
     quint64 nextId = 0, selectedId = 0, rx = 0, tx = 0, prevRx = 0;
     double rate = 0;
-    int cursor = 0, startIndex = 0;
+    int cursor = 0;
+    double playbackAnchor = 0, playbackRate = 1;
     bool replay = false, seeking = false, wasActive = false;
     QJsonObject savedProject;
     QSpinBox *rangeStart, *rangeEnd;

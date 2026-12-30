@@ -5,6 +5,7 @@
 #include <QSlider>
 #include <cmath>
 #include <algorithm>
+#include <optional>
 #include <QJsonArray>
 #include <QJsonObject>
 
@@ -92,7 +93,7 @@ QString decodeLogic(const QByteArray &file, const LogicOptions &cfg, BusResult &
         return "至少需要两行数字采样。";
     auto event = [&](double t, QString name, QString data = QString(), QString note = QString()) {
         if (name == "截断" || name == "地址错误" || name == "未见停止条件" ||
-            note.contains("NACK") || note.contains("错误")) result.faults.push_back(t);
+            note.contains("错误")) result.faults.push_back(t);
         result.events << QString::number(t, 'g', 16) + "," + name + "," + data + "," + note;
     };
     if (cfg.uart) {
@@ -171,7 +172,8 @@ QString decodeLogic(const QByteArray &file, const LogicOptions &cfg, BusResult &
             event(samples.last().t, "截断", QString::number(bits), "bit");
         }
     } else {
-        bool active = false, address = false;
+        bool active = false, address = false, reading = false;
+        std::optional<double> readNack;
         int tenPrefix = -1, tenAddress = -1;
         int bits = 0;
         quint8 byte = 0;
@@ -179,6 +181,9 @@ QString decodeLogic(const QByteArray &file, const LogicOptions &cfg, BusResult &
             const auto &cur = samples.at(i);
             const auto &prev = samples.at(i - 1);
             if (prev.clk && cur.clk && prev.data != cur.data) {
+                // 读操作中最后一个数据字节的 NACK 可由停止或重复起始正常结束。
+                readNack.reset();
+                reading = false;
                 // 停止或重复起始前也会拉高 SCL，此时多采到的一位不计为截断帧。
                 if (active && bits > 1) {
                     event(cur.t, "截断", QString::number(bits), "bit");
@@ -200,20 +205,31 @@ QString decodeLogic(const QByteArray &file, const LogicOptions &cfg, BusResult &
                 }
                 bits = byte = 0;
             } else if (active && !prev.clk && cur.clk) {
+                if (readNack && bits == 1) {
+                    // 主机 NACK 后仍继续时钟传输，记在原 NACK 位置。
+                    result.faults.push_back(*readNack);
+                    readNack.reset();
+                }
                 if (bits < 8) {
                     byte = quint8((byte << 1) | cur.data);
                     ++bits;
                 } else {
                     const auto ack = cur.data ? "NACK" : "ACK";
-                    if (cur.data)
+                    if (cur.data) {
                         ++result.nacks;
+                        if (!address && reading)
+                            readNack = cur.t;
+                        else
+                            result.faults.push_back(cur.t);
+                    }
                     if (address && (byte & 0xf8) == 0xf0) {
                         const int prefix = (byte & 6) << 7;
                         if (!(byte & 1)) {
                             tenAddress = -1;
-                            tenPrefix = prefix;
+                            tenPrefix = cur.data ? -1 : prefix;
                             event(cur.t, "十位地址前缀", "0x" + hx(byte), ack);
                         } else if (tenAddress >= 0 && (tenAddress & 0x300) == prefix) {
+                            reading = !cur.data;
                             event(cur.t, "十位地址 · 读", "0x" + hx(tenAddress, 3), ack);
                         } else {
                             ++result.partial;
@@ -223,8 +239,11 @@ QString decodeLogic(const QByteArray &file, const LogicOptions &cfg, BusResult &
                         tenAddress = tenPrefix | byte;
                         tenPrefix = -1;
                         event(cur.t, "十位地址 · 写", "0x" + hx(tenAddress, 3), ack);
+                        if (cur.data)
+                            tenAddress = -1;
                     } else if (address) {
                         tenAddress = -1;
+                        reading = (byte & 1) && !cur.data;
                         event(cur.t, byte & 1 ? "地址 · 读" : "地址 · 写", "0x" + hx(byte >> 1), ack);
                     } else {
                         event(cur.t, "数据", "0x" + hx(byte), ack);
