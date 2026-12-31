@@ -1,10 +1,11 @@
 # WaveTrace CLI 接口参考
 
-## 2.0.0 破坏性更新
+## 2.0.1 升级说明
 
-请搭配同一安装包中的 **WaveTrace 2.0.0** 和 **WaveTrace-cli 2.0.0**。升级后先运行 `WaveTrace-cli --version` 核对版本，再用 `WaveTrace-cli list` 获取当前窗口 ID。脚本若依赖已保存的连接或解析规则，请先在新版本中重新配置并核对 `settings`。
+请使用随 WaveTrace 2.0.1 安装的命令行工具。升级后，先运行 `WaveTrace-cli --version` 核对版本，再用 `WaveTrace-cli list` 获取当前窗口 ID。
 
-`playback open` 只接受 2.0.0 的 WTR 录制。1.x 的工程、录制和分卷索引需用原版本处理。详见[升级说明](release-2.0.0.md)。
+- 从 2.0.0 升级会保留本机设置。`playback open` 可继续打开 2.0.0 的 WTR 录制。
+- 从 1.x 升级请先[备份旧文件](release-2.0.0.md#升级前)，重新配置连接和解析规则，并用 `settings` 核对。1.x 的工程、录制和分卷索引仍需用原版本处理。
 
 [快速上手](#快速上手) · [命令速查](#命令速查) · [访问权限](#访问权限) · [故障排查](#故障排查)
 
@@ -169,7 +170,7 @@ $LASTEXITCODE
 
 ## 版本与入口
 
-本文适用于 WaveTrace 2.0.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 2.0.1。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
 [OTA 服务](#ota-服务) · [转换与转发](#转换与转发) · [数据处理](#数据处理) · [网络工具](#带宽测试与网络诊断)
 

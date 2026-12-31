@@ -12,6 +12,7 @@
 #include <QNetworkReply>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QVersionNumber>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -21,6 +22,9 @@ namespace WaveUpdate {
 namespace {
 const QString api = QStringLiteral("https://api.github.com/repos/ZakwaniL/WaveTrace/releases/");
 const QString releases = QStringLiteral("https://github.com/ZakwaniL/WaveTrace/releases/");
+const QUrl manifestUrl(releases + "latest/download/update.json");
+const QUrl pageUrl(releases + "latest");
+const QUrl apiUrl(api + "latest");
 const QRegularExpression versionPattern(
     R"(\Av(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\z)");
 #if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
@@ -30,8 +34,42 @@ const QString packageSuffix = QStringLiteral("-macos-x86_64.dmg");
 #else
 const QString packageSuffix = QStringLiteral("-windows-x64-Setup.exe");
 #endif
+constexpr qint64 maxManifest = 32 * 1024;
+constexpr qint64 cacheSeconds = 5 * 60;
 constexpr qint64 maxMetadata = 1024 * 1024;
 constexpr qint64 maxPackage = 256 * 1024 * 1024;
+
+bool validDigest(const QString &digest) {
+    static const QRegularExpression pattern(R"(\A[0-9a-fA-F]{64}\z)");
+    return pattern.match(digest).hasMatch();
+}
+
+bool fresh(qint64 saved, qint64 now) {
+    return saved > 0 && saved <= now && now - saved < cacheSeconds;
+}
+
+QString retryMessage(qint64 until) {
+    return "GitHub 暂时限流，可在 " + QDateTime::fromSecsSinceEpoch(until).toString("HH:mm:ss") +
+           " 后重试，或打开发布页。";
+}
+
+// 各来源独立等待。备用 API 达到上限时，仍可正常获取静态清单和安装包。
+qint64 retryTime(const QNetworkReply *reply, int status, qint64 now) {
+    const bool exhausted = reply->rawHeader("X-RateLimit-Remaining") == "0";
+    if (status != 429 && !(status == 403 && (exhausted || reply->hasRawHeader("Retry-After"))))
+        return 0;
+    const auto after = reply->rawHeader("Retry-After");
+    auto wait = after.toLongLong();
+    if (wait <= 0 && !after.isEmpty()) {
+        const auto date = QDateTime::fromString(QString::fromLatin1(after), Qt::RFC2822Date);
+        if (date.isValid())
+            wait = date.toSecsSinceEpoch() - now;
+    }
+    const auto reset = reply->rawHeader("X-RateLimit-Reset").toLongLong();
+    if (exhausted && reset > now)
+        wait = qMax(wait, reset - now);
+    return now + (wait > 0 && wait <= 86400 ? wait : 60);
+}
 
 // 锁贯穿最后一次校验和创建进程，禁止在启动前写入、替换或删除安装包。
 #ifdef Q_OS_WIN
@@ -50,7 +88,12 @@ struct ReadLock {
 
 Updater::Updater(QObject *parent) : QObject(parent) {
     deadline.setSingleShot(true);
-    connect(&deadline, &QTimer::timeout, this, [this] { fail("更新请求超时，请检查网络后重试。"); });
+    connect(&deadline, &QTimer::timeout, this, [this] {
+        if (staging)
+            fail("下载超时，请检查网络后重试。");
+        else
+            checkFailed("检查更新超时，请稍后重试。");
+    });
 }
 
 Updater::~Updater() {
@@ -61,6 +104,7 @@ QJsonObject Updater::state() const {
     return {{"phase", phase},
             {"current", WaveTraceRelease::version},
             {"latest", release.version},
+            {"summary", release.notes},
             {"message", message},
             {"progress", progress},
             {"size", release.size},
@@ -71,6 +115,41 @@ void Updater::setPhase(const QString &name, const QString &text) {
     phase = name;
     message = text;
     emit changed();
+}
+
+// 清单只能描述本仓库的三个正式安装包，不能指定其他下载主机或文件路径。
+QString Updater::parseManifest(const QJsonObject &json, const QString &expectedTag, Release &result) {
+    result = {};
+    const auto version = json["version"].toString();
+    const auto tag = "v" + version;
+    const auto notes = json["notes"].toString().trimmed();
+    const auto packages = json["packages"].toArray();
+    if (json["schema"].toInteger() != 1 || !versionPattern.match(tag).hasMatch() ||
+        (!expectedTag.isEmpty() && tag != expectedTag) || notes.isEmpty() ||
+        notes.toUtf8().size() > 1024 || packages.size() != 3)
+        return "更新清单格式或版本无效。";
+
+    const auto prefix = "WaveTrace-" + tag;
+    QStringList expected{prefix + "-windows-x64-Setup.exe", prefix + "-macos-arm64.dmg", prefix + "-macos-x86_64.dmg"};
+    Release candidate;
+    for (const auto &item : packages) {
+        const auto obj = item.toObject();
+        const auto name = obj["name"].toString();
+        const auto url = releases + "download/" + tag + "/" + name;
+        const auto size = obj["size"].toInteger();
+        const auto digest = obj["sha256"].toString();
+        if (!expected.removeOne(name) || obj["url"] != url || size <= 0 || size > maxPackage || !validDigest(digest))
+            return "更新清单的安装包信息不完整或与仓库不匹配。";
+        if (name == prefix + packageSuffix)
+            candidate = {version, QUrl(url), QByteArray::fromHex(digest.toLatin1()), size, notes};
+    }
+    if (candidate.url.isEmpty())
+        return "没有适用于当前系统的安装包。";
+    if (QVersionNumber::fromString(version) > QVersionNumber::fromString(WaveTraceRelease::version))
+        result = candidate;
+    else
+        result.version = version;
+    return {};
 }
 
 // 版本、下载地址和包名必须指向同一条正式发布记录，不使用发布说明中的链接。
@@ -102,12 +181,11 @@ QString Updater::parseRelease(const QJsonObject &json, Release &result) {
     }
     const auto size = asset["size"].toInteger();
     const auto digest = asset["digest"].toString();
-    static const QRegularExpression digestPattern(R"(\Asha256:[0-9a-fA-F]{64}\z)");
     if (asset["state"] != "uploaded" || asset["browser_download_url"] != url)
         return "未找到适用于当前系统的正式更新包。";
-    if (size <= 0 || size > maxPackage || !digestPattern.match(digest).hasMatch())
+    if (size <= 0 || size > maxPackage || !digest.startsWith("sha256:") || !validDigest(digest.mid(7)))
         return "更新包缺少有效的大小或 SHA-256 校验信息。";
-    result = {version, QUrl(url), QByteArray::fromHex(digest.mid(7).toLatin1()), size};
+    result = {version, QUrl(url), QByteArray::fromHex(digest.mid(7).toLatin1()), size, {}};
     return {};
 }
 
@@ -125,10 +203,65 @@ void Updater::check(bool automaticCheck) {
     release = {};
     executable.clear();
     progress = redirects = 0;
-    deadline.start(20000);
-    // 通常只需核对官方发布页的跳转目标，不消耗匿名 API 配额。
-    request(QUrl(releases + "latest"));
+    // 磁盘只记“本版本已是最新”和检查时间，下载地址和 SHA-256 不从本地配置恢复。
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    QSettings settings;
+    if (fresh(cachedAt, now)) {
+        release = cachedRelease;
+        return checked(true);
+    }
+    if (settings.value("updates/currentVersion").toString() == WaveTraceRelease::version &&
+        fresh(settings.value("updates/currentAt").toLongLong(), now)) {
+        release.version = WaveTraceRelease::version;
+        return checked(true);
+    }
+    manifestTag.clear();
     setPhase("checking", "正在检查正式版本…");
+    checkSource(Source::Manifest);
+}
+
+void Updater::checked(bool cached) {
+    deadline.stop();
+    metadata.clear();
+    const bool current = release.url.isEmpty();
+    if (!cached) {
+        cachedRelease = release;
+        cachedAt = QDateTime::currentSecsSinceEpoch();
+        QSettings settings;
+        if (current && release.version == WaveTraceRelease::version) {
+            settings.setValue("updates/currentVersion", release.version);
+            settings.setValue("updates/currentAt", cachedAt);
+        } else {
+            settings.remove("updates/currentAt");
+        }
+    }
+    const auto text = current ? QStringLiteral("当前没有可用更新") : "发现新版本 " + release.version;
+    setPhase(current ? "current" : "available", text + (cached ? "（5 分钟内的检查结果）" : "。"));
+}
+
+void Updater::checkSource(Source next) {
+    source = next;
+    redirects = 0;
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    const auto retry = QSettings().value(retryKey()).toLongLong();
+    if (retry > now && retry - now <= 86400)
+        return checkFailed(retryMessage(retry));
+    // 每一段都有独立时间预算，静态服务器失联也能走完备用检查。
+    deadline.start(source == Source::Page ? 5000 : 10000);
+    request(source == Source::Manifest ? manifestUrl : source == Source::Page ? pageUrl : apiUrl);
+}
+
+QString Updater::retryKey() const {
+    return source == Source::Api ? QStringLiteral("updates/apiRetryAt") : QStringLiteral("updates/githubRetryAt");
+}
+
+void Updater::checkFailed(const QString &reason) {
+    stopTransfer();
+    if (source == Source::Manifest)
+        return checkSource(Source::Page);
+    if (source == Source::Page)
+        return checkSource(Source::Api);
+    fail(reason);
 }
 
 void Updater::download(const QString &parentDir) {
@@ -158,6 +291,7 @@ void Updater::download(const QString &parentDir) {
     if (!partial.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return fail("无法创建临时下载文件。");
     progress = redirects = 0;
+    source = Source::Package;
     deadline.start(10 * 60 * 1000);
     request(release.url);
     setPhase("downloading", "正在下载安装包…");
@@ -166,20 +300,18 @@ void Updater::download(const QString &parentDir) {
 void Updater::request(const QUrl &url) {
     if (!network)
         network = new QNetworkAccessManager(this);
+    metadata.clear();
     received = 0;
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", QByteArray("WaveTrace/") + WaveTraceRelease::version);
     req.setRawHeader("Accept-Encoding", "identity");
-    req.setRawHeader("Accept", staging ? "application/octet-stream" : "application/vnd.github+json");
+    const bool probe = source == Source::Page;
+    req.setRawHeader("Accept", source == Source::Api ? "application/vnd.github+json" :
+                                probe ? "text/html" : "application/octet-stream");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     req.setTransferTimeout(20000);
-    const bool probe = !staging && url == QUrl(releases + "latest");
-    if (probe) {
-        req.setRawHeader("Accept", "text/html");
-        req.setTransferTimeout(6500);
-    }
     auto *reply = active = probe ? network->head(req) : network->get(req);
     reply->setReadBufferSize(128 * 1024);
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { read(reply); });
@@ -190,13 +322,19 @@ void Updater::read(QNetworkReply *reply) {
     if (reply != active)
         return;
     const bool ok = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200;
-    const qint64 limit = !ok ? 64 * 1024 : staging ? release.size : maxMetadata;
+    const qint64 limit = staging ? release.size : source == Source::Manifest ? maxManifest : maxMetadata;
     while (reply->bytesAvailable()) {
         const auto bytes = reply->read(64 * 1024);
-        if (bytes.isEmpty() || (received += bytes.size()) > limit)
-            return fail("服务器返回的数据大小异常，已停止更新。");
-        if (!ok)
+        if (!ok) {
+            if (bytes.isEmpty())
+                break;
             continue;
+        }
+        if (bytes.isEmpty() || (received += bytes.size()) > limit) {
+            if (staging)
+                return fail("服务器返回的数据大小异常，已停止更新。");
+            return checkFailed("更新信息过大，已停止检查。");
+        }
         if (!staging)
             metadata += bytes;
         else if (partial.write(bytes) != bytes.size())
@@ -211,6 +349,55 @@ void Updater::read(QNetworkReply *reply) {
     }
 }
 
+void Updater::finishCheck(QNetworkReply *reply, int status) {
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (const auto until = retryTime(reply, status, now)) {
+        QSettings().setValue(retryKey(), until);
+        return checkFailed(retryMessage(until));
+    }
+    if (reply->error() != QNetworkReply::NoError)
+        return checkFailed("无法获取更新，请检查网络或打开发布页。");
+
+    const bool redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    const auto location = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+    const auto target = reply->url().resolved(location);
+    if (source == Source::Page) {
+        const auto tag = target.fileName();
+        if (redirect && versionPattern.match(tag).hasMatch() && target == QUrl(releases + "tag/" + tag)) {
+            release.version = tag.mid(1);
+            if (QVersionNumber::fromString(release.version) <= QVersionNumber::fromString(WaveTraceRelease::version))
+                return checked(false);
+        }
+        return checkSource(Source::Api);
+    }
+    if (source == Source::Manifest && redirect) {
+        // GitHub 的固定入口先定位到带版本的附件，再转向临时的资产地址。
+        if (++redirects > 3 || location.isEmpty())
+            return checkFailed("更新清单的跳转异常。");
+        if (reply->url() == manifestUrl && target.host() == "github.com") {
+            const auto tag = target.path().section('/', -2, -2);
+            if (!versionPattern.match(tag).hasMatch() || target != QUrl(releases + "download/" + tag + "/update.json"))
+                return checkFailed("已阻止不受信任的更新清单跳转。");
+            manifestTag = tag;
+        } else if (!allowedRedirect(target)) {
+            return checkFailed("已阻止不受信任的更新清单跳转。");
+        }
+        return request(target);
+    }
+    if (status != 200)
+        return checkFailed("更新服务器响应异常。");
+    const auto json = QJsonDocument::fromJson(metadata).object();
+    Release candidate;
+    const auto error = source == Source::Manifest ? parseManifest(json, manifestTag, candidate)
+                                                  : parseRelease(json, candidate);
+    if (!error.isEmpty())
+        return checkFailed(error);
+    if (source == Source::Api && !release.version.isEmpty() && release.version != candidate.version)
+        return fail("发布页与更新信息的版本不一致，请稍后重试。");
+    release = candidate;
+    checked(false);
+}
+
 void Updater::finish(QNetworkReply *reply) {
     read(reply);
     if (active != reply)
@@ -218,36 +405,15 @@ void Updater::finish(QNetworkReply *reply) {
     active = nullptr;
     reply->deleteLater();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (!staging && reply->operation() == QNetworkAccessManager::HeadOperation) {
-        const auto target = reply->url().resolved(reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl());
-        const auto tag = target.fileName();
-        if (reply->error() == QNetworkReply::NoError && (status == 302 || status == 301 || status == 307 || status == 308) &&
-            versionPattern.match(tag).hasMatch() && target == QUrl(releases + "tag/" + tag)) {
-            release.version = tag.mid(1);
-            if (QVersionNumber::fromString(release.version) <= QVersionNumber::fromString(WaveTraceRelease::version)) {
-                deadline.stop();
-                return setPhase("current", "当前没有可用更新。");
-            }
-        }
-        // 仅信任固定仓库的 API 提供的资产和校验值，不跟随任意跳转下载。
-        metadata.clear();
-        return request(QUrl(api + "latest"));
-    }
-    if (status == 429 || (status == 403 && (reply->rawHeader("X-RateLimit-Remaining") == "0" ||
-                                           reply->hasRawHeader("Retry-After")))) {
-        const auto now = QDateTime::currentSecsSinceEpoch();
-        const auto retry = reply->rawHeader("Retry-After").toLongLong();
-        const auto reset = retry > 0 && retry <= 86400 ? now + retry : reply->rawHeader("X-RateLimit-Reset").toLongLong();
-        if (reset > now && reset - now <= 86400)
-            return fail("GitHub 请求次数已达上限，请在 " +
-                        QDateTime::fromSecsSinceEpoch(reset).toString("HH:mm:ss") + " 后重试。");
-        return fail("GitHub 请求次数已达上限，请稍后重试。");
-    }
+    if (!staging)
+        return finishCheck(reply, status);
+    if (const auto until = retryTime(reply, status, QDateTime::currentSecsSinceEpoch()))
+        return fail(retryMessage(until));
     if (status == 403)
         return fail("GitHub 拒绝了访问，请检查网络或打开发布页。");
     if (reply->error() != QNetworkReply::NoError)
         return fail("无法获取更新，请检查网络连接或稍后重试。");
-    if (staging && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
+    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
         const auto next = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         if (++redirects > 3 || !allowedRedirect(next))
             return fail("已阻止不受信任的更新包重定向。");
@@ -256,15 +422,6 @@ void Updater::finish(QNetworkReply *reply) {
     deadline.stop();
     if (status != 200)
         return fail("更新服务器响应异常。");
-    if (!staging) {
-        const auto error = parseRelease(QJsonDocument::fromJson(metadata).object(), release);
-        metadata.clear();
-        if (!error.isEmpty())
-            return fail(error);
-        if (release.url.isEmpty())
-            return setPhase("current", "当前没有可用更新。");
-        return setPhase("available", "发现新版本 " + release.version);
-    }
     if (received != release.size || !partial.flush())
         return fail("下载不完整，请重新检查更新。");
     partial.close();
@@ -286,6 +443,7 @@ void Updater::stopTransfer() {
 }
 
 void Updater::fail(const QString &reason) {
+    cachedAt = 0;
     stopTransfer();
     executable.clear();
     progress = 0;

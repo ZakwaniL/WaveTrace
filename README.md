@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[最新版本 2.0.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.0.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[最新版本 2.0.1](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.0.1)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -13,25 +13,23 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 ## 下载与安装
 
-> **2.0.0 是破坏性更新。** 本机配置独立保存，需重新设置连接、侧栏快捷方式和日志偏好。2.0.0 无法打开 1.x 的 `.wtp` 工程、`.wtr` 录制和分卷索引。旧数据保留在原处。升级前请先阅读[备份与升级说明](docs/release-2.0.0.md#升级前)。
+**从 2.0.0 升级**　保留连接参数、侧栏固定项和日志偏好，可继续打开原有工程与录制。若旧版提示 GitHub 请求次数已达上限，直接下载下方安装包即可。
+
+**从 1.x 升级**　2.0 系列不导入 1.x 的配置、工程和录制。原文件保留在原处，请先[备份和导出数据](docs/release-2.0.0.md#升级前)。
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.0/WaveTrace-v2.0.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.0/WaveTrace-v2.0.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.0/WaveTrace-v2.0.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.1/WaveTrace-v2.0.1-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.1/WaveTrace-v2.0.1-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.1/WaveTrace-v2.0.1-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 2.0.0 更新
+## 2.0.1 更新
 
-长日志、代码和表格各自在面板内滚动，标题和操作按钮保持原位。终端仍可拖动分隔条、放大单个面板或还原布局。
+WaveTrace 优先读取 GitHub Releases 上的 [update.json](https://github.com/ZakwaniL/WaveTrace/releases/latest/download/update.json)，正常检查无需调用 GitHub API。成功结果缓存 5 分钟。API 限流期间仍可检查清单或打开发布页。
 
-- **点阵字库**　滚轮缩放预览，按住 Shift 拖动平移。修改取模宽高时，代码框和导出按钮保持原位。[图片取模步骤](docs/guide.md#串口与点阵字库)
-- **通信调试**　HTTP 切换脚本和文件上传时保留请求、响应分隔位置。TCP 客户端列表、UDP 来源和蓝牙服务列表可独立滚动。
-- **数据分析**　Modbus 寄存器翻页、总线分析载入长记录和元件库粘贴多行料号时，相邻面板保持原位。
-
-[2.0.0 更新说明](docs/release-2.0.0.md)　·　[完整更新日志](CHANGELOG.md#200)
+安装包下载后会校验大小和 SHA-256，确认后才运行。[检查更新](docs/guide.md#检查更新) · [更新日志](CHANGELOG.md#201)
 
 ## 工具箱速览
 
@@ -139,6 +137,6 @@ Windows 使用安装目录下的 `WaveTrace-cli.exe`，macOS 使用应用包内�
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,qt6-websockets,mosquitto,hidapi,nsis}
 ```
 
-在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.0.0\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.0.0-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
+在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.0.1\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.0.1-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 **macOS**　使用 Xcode、CMake、Ninja、Qt 6.10.2 和同版本 Qt MQTT，配置 `-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0`。Apple 芯片用 Homebrew 安装 HIDAPI 和 Mosquitto，Intel 依赖由[构建脚本](installer/mac/dependencies.sh)编译。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。

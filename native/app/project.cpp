@@ -43,8 +43,9 @@ QWidget *Workbench::projects() {
 }
 // 本机工作区恢复和手动打开使用同一规则，在切换设备或修改当前会话前完成检查。
 bool Workbench::isCurrentProject(const QJsonObject &obj) {
+    const auto version = obj["appVersion"].toString();
     return obj["schema"] == WaveTraceRelease::projectFormat &&
-           obj["appVersion"] == WaveTraceRelease::version && obj["link"].isObject() &&
+           (version == WaveTraceRelease::version || version == "2.0.0") && obj["link"].isObject() &&
            obj["protocol"].isObject() && obj["analysis"].isObject() && obj["automation"].isObject() &&
            obj["recording"].isObject() && obj["commands"].isArray();
 }

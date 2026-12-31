@@ -80,7 +80,7 @@
             $('releaseBody').scrollTop = 0;
         }
 
-        render({phase, current, latest, message, size, progress, autoCheck}) {
+        render({phase, current, latest, message, summary, size, progress, autoCheck}) {
             if (!Object.hasOwn(status, phase)) return;
             const available = phase === 'available', ready = phase === 'ready';
             const transfer = phase === 'downloading';
@@ -104,6 +104,9 @@
 
             const description = message || status[phase];
             if ($('updateStatus').textContent !== description) $('updateStatus').textContent = description;
+            const note = available && typeof summary === 'string' ? summary.trim() : '';
+            $('updateSummary').textContent = note;
+            $('updateSummary').hidden = !note;
             $('updateNote').hidden = !available;
             $('updateTransfer').hidden = !transfer && !(available && hasSize);
             $('updateSize').textContent = hasSize ? '安装包 ' + this.size(size) : '';

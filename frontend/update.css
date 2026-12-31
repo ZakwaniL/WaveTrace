@@ -54,6 +54,10 @@
 #updatePercent { color: var(--mint); }
 #updatePanel[data-phase="error"] #updateStatus { color: var(--red); }
 #updateStatus { font-size: 14px; line-height: 1.65; user-select: text; overflow-wrap: anywhere; }
+#updateSummary {
+    margin: 6px 0 0; max-height: 6.4em; overflow: auto; overscroll-behavior: contain;
+    font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; user-select: text;
+}
 #updateTransfer, #updateNote { margin: 8px 0 0; color: var(--hint); font-size: 13px; line-height: 1.6; }
 #updateProgress { display: block; appearance: none; width: 100%; height: 6px; margin-top: 8px; }
 #updateProgress::-webkit-progress-bar { border-radius: 5px; background: var(--edge); }
