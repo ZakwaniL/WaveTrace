@@ -1,4 +1,4 @@
-name: macOS packages
+name: macOS 15 compatible package on macOS 26
 on:
   workflow_dispatch:
   push:
@@ -14,10 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
-          - runner: macos-15-intel
-            arch: x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     env:
@@ -28,22 +26,35 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: 30d15ccafe1a8a45669ff2d54b371cadec9b5906
           persist-credentials: false
-      - name: Native libraries
-        timeout-minutes: 6
+      - name: Native libraries for macOS 15
+        timeout-minutes: 16
         run: |
-          test "$(uname -m)" = "${{ matrix.arch }}"
-          if [[ "$(uname -m)" == x86_64 ]]; then
-            export WT_DEPS="$RUNNER_TEMP/wavetrace-native"
-            bash installer/mac/dependencies.sh
-            echo "WT_DEPS=$WT_DEPS" >> "$GITHUB_ENV"
-            echo "HID_ROOT=$WT_DEPS" >> "$GITHUB_ENV"
-            echo "HID_LIBRARY=$WT_DEPS/lib/libhidapi.a" >> "$GITHUB_ENV"
-          else
-            brew install ninja hidapi mosquitto
-            echo "HID_ROOT=$(brew --prefix hidapi)" >> "$GITHUB_ENV"
-            echo "HID_LIBRARY=$(brew --prefix hidapi)/lib/libhidapi.dylib" >> "$GITHUB_ENV"
-          fi
+          test "$(git rev-parse HEAD)" = "30d15ccafe1a8a45669ff2d54b371cadec9b5906"
+          test "$(uname -m)" = "arm64"
+          command -v ninja || brew install ninja
+          # Rebuild the TLS library on this newer runner to retain macOS 15 support.
+          brew fetch --build-from-source openssl@3
+          src="$RUNNER_TEMP/openssl-src"
+          mkdir "$src"
+          tar -xzf "$(brew --cache --build-from-source openssl@3)" --strip-components=1 -C "$src"
+          ssl="$(brew --cellar)/openssl@3/wavetrace-$GITHUB_RUN_ID"
+          (
+            cd "$src"
+            ./Configure darwin64-arm64-cc shared no-tests -mmacosx-version-min=15.0 --prefix="$ssl" --libdir=lib
+            make -j3 build_sw > "$RUNNER_TEMP/ssl-build.log"
+            make install_sw > "$RUNNER_TEMP/ssl-install.log"
+            cp LICENSE.txt "$ssl/"
+          )
+          export WT_DEPS="$RUNNER_TEMP/wavetrace-native"
+          # Use the pinned HIDAPI, cJSON and Mosquitto sources from the release commit.
+          sed 's|"$(brew --prefix openssl@3)"|"$WT_OPENSSL" -DOPENSSL_SSL_LIBRARY="$WT_OPENSSL/lib/libssl.dylib" -DOPENSSL_CRYPTO_LIBRARY="$WT_OPENSSL/lib/libcrypto.dylib" -DOPENSSL_INCLUDE_DIR="$WT_OPENSSL/include"|' installer/mac/dependencies.sh > "$RUNNER_TEMP/dependencies.sh"
+          WT_OPENSSL="$ssl" bash "$RUNNER_TEMP/dependencies.sh"
+          echo "WT_DEPS=$WT_DEPS" >> "$GITHUB_ENV"
+          echo "HID_ROOT=$WT_DEPS" >> "$GITHUB_ENV"
+          echo "HID_LIBRARY=$WT_DEPS/lib/libhidapi.a" >> "$GITHUB_ENV"
+          git diff --exit-code
       - name: Qt SDK
         uses: jurplel/install-qt-action@v4
         with:
