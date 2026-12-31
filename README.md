@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[最新版本 2.0.1](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.0.1)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[最新版本 2.1.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.1.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -13,19 +13,19 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 ## 下载与安装
 
-**从 2.0.0 升级**　保留连接参数、侧栏固定项和日志偏好，可继续打开原有工程与录制。若旧版提示 GitHub 请求次数已达上限，直接下载下方安装包即可。
+**从 2.0.x 升级**　保留连接参数、侧栏固定项和日志偏好，可继续打开原有工程与录制。若旧版提示 GitHub 请求次数已达上限，直接下载下方安装包即可。
 
-**从 1.x 升级**　2.0 系列不导入 1.x 的配置、工程和录制。原文件保留在原处，请先[备份和导出数据](docs/release-2.0.0.md#升级前)。
+**从 1.x 升级**　2.x 不导入 1.x 的配置、工程和录制。原文件保留在原处，请先[备份和导出数据](docs/release-2.0.0.md#升级前)。
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.1/WaveTrace-v2.0.1-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.1/WaveTrace-v2.0.1-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.0.1/WaveTrace-v2.0.1-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.0/WaveTrace-v2.1.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.0/WaveTrace-v2.1.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.0/WaveTrace-v2.1.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 2.1.0 源码预览
+## 2.1.0 更新
 
 **FreeRTOS 调试** 已加入工具箱。将[采集库](integrations/freertos/README.md)接入固件，通过串口或本机 RTT / SWO 数据流采集任务切换和内核快照。在同一页查看调度时间线、任务 CPU 占用、栈余量、堆趋势和内核对象，或打开 `.wtrt` 录制复查异常。
 
@@ -33,11 +33,11 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 
 **[元件预览](docs/guide.md#元件库)**　在元件库中点击行末的眼睛图标，核对原理图引脚和 PCB 焊盘，或切换 STEP、OBJ 查看 3D 模型。在「本地库 → 打开 STEP」中可直接离线预览 `.step` 和 `.stp` 文件，无需立创料号或配套 OBJ。
 
-## 2.0.1 更新
+## 检查更新
 
 WaveTrace 优先读取 GitHub Releases 上的 [update.json](https://github.com/ZakwaniL/WaveTrace/releases/latest/download/update.json)，正常检查无需调用 GitHub API。成功结果缓存 5 分钟。API 限流期间仍可检查清单或打开发布页。
 
-安装包下载后会校验大小和 SHA-256，确认后才运行。[检查更新](docs/guide.md#检查更新) · [更新日志](CHANGELOG.md#201)
+安装包下载后会校验大小和 SHA-256，确认后才运行。[检查更新](docs/guide.md#检查更新) · [更新日志](CHANGELOG.md#210)
 
 ## 工具箱速览
 
@@ -48,7 +48,7 @@ WaveTrace 优先读取 GitHub Releases 上的 [update.json](https://github.com/Z
 - **长时间录制**　WTR 按大小或时间分卷，支持按毫秒跳转、跨卷回放和片段导出。
 - **HTTP 自动化**　命令行可先用 `http collection --dry-run` 检查集合，再执行并获取逐条断言。界面和命令行都能指定关键请求，失败后停止后续写入。
 
-工具箱把 28 项工具分成 6 组，另有 11 个子页可单独固定。ELF / MAP 分析、STM32 烧录和 RTT / SWO 日志各有独立入口。截图使用离线演示数据。
+工具箱把 29 项工具分成 6 组，另有 11 个子页可单独固定。ELF / MAP 分析、STM32 烧录和 RTT / SWO 日志各有独立入口。截图使用离线演示数据。
 
 | 想做什么 | 在工具箱打开 |
 | --- | --- |

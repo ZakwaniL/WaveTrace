@@ -4,7 +4,7 @@
 
 请使用随 WaveTrace 2.1.0 安装的命令行工具。升级后，先运行 `WaveTrace-cli --version` 核对版本，再用 `WaveTrace-cli list` 获取当前窗口 ID。
 
-- 从 2.0.0 升级会保留本机设置。`playback open` 可继续打开 2.0.0 的 WTR 录制。
+- 从 2.0.x 升级会保留本机设置。`playback open` 可继续打开 2.0.x 的 WTR 录制。
 - 从 1.x 升级请先[备份旧文件](release-2.0.0.md#升级前)，重新配置连接和解析规则，并用 `settings` 核对。1.x 的工程、录制和分卷索引仍需用原版本处理。
 
 [快速上手](#快速上手) · [命令速查](#命令速查) · [访问权限](#访问权限) · [故障排查](#故障排查)
@@ -277,7 +277,7 @@ $batch.messages | Where-Object direction -eq 'RX' |
 
 ## 工具名
 
-以下 37 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
+以下 38 个名字可以传给 `open` 或 `settings`。名称区分大小写，用 `tools` 可获取当前版本的实际列表。
 
 | 类别 | 名称 |
 | --- | --- |
