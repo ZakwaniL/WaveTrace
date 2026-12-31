@@ -78,6 +78,10 @@
         send: 'M3 3l19 9L3 21l3-9z M6 12h15', close:'M5 5l14 14M5 19 19 5',
         refresh: 'M20 4v6h-6m6-1a9 9 0 0 0-16-2 M4 20v-6h6m-6 1a9 9 0 0 0 16 2',
         bolt: 'M14 2 4 14h7l-1 8 10-12h-7z',
+        partEye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+        partFit: 'M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5M8 9h8v6H8z',
+        partBox: 'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',
+        partSymbol: 'M7 4h10v16H7zM3 8h4m-4 8h4m10-8h4m-4 8h4M10 9v6l4-3z',
         chip: 'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3'
     };
     window.setIcon = (node, name) => {

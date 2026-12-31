@@ -89,7 +89,37 @@ void EdaService::chooseAppendLibrary(int index) {
 void EdaService::startEngine(const QString &action, const QJsonObject &request) {
     QJsonObject input{{"action", action}};
     currentOutput.clear();
-    if (action == "search") {
+    if (action == "partPreview") {
+        const auto id = request["id"].toString();
+        const bool model = request["model"].toBool();
+        const auto relative = request["path"].toString();
+        static const QRegularExpression valid(R"(\AC[1-9][0-9]{0,9}\z)");
+        input["model"] = model;
+        if (valid.match(id).hasMatch()) input["id"] = id;
+        if (!relative.isEmpty()) {
+            const auto file = libraryFile(relative);
+            if (file.isEmpty()) return error(action, "文件已变化，请重新扫描本地库");
+            QString sibling;
+            if (model && relative.endsWith(".obj", Qt::CaseInsensitive)) {
+                sibling = relative.chopped(4) + ".mtl";
+            } else if (!model && relative.endsWith("_symbol_easyeda.json", Qt::CaseInsensitive)) {
+                sibling = relative.chopped(20) + "_footprint_easyeda.json";
+            } else if (!model && relative.endsWith("_footprint_easyeda.json", Qt::CaseInsensitive)) {
+                sibling = relative.chopped(23) + "_symbol_easyeda.json";
+            } else return error(action, "仅支持本地 OBJ 和导出的 EasyEDA 源文件预览");
+            input["input"] = file;
+            input["sibling"] = libraryFile(sibling);
+        } else {
+            if (!input.contains("id")) return error(action, "预览需要有效的立创料号");
+            if (!model && !request["refresh"].toBool()) {
+                if (auto cached = exportedParts.object(id)) {
+                    auto geometry = QJsonDocument::fromJson(*cached).object();
+                    geometry["origin"] = "export";
+                    return respond(action, geometry);
+                }
+            }
+        }
+    } else if (action == "search") {
         const auto keyword = request["keyword"].toString().trimmed();
         if (keyword.isEmpty() || keyword.size() > 120)
             return error(action, "请输入不超过 120 字的型号或料号");
@@ -135,6 +165,7 @@ void EdaService::startEngine(const QString &action, const QJsonObject &request) 
             if (!append && !containsParts(format, request))
                 return error(action, "请至少选择一项导出内容");
             input["format"] = format;
+            input["cacheGeometry"] = !append;
             input["ids"] = ids;
             for (const auto *key : {"symbol", "footprint", "model", "merge", "english"})
                 input[key] = request[key].toBool();
@@ -203,7 +234,7 @@ void EdaService::startEngine(const QString &action, const QJsonObject &request) 
         finishEngine(status == QProcess::NormalExit && code == 0);
     });
     setJob(action);
-    timeout.start(action == "search" ? 60000 : 300000);
+    timeout.start(action == "search" || action == "partPreview" ? 60000 : 300000);
     process->start();
 }
 
@@ -216,19 +247,24 @@ void EdaService::abortEngine(const QString &reason) {
 
 // 标准输出按行传 JSON，诊断信息只走 stderr。不要假定一次读取就是一条完整记录。
 void EdaService::readOutput(bool last) {
+    auto from = pending.size();
     pending += process->readAllStandardOutput();
     if (last && !pending.isEmpty())
         pending.append('\n');
-    constexpr qsizetype maxLine = 4 * 1024 * 1024;
+    const qsizetype maxLine = (job == "partPreview" ? 24 : 4) * 1024 * 1024;
     while (!pending.isEmpty()) {
-        const auto end = pending.indexOf('\n');
+        const auto end = pending.indexOf('\n', from);
+        from = 0;
         if (end > maxLine || (end < 0 && pending.size() > maxLine))
             return abortEngine("转换引擎返回的数据过大");
         if (end < 0)
             return;
-        const auto event = QJsonDocument::fromJson(pending.left(end)).object();
+        const auto line = pending.left(end);
+        const auto event = QJsonDocument::fromJson(line).object();
         pending.remove(0, end + 1);
-        if (event["type"] == "progress") {
+        if (event["type"] == "exportGeometry" && job == "export" && event["part"].isObject()) {
+            exportedParts.insert(event["id"].toString(), new QByteArray(line), line.size());
+        } else if (event["type"] == "progress") {
             timeout.start();
             respond("progress", {{"message", event["message"].toString().left(400)},
                                  {"done", event["done"].toInt()}, {"total", event["total"].toInt()}});

@@ -31,6 +31,8 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 
 [STM32 串口移植](integrations/freertos/ports/stm32-hal/README.md) · [接入与回放](docs/guide.md#freertos-调试) · [命令行操作](docs/cli.md#freertos-调试)
 
+**[元件预览](docs/guide.md#元件库)**　在元件库中点击行末的眼睛图标，查看原理图符号和 PCB 封装，核对引脚与焊盘，或旋转查看对应的 3D 模型。
+
 ## 2.0.1 更新
 
 WaveTrace 优先读取 GitHub Releases 上的 [update.json](https://github.com/ZakwaniL/WaveTrace/releases/latest/download/update.json)，正常检查无需调用 GitHub API。成功结果缓存 5 分钟。API 限流期间仍可检查清单或打开发布页。

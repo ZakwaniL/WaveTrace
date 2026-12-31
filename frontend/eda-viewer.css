@@ -1,0 +1,83 @@
+/* Keep the five data columns evenly spaced. The last column contains only actions. */
+#eda .eda-layout:not(.eda-local) #edaTable :is(th,td):last-child { width:70px; padding-inline:2px; }
+#eda .eda-local #edaTable :is(th,td):last-child { width:108px; padding-inline:4px; }
+#eda #edaRows td:last-child .icon { width:32px; height:32px; min-width:0; padding:0; vertical-align:middle; }
+#eda #edaRows .eda-preview:hover:not(:disabled) { color:var(--mint); background:var(--chip); }
+#edaViewer {
+    width:min(1060px,94vw); height:min(750px,90vh); max-width:98vw; max-height:97vh; overflow:hidden;
+    box-sizing:border-box; font-size:13px; color:var(--text); outline:none;
+}
+#edaViewer.ev-full { width:97vw; height:96vh; }
+#edaViewer[open] { display:flex; flex-direction:column; }
+#edaViewer [hidden] { display:none !important; }
+#edaViewer :is(.ev-head,.ev-tools,.ev-part,.ev-mark,.ev-window,.ev-bottom,#ev-angles,#ev-tabs) {
+    display:flex; align-items:center; min-width:0;
+}
+#edaViewer :is(.ev-head,.ev-tools,.ev-bottom) { padding-inline:20px; flex-shrink:0; }
+#edaViewer .ev-head { height:74px; gap:16px; border-bottom:1px solid var(--edge); }
+#edaViewer .ev-part { flex:1; gap:12px; }
+#edaViewer .ev-part > div { min-width:0; }
+#edaViewer .ev-mark {
+    width:38px; height:38px; flex:none; border-radius:11px; justify-content:center;
+    color:var(--mint); background:var(--chip);
+}
+#edaViewer .ev-mark i { width:22px; height:22px; }
+#edaViewer :is(#ev-title,#ev-meta,#ev-info,#ev-count,#ev-warning) {
+    text-overflow:ellipsis; overflow:hidden; white-space:nowrap; min-width:0;
+}
+#edaViewer #ev-title { margin:0; font-size:17px; font-weight:650; line-height:24px; user-select:text; }
+#edaViewer #ev-meta { font-size:12px; color:var(--hint); line-height:18px; user-select:text; }
+#edaViewer .ev-window { gap:5px; justify-content:flex-end; flex:1; }
+#edaViewer .icon { width:32px; height:32px; padding:0; flex:none; }
+#edaViewer .icon i { width:16px; height:16px; }
+#edaViewer :is(button,select,canvas):focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+#ev-tabs { background:var(--soft); padding:3px; gap:2px; border-radius:10px; }
+#edaViewer #ev-tabs button {
+    border:0; background:none; height:31px; border-radius:8px; padding-inline:16px;
+    font:inherit; color:var(--hint); box-shadow:none;
+}
+#edaViewer #ev-tabs button[aria-selected=true] {
+    color:var(--text); font-weight:600; background:var(--panel-raised); box-shadow:var(--control-shadow);
+}
+#edaViewer #ev-tabs button[aria-selected=true] i { color:var(--mint); }
+#edaViewer #ev-tabs button:hover:not(:disabled) { color:var(--text); }
+#edaViewer .ev-tools { height:48px; gap:5px; }
+#edaViewer #ev-count { margin-right:10px; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+#edaViewer .ev-space { flex:1; }
+#edaViewer #ev-angles { gap:4px; }
+#edaViewer :is(#ev-unit,#ev-labels,#ev-angles button) {
+    height:29px; padding-inline:11px; font-size:12px; box-shadow:none;
+}
+#edaViewer #ev-unit { padding-right:28px; }
+#edaViewer #ev-labels[aria-pressed=true] { color:var(--mint); background:var(--chip); }
+#edaViewer #ev-stage {
+    display:grid; flex:1; place-items:center; position:relative; overflow:hidden; min-height:0;
+    border-block:1px solid var(--edge); background:var(--chart-bg);
+}
+#ev-stage canvas { display:block; position:absolute; inset:0; width:100%; height:100%; min-width:0; min-height:0; }
+#ev-status { display:flex; flex-direction:column; align-items:center; gap:10px; max-width:min(80%,460px); text-align:center; }
+#ev-message { font-size:15px; }
+#ev-reason { color:var(--hint); overflow-wrap:anywhere; max-height:90px; overflow:auto; }
+#ev-reason:empty { display:none; }
+#ev-status.ev-loading .ev-progress {
+    width:24px; height:24px; border-radius:50%; border:3px solid var(--chip);
+    border-top-color:var(--mint); animation:ev-load .8s linear infinite;
+}
+@keyframes ev-load { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { #ev-status.ev-loading .ev-progress { animation:none; } }
+#edaViewer #ev-warning { padding:8px 20px 0; color:var(--amber); font-size:12px; }
+#edaViewer .ev-bottom { height:42px; gap:14px; justify-content:space-between; color:var(--hint); font-size:12px; }
+#ev-origin { flex:none; }
+#ev-info { text-align:right; font-variant-numeric:tabular-nums; user-select:text; }
+@media(max-width:1050px) {
+    #edaViewer .ev-head { height:64px; gap:9px; }
+    #edaViewer .ev-window { flex:none; }
+    #edaViewer #ev-tabs button { padding-inline:12px; }
+    #edaViewer :is(.ev-head,.ev-tools,.ev-bottom) { padding-inline:14px; }
+}
+@media(max-width:720px) {
+    #edaViewer .ev-head { flex-wrap:wrap; height:auto; padding-block:9px; }
+    #edaViewer #ev-tabs { order:3; margin:auto; width:100%; }
+    #edaViewer #ev-tabs button { flex:1; padding-inline:4px; }
+    #edaViewer #ev-angles button { padding-inline:5px; }
+}

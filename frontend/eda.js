@@ -226,6 +226,7 @@
             this.local = this.ready = this.active = this.watch = false;
             this.job = this.output = this.cadenceRoot = this.libraryPath = '';
             $('').innerHTML = template;
+            this.viewer = new EdaViewer(this.send);
             $('').querySelectorAll('[data-icon]').forEach(i => setIcon(i,i.dataset.icon));
             $('Back').onclick = () => screen('tools');
             $('Collection').onclick = () => this.view(false);
@@ -355,6 +356,7 @@
 
         leave() {
             if (!this.active) return;
+            this.viewer.close();
             this.active = false;
             if (this.local) this.closeLibrary();
             this.flush();
@@ -414,6 +416,7 @@
         }
 
         escape() {
+            if (this.viewer.visible) { this.viewer.close(); return true; }
             if ($('Dialog').open) { $('Dialog').close(); return true; }
             if ($('Filter').value) {
                 $('Filter').value = '';
@@ -588,11 +591,26 @@
             title.title = [p.name,p.description].filter(Boolean).join('\n') || title.textContent;
             if (!p.name) title.classList.add('eda-muted');
             cell(row,p.package);
-            row.insertCell().append(iconButton('close','移除 '+id,() => {
+            row.insertCell().append(this.previewButton(p),iconButton('close','移除 '+id,() => {
                 this.remove(id);
                 this.render();
                 this.saveSoon();
             }));
+        }
+
+        previewButton(p, path = '') {
+            const localObj = /\.obj$/i.test(path);
+            const localSource = /_(symbol|footprint)_easyeda\.json$/i.test(path);
+            const name = p.id || p.name;
+            const title = localObj ? '查看本地 3D 模型' : localSource ? '查看本地元件源文件' :
+                path ? '按料号预览元件' : '预览原理图、封装和 3D 模型';
+            const button = iconButton('partEye',title + ' · ' + name,() => {
+                if (this.job) return;
+                this.viewer.open(p,localObj || localSource ? path : '',button);
+            });
+            button.classList.add('eda-preview');
+            button.disabled = !!this.job;
+            return button;
         }
 
         fileRow(row, index) {
@@ -605,6 +623,8 @@
             cell(row,size < 1024 ? size+' B' : size < 1048576 ? Math.ceil(size/1024)+' KB' : (size/1048576).toFixed(1)+' MB');
             cell(row,p.modified);
             const actions = row.insertCell();
+            if (idPattern.test(p.id) || /(?:\.obj|_(?:footprint|symbol)_easyeda\.json)$/i.test(p.path))
+                actions.append(this.previewButton(p,p.path));
             if (/\.(?:kicad_sym|kicad_mod)$/i.test(p.path) ||
                 (this.altiumAvailable && /\.(?:schlib|pcblib)$/i.test(p.path))) {
                 const inspect = iconButton('layers','查看元件',() => {
@@ -696,7 +716,7 @@
                 (!this.altiumAvailable && !this.canMergeKiCad);
             $('MergeStart').title = this.altiumAvailable ? '将同一目录下的同类库合并为新库' :
                 '仅支持合并同一目录下的 KiCad 库，请勿混放 Altium 库';
-            for (const inspect of $('Rows').querySelectorAll('.eda-inspect')) inspect.disabled = busy;
+            for (const inspect of $('Rows').querySelectorAll('.eda-inspect,.eda-preview')) inspect.disabled = busy;
             for (const key of ['Scan','Import','Output','Cadence','Format','Name','Target','LibraryChoice','New','Append',
                               'Symbol','Footprint','Model','Merge','Parallel','English'])
                 $(key).disabled = busy;
@@ -807,6 +827,7 @@
         }
 
         busy(job) {
+            const previewChange = job === 'partPreview' || (!job && this.job === 'partPreview');
             if (job !== this.job) {
                 this.canceling = false;
                 $('Cancel').textContent = '取消';
@@ -814,6 +835,7 @@
             }
             this.job = job;
             this.update();
+            if (previewChange) return;
             if (!job) {
                 if (!$('Progress').hidden) this.feedback('');
                 if (this.resumeScan) setTimeout(() => {
@@ -828,6 +850,7 @@
 
         receive(msg) {
             const {action, items = [], message = ''} = msg;
+            if (action === 'partPreview') return this.viewer.receive(msg);
             if (action === 'metadata') return this.receiveInfo(items, msg.failedIds || []);
             if (action === 'busy') return this.busy(msg.busy ? msg.job || 'busy' : '');
             if (action === 'progress') {

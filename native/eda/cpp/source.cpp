@@ -1,4 +1,5 @@
 #include "source.h"
+#include "preview.h"
 #include "shop.h"
 #include "release.h"
 
@@ -374,7 +375,9 @@ QJsonObject lookupMetadata(const QJsonArray &input, const std::function<void(con
     return {{"ok", offline < 3 && next == ids.size()}};
 }
 
-Download fetch(const Job &job, const QString &format, const QString &id) {
+// A preview requests either the two independent drawings or the OBJ bytes.
+// Neither path may create an output directory, even for a model-only request.
+static Download download(const Job &job, const QString &format, const QString &id, QByteArray *preview) {
     Download result;
     try {
         Client api;
@@ -415,8 +418,22 @@ Download fetch(const Job &job, const QString &format, const QString &id) {
                 if (!err.isEmpty()) throw Failure{err};
             }
         };
-        if (raw || (convert && job.symbol)) load(true);
-        if (raw || (convert && job.footprint)) load(false);
+        if (preview && convert) {
+            for (bool sym : {true, false}) {
+                // A failed parse may leave partial geometry. Never display those records.
+                const Part before = p;
+                try {
+                    load(sym);
+                } catch (const Failure &e) {
+                    p = before;
+                    result.warnings << (sym ? "原理图符号 · " : "PCB 封装 · ") + e.text;
+                }
+            }
+            if (p.pins.isEmpty() && p.pads.isEmpty()) throw Failure{result.warnings.join("，")};
+        } else {
+            if (raw || (convert && job.symbol)) load(true);
+            if (raw || (convert && job.footprint)) load(false);
+        }
         if (!p.pins.isEmpty() && !p.pads.isEmpty()) {
             QSet<QString> pins, pads;
             for (const auto &pin : std::as_const(p.pins)) pins.insert(pin.number);
@@ -444,7 +461,9 @@ Download fetch(const Job &job, const QString &format, const QString &id) {
                 result.warnings << "3D 模型未取得，" + e.text;
             }
         }
-        if (!convert) {
+        if (preview) {
+            *preview = std::move(bytes);
+        } else if (!convert) {
             QDir dir(job.output);
             if (!dir.mkdir(id) || !dir.cd(id)) throw Failure{"无法创建输出目录"};
             if (step) write(dir, p.modelName, bytes);
@@ -463,5 +482,21 @@ Download fetch(const Job &job, const QString &format, const QString &id) {
         result.error = "元件解析时资源不足";
     }
     return result;
+}
+
+Download fetch(const Job &job, const QString &format, const QString &id) {
+    return download(job, format, id, nullptr);
+}
+
+QJsonObject previewPart(const QString &id, bool withModel) {
+    if (!product.match(id).hasMatch()) return {{"ok", false}, {"message", "料号无效"}};
+    Job job;
+    job.model = false; // Never download a STEP file for a preview.
+    QByteArray obj;
+    const auto result = download(job, withModel ? "obj" : "geometry", id, &obj);
+    if (!result.error.isEmpty()) return {{"ok", false}, {"message", result.error}, {"id", id}};
+    auto response = withModel ? previewObj(obj) : previewGeometry(result.part, result.warnings);
+    response.insert("id", id);
+    return response;
 }
 } // namespace EdaCpp

@@ -26,6 +26,8 @@ target_sources(WaveTrace PRIVATE
     eda/cpp/append.cpp
     eda/cpp/types.h
     eda/cpp/geometry.cpp
+    eda/cpp/preview.h
+    eda/cpp/preview.cpp
     eda/cpp/source.h
     eda/cpp/source.cpp
     eda/cpp/shop.h

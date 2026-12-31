@@ -176,6 +176,7 @@ void EdaService::save(const QJsonObject &request) {
 }
 
 void EdaService::deactivate() {
+    if (job == "partPreview" && process) abortEngine("已离开元件库");
     stopWatching();
     metadata->stop();
     if (libraryActive) {
@@ -419,7 +420,7 @@ void EdaService::handle(const QJsonObject &request) {
         saveLibraryPreference();
         return respond(action, {{"rememberLibrary", rememberLibrary}});
     }
-    if (action == "scan" || action == "openLibrary" || action == "inspect" ||
+    if (action == "scan" || action == "partPreview" || action == "openLibrary" || action == "inspect" ||
         action == "saveIndex" || action == "merge")
         validateLibrary();
     if (action == "save")
@@ -441,6 +442,10 @@ void EdaService::handle(const QJsonObject &request) {
         return metadata->enqueue(request["ids"].toArray());
     if (action == "stopMetadata")
         return metadata->stop();
+    if (action == "cancelPreview") {
+        if (job == "partPreview" && process) abortEngine("已关闭预览");
+        return;
+    }
     if (action == "cancel") {
         if (process)
             abortEngine("已停止任务");
@@ -499,7 +504,7 @@ void EdaService::handle(const QJsonObject &request) {
         if (!validLibraryDirectory(path)) return error(action, "请重新选择有效的本地库目录");
         libraryActive = true;
         background(action, [path] { return EdaLibrary::scan(path); }, path);
-    } else if (action == "export" || action == "search" || action == "inspect" || action == "merge") {
+    } else if (action == "partPreview" || action == "export" || action == "search" || action == "inspect" || action == "merge") {
         startEngine(action, request);
     } else {
         error(action, "未知元件库操作");

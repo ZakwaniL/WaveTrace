@@ -1,5 +1,6 @@
 #include "worker.h"
 #include "source.h"
+#include "preview.h"
 
 #include <QDir>
 #include <QFile>
@@ -63,7 +64,63 @@ Object merge(const Job &job, const QString &input) {
     return ad ? mergeAltium(job, input) : mergeKiCad(job, input);
 }
 
-Object convert(const Job &job, const QString &format, const QJsonArray &input, int parallel) {
+// Read only the paths verified against the user's selected library by EdaService.
+// Never follow mtllib or other external references from a model.
+QByteArray readAsset(const QString &path, const QString &suffix, qint64 limit) {
+    const QFileInfo info(path);
+    if (path.isEmpty() || !info.isAbsolute() || !info.isFile() || info.isSymLink() ||
+        !path.endsWith(suffix, Qt::CaseInsensitive) || info.size() <= 0 || info.size() > limit)
+        return {};
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    const auto data = file.read(limit + 1);
+    return data.size() == info.size() && data.size() <= limit ? data : QByteArray{};
+}
+
+Object preview(const Object &request) {
+    const auto id = request["id"].toString();
+    const bool model = request["model"].toBool();
+    if (!request.contains("input")) {
+        static const QRegularExpression valid(R"(\AC[1-9][0-9]{0,9}\z)");
+        if (!valid.match(id).hasMatch()) return error("预览需要有效的立创料号");
+        return previewPart(id, model);
+    }
+    const auto path = request["input"].toString();
+    const auto sibling = request["sibling"].toString();
+    Object response;
+    if (model) {
+        const auto obj = readAsset(path, ".obj", 48 * 1024 * 1024);
+        if (obj.isEmpty()) return error("无法读取 OBJ 文件，请检查文件是否存在且不超过 48 MiB");
+        auto mtl = readAsset(sibling, ".mtl", 2 * 1024 * 1024);
+        if (!mtl.isEmpty()) mtl += '\n';
+        response = previewObj(mtl + obj);
+    } else {
+        Part part;
+        part.id = id;
+        part.name = QFileInfo(path).completeBaseName().section('_', 0, -3);
+        QStringList warnings;
+        for (const auto &asset : {path, sibling}) {
+            if (asset.isEmpty()) continue;
+            const bool sym = asset.endsWith("_symbol_easyeda.json", Qt::CaseInsensitive);
+            const auto data = readAsset(asset, sym ? "_symbol_easyeda.json" : "_footprint_easyeda.json",
+                                        16 * 1024 * 1024);
+            const auto body = QJsonDocument::fromJson(data).object()["result"].toObject().value("dataStr");
+            Part parsed = part;
+            const auto reason = parseGeometry(parsed, body, sym, warnings);
+            if (reason.isEmpty()) {
+                part = std::move(parsed);
+            } else {
+                if (asset == path) return error("无法解析所选的 EasyEDA 源文件 · " + reason);
+                warnings << reason;
+            }
+        }
+        response = previewGeometry(part, warnings);
+    }
+    response["origin"] = "local";
+    return response;
+}
+
+Object convert(const Job &job, const QString &format, const QJsonArray &input, int parallel, bool cache) {
     if (!hasAltium && format == "altium") return error(altiumUnavailable);
     if (!formats.contains(format) || input.isEmpty() || input.size() > 1000)
         return error("请选择导出格式和 1 至 1000 个料号");
@@ -120,6 +177,22 @@ Object convert(const Job &job, const QString &format, const QJsonArray &input, i
         progress(total, total, "正在生成元件库");
         const auto report = format == "kicad" ? writeKiCad(job, parts) :
                             format == "altium" ? writeAltium(job, parts) : writeCadence(job, parts);
+        if (cache && job.symbol && job.footprint && report["ok"].toBool()) {
+            // Bounded, optional cache for reopening the exact geometry supplied to the writers.
+            qsizetype remaining = 12 * 1024 * 1024;
+            for (const auto &p : std::as_const(parts)) {
+                if (remaining <= 0) break;
+                auto geometry = previewGeometry(p);
+                if (!geometry["ok"].toBool()) continue;
+                geometry["type"] = "exportGeometry";
+                geometry["id"] = p.id;
+                const auto line = QJsonDocument(geometry).toJson(QJsonDocument::Compact);
+                remaining -= line.size();
+                if (remaining < 0 || line.size() >= 4 * 1024 * 1024) continue;
+                std::fwrite(line.constData(), 1, size_t(line.size()), stdout);
+                std::fputc('\n', stdout);
+            }
+        }
         for (const auto &item : report["warnings"].toArray()) warnings.append(item.toString().left(500));
         for (const auto &item : report["failed"].toArray()) failed.append(item.toString());
         if (!report["ok"].toBool()) {
@@ -149,6 +222,7 @@ Object dispatch(const Object &request) {
     if (action == "search") return search(request["keyword"].toString());
     if (action == "metadata") return lookupMetadata(request["ids"].toArray(), send);
     if (action == "inspect") return inspect(input);
+    if (action == "partPreview") return preview(request);
     if (action != "export" && action != "merge") return error("未知的元件操作");
     Job job;
     job.output = request["output"].toString();
@@ -169,7 +243,7 @@ Object dispatch(const Object &request) {
     if (!validName.match(job.library).hasMatch()) return error("无效的库名");
     if (action == "merge") return merge(job, input);
     return convert(job, request["format"].toString(), request["ids"].toArray(),
-                   qBound(1, request["parallel"].toInt(2), 6));
+                   qBound(1, request["parallel"].toInt(2), 6), request["cacheGeometry"].toBool());
 }
 } // namespace
 

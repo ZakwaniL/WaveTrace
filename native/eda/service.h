@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QCache>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -74,4 +75,6 @@ private:
     QByteArray pending, diagnostic;
     QString abortReason, currentOutput;
     QJsonObject result;
+    // 仅在当前窗口保留最近导出的二维几何，不向用户的库目录写入预览文件。
+    QCache<QString, QByteArray> exportedParts{12 * 1024 * 1024};
 };
