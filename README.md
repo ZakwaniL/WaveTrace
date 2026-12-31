@@ -31,7 +31,7 @@ Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系
 
 [STM32 串口移植](integrations/freertos/ports/stm32-hal/README.md) · [接入与回放](docs/guide.md#freertos-调试) · [命令行操作](docs/cli.md#freertos-调试)
 
-**[元件预览](docs/guide.md#元件库)**　在元件库中点击行末的眼睛图标，查看原理图符号和 PCB 封装，核对引脚与焊盘，或旋转查看对应的 3D 模型。
+**[元件预览](docs/guide.md#元件库)**　在元件库中点击行末的眼睛图标，核对原理图引脚和 PCB 焊盘，或切换 STEP、OBJ 查看 3D 模型。在「本地库 → 打开 STEP」中可直接离线预览 `.step` 和 `.stp` 文件，无需立创料号或配套 OBJ。
 
 ## 2.0.1 更新
 
@@ -138,6 +138,8 @@ Windows 使用安装目录下的 `WaveTrace-cli.exe`，macOS 使用应用包内�
 首次启动时可选择是否在本机保留最近 7 天的[操作日志](docs/guide.md#操作日志)，默认关闭。之后可在 **关于** 中更改。
 
 ## 从源码构建
+
+Windows 和 macOS 首次配置时，CMake 会下载并校验 [occt-import-js 0.0.23](https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2)，将 Open CASCADE Technology 解析器嵌入应用。离线配置可指定 `-DWAVETRACE_OCCT_ARCHIVE=/path/to/occt-import-js-0.0.23.tgz`，使用[原始压缩包](https://registry.npmjs.org/occt-import-js/-/occt-import-js-0.0.23.tgz)。无需安装 Node.js。
 
 **Windows**　在 MSYS2 的 UCRT64 终端安装依赖。
 

@@ -40,6 +40,11 @@ target_link_libraries(WaveTrace PRIVATE
 target_compile_definitions(WaveTrace PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 if(WIN32 OR APPLE)
+    include(cmake/StepReader.cmake)
+    qt_add_resources(WaveTrace step_reader BIG_RESOURCES
+        PREFIX "/step" BASE "${step_dist}"
+        FILES "${step_dist}/occt-import-js.js" "${step_dist}/occt-import-js.wasm")
+
     add_executable(WaveTrace-cli native/cli/main.cpp native/cli/http_collection.cpp native/cli/http_collection.h native/cli/ipc.cpp native/cli/ipc.h)
     target_include_directories(WaveTrace-cli PRIVATE native)
     target_link_libraries(WaveTrace-cli PRIVATE Qt6::Core Qt6::Network Qt6::Mqtt)
@@ -86,6 +91,7 @@ if(MINGW AND WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
     install(CODE "
         set(APP \"$<TARGET_FILE:WaveTrace>\")
         set(BIN \"$<TARGET_FILE_DIR:Qt6::Core>\")
+        set(STEP_DIST \"${step_dist}\")
         set(STAGE \"\${CMAKE_INSTALL_PREFIX}/WaveTrace-${PROJECT_VERSION}\")
         include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageRuntime.cmake\")
     ")

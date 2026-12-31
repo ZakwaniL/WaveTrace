@@ -24,6 +24,10 @@
         <div class="ev-tools">
             <strong id="ev-count"></strong>
             <select id="ev-unit" aria-label="符号单元" hidden></select>
+            <select id="ev-format" aria-label="在线模型格式" title="切换在线模型格式" hidden>
+                <option value="obj">OBJ</option>
+                <option value="step">STEP</option>
+            </select>
             <button id="ev-labels" aria-pressed="true" class="quiet">标注</button>
             <div id="ev-angles" hidden>
                 <button data-angle="iso">等轴</button>
@@ -56,6 +60,7 @@
     window.EdaViewer = class EdaViewer {
         constructor(send) {
             this.send = send;
+            this.step = new EdaStep(send, result => this.complete(result));
             const d = this.dialog = document.createElement('dialog');
             d.id = 'edaViewer';
             d.setAttribute('aria-labelledby','ev-title');
@@ -83,6 +88,11 @@
                 this.scene?.setLabels?.(this.labels);
             };
             $('unit').onchange = () => this.scene?.setUnit(+$('unit').value);
+            $('format').onchange = () => {
+                this.format = $('format').value;
+                delete this.data.model;
+                this.draw();
+            };
             for (const a of $('angles').querySelectorAll('button'))
                 a.onclick = () => this.scene?.view(a.dataset.angle);
             this.tabs = [...$('tabs').querySelectorAll('button')];
@@ -106,12 +116,15 @@
             b.setAttribute('aria-label',b.title);
             b.setAttribute('aria-pressed',String(full));
         }
-        open(item, path, opener) {
+        open(item, path, opener, {step = false, pickedStep = false} = {}) {
             if (this.visible) return;
             this.opener = opener;
             this.item = item;
             this.path = path;
-            this.localModel = /\.obj$/i.test(path);
+            this.pickedStep = pickedStep;
+            this.localModel = /\.(obj|step|stp)$/i.test(path);
+            this.format = step || /\.(step|stp)$/i.test(path) ? 'step' : 'obj';
+            this.$('format').value = this.format;
             this.localSource = !!path && !this.localModel;
             this.data = {};
             this.labels = true;
@@ -124,11 +137,12 @@
                 const local = model ? this.localModel : this.localSource;
                 tab.disabled = !local && !valid(item.id);
                 tab.title = local ? '读取本地文件' : tab.disabled ? '缺少对应的立创料号' :
-                    model ? '按料号获取在线 OBJ 网格' : '查看导出几何或按料号获取在线数据';
+                    model ? '按料号获取在线 OBJ 或 STEP 模型' : '查看导出几何或按料号获取在线数据';
+                tab.hidden = tab.disabled && this.localModel;
             }
             this.dialog.showModal();
             this.resize.observe(this.$('stage'));
-            const tab = this.localModel ? 'model' : /_footprint_easyeda\.json$/i.test(path) ? 'footprint' : 'symbol';
+            const tab = this.localModel || step ? 'model' : /_footprint_easyeda\.json$/i.test(path) ? 'footprint' : 'symbol';
             this.select(tab);
             this.$(tab).focus();
         }
@@ -137,11 +151,12 @@
             const name = p.name || this.item.name || this.item.id || '元件预览';
             tidy(this.$('title'),name);
             tidy(this.$('meta'),[this.item.id,p.brand || this.item.brand,p.package || this.item.package]
-                .filter(x => x && x !== name).join('  ·  ') || '元件预览');
+                .filter(x => x && x !== name).join('  ·  ') || (this.localModel ? '本地 3D 模型' : '元件预览'));
         }
         close() {
             if (!this.visible) return;
-            if (this.pending) this.send('cancelPreview');
+            if (this.pending || this.pickedStep) this.send('cancelPreview');
+            this.step.cancel();
             this.pending = '';
             this.resize.disconnect();
             this.clearScene();
@@ -171,12 +186,25 @@
         }
         receive(msg) {
             if (!this.visible || !this.pending) return;
+            if (this.pending === 'model' && this.format === 'step') {
+                if (msg.action === 'stepChunk') return this.step.chunk(msg);
+                if (msg.action === 'stepRuntime') return this.step.load(msg);
+                if (msg.ok) {
+                    if (this.tab === 'model') this.status(true,'正在解析 STEP 几何…');
+                    return this.step.parse(msg.stepSize);
+                }
+            }
+            if (msg.action === 'partPreview') this.complete(msg);
+        }
+        complete(msg) {
+            if (!this.visible || !this.pending) return;
             const group = this.pending;
             this.pending = '';
+            if (group === 'model' && !msg.ok) this.step.cancel();
             this.data[group] = msg;
             this.heading();
             if (group === this.group() || !this.data[this.group()]) this.draw();
-            else this.button('refresh').disabled = false;
+            else this.button('refresh').disabled = this.$('format').disabled = false;
         }
         status(loading,reason = '') {
             const $ = this.$;
@@ -192,8 +220,8 @@
             const local = model ? this.localModel : this.localSource;
             const p = msg?.part;
             const symbol = this.tab === 'symbol';
-            const source = local ? '本地文件' : msg?.origin === 'export' ? '本次导出几何' :
-                           model ? '在线模型 · OBJ' : '在线元件数据';
+            const source = local ? (model && this.format === 'step' ? '本地文件 · STEP' : '本地文件') :
+                msg?.origin === 'export' ? '本次导出几何' : model ? '在线模型 · '+this.format.toUpperCase() : '在线元件数据';
             tidy($('origin'),source);
             this.hint = model ? '拖动旋转 · 右键平移 · 滚轮缩放 · 双击复位' :
                 '拖动平移 · 滚轮缩放 · 点击'+(symbol ? '引脚' : '焊盘')+'查看详情';
@@ -203,14 +231,18 @@
             $('warning').hidden = !issue;
             tidy($('warning'),issue);
             $('unit').hidden = $('angles').hidden = $('labels').hidden = true;
+            $('format').hidden = !model || local;
+            $('format').disabled = !!this.pending;
             for (const name of ['in','out','fit']) this.button(name).disabled = true;
             this.button('refresh').disabled = !!this.pending;
             if (!msg) {
                 this.status(true, this.pending && this.pending !== group ? '等待上一项加载完成' : '');
                 if (!this.pending) {
                     this.pending = group;
-                    this.button('refresh').disabled = true;
-                    this.send('partPreview',{id:this.item.id || '',model,refresh,path:local ? this.path : ''});
+                    this.button('refresh').disabled = $('format').disabled = true;
+                    this.send('partPreview',{id:this.item.id || '',model,refresh,
+                        path:local && !this.pickedStep ? this.path : '',pickedStep:this.pickedStep,
+                        step:model && this.format === 'step'});
                 }
                 return;
             }

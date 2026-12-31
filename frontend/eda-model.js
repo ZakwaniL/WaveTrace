@@ -1,4 +1,4 @@
-// 桌面元件预览。只接收原生端校验过的几何缓冲，材质不引用外部文件。
+// 桌面元件预览。接收原生 OBJ 或 STEP Worker 的网格，材质不引用外部文件。
 (() => {
     'use strict';
 
@@ -8,6 +8,11 @@
     const surface = () => document.createElement('canvas');
 
     function decode(raw, type, count) {
+        if (raw instanceof type) {
+            if (!raw.length || raw.length > count) throw Error('模型数据过大或格式不正确');
+            // 居中缩放会修改坐标，保留原始数组供切换视图后重新加载。
+            return type === Float32Array ? raw.slice() : raw;
+        }
         if (typeof raw !== 'string' || raw.length > Math.ceil(count * type.BYTES_PER_ELEMENT / 3) * 4)
             throw Error('模型数据过大或格式不正确');
         const str = atob(raw);

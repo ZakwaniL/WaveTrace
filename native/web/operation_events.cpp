@@ -52,7 +52,7 @@ QString actionName(const QJsonObject &request) {
         {"update.launch", "运行安装程序"}, {"update.toggleAuto", "设置更新检查"},
         {"eda.export", "导出元件库"}, {"eda.merge", "合并元件库"}, {"eda.import", "导入元件清单"},
         {"eda.scan", "扫描元件库"}, {"eda.search", "检索元件"}, {"eda.inspect", "查看库内元件"},
-        {"eda.partPreview", "预览元件"},
+        {"eda.partPreview", "预览元件"}, {"eda.chooseStep", "打开 STEP 模型"},
         {"eda.chooseAppend", "选择追加库"}, {"eda.saveList", "导出元件清单"}, {"eda.saveIndex", "导出库索引"},
         {"eda.cancel", "取消元件库任务"}, {"eda.rememberLibrary", "设置目录记忆"}};
     const auto type = request["type"].toString();

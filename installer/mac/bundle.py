@@ -209,6 +209,7 @@ def licenses(resources, qt, kegs, deps=None):
     (resources / "THIRD-PARTY-NOTICES.txt").write_text(
         "Qt SDK and Qt MQTT: https://www.qt.io/ and https://code.qt.io/\n"
         "Eclipse Mosquitto is redistributed under the Eclipse Distribution License 1.0.\n"
+        "The STEP viewer uses occt-import-js and Open CASCADE Technology. See licenses/step/NOTICE.txt.\n"
         "Third-party license texts are in licenses/.\n\nBundled components:\n"
         + "\n".join(components) + "\n", encoding="utf-8")
 

@@ -23,6 +23,8 @@
     <file alias="serial-rate.css">../frontend/serial-rate.css</file>
     <file alias="eda-drawing.js">../frontend/eda-drawing.js</file>
     <file alias="eda-model.js">../frontend/eda-model.js</file>
+    <file alias="eda-step-mesh.js">../frontend/eda-step-mesh.js</file>
+    <file alias="eda-step.js">../frontend/eda-step.js</file>
     <file alias="eda-viewer.js">../frontend/eda-viewer.js</file>
     <file alias="eda-viewer.css">../frontend/eda-viewer.css</file>
     <file alias="eda.js">../frontend/eda.js</file>

@@ -36,6 +36,7 @@
             </div>
             <div class="eda-row eda-entry" id="edaLocation" hidden>
                 <button id="edaScan" class="eda-add"><i data-icon="folder"></i>选择库目录</button>
+                <button id="edaOpenStep" title="直接打开本地 .step 或 .stp 文件"><i data-icon="partBox"></i>打开 STEP</button>
                 <b id="edaLibraryPath" class="eda-elide">尚未选择目录</b>
                 <label id="edaKeepLibrary" title="勾选后，下次进入本地库时自动扫描此目录。取消勾选仍可继续使用，离开后清空。">
                     <input type="checkbox" id="edaRememberLibrary">记住目录
@@ -284,6 +285,7 @@
             $('RememberLibrary').onchange = () => this.send('rememberLibrary',{enabled:$('RememberLibrary').checked});
             $('Rescan').onclick = () => this.scan(false);
             $('Folder').onclick = () => this.send('openLibrary',{path:''});
+            $('OpenStep').onclick = () => this.send('chooseStep');
             $('MergeStart').onclick = () => {
                 $('MergeRoot').textContent = this.libraryPath;
                 $('MergeName').value = $('Name').value;
@@ -599,14 +601,15 @@
         }
 
         previewButton(p, path = '') {
-            const localObj = /\.obj$/i.test(path);
+            const localModel = /\.(obj|step|stp)$/i.test(path);
             const localSource = /_(symbol|footprint)_easyeda\.json$/i.test(path);
             const name = p.id || p.name;
-            const title = localObj ? '查看本地 3D 模型' : localSource ? '查看本地元件源文件' :
+            const title = localModel ? '查看本地 3D 模型' : localSource ? '查看本地元件源文件' :
                 path ? '按料号预览元件' : '预览原理图、封装和 3D 模型';
             const button = iconButton('partEye',title + ' · ' + name,() => {
                 if (this.job) return;
-                this.viewer.open(p,localObj || localSource ? path : '',button);
+                const step = !path && !this.append && $('Format').value === 'step';
+                this.viewer.open(p,localModel || localSource ? path : '',button,{step});
             });
             button.classList.add('eda-preview');
             button.disabled = !!this.job;
@@ -623,7 +626,7 @@
             cell(row,size < 1024 ? size+' B' : size < 1048576 ? Math.ceil(size/1024)+' KB' : (size/1048576).toFixed(1)+' MB');
             cell(row,p.modified);
             const actions = row.insertCell();
-            if (idPattern.test(p.id) || /(?:\.obj|_(?:footprint|symbol)_easyeda\.json)$/i.test(p.path))
+            if (idPattern.test(p.id) || /(?:\.(?:obj|step|stp)|_(?:footprint|symbol)_easyeda\.json)$/i.test(p.path))
                 actions.append(this.previewButton(p,p.path));
             if (/\.(?:kicad_sym|kicad_mod)$/i.test(p.path) ||
                 (this.altiumAvailable && /\.(?:schlib|pcblib)$/i.test(p.path))) {
@@ -711,6 +714,7 @@
             $('LibraryPath').textContent = $('LibraryPath').title = this.libraryPath || '尚未选择目录';
             $('RememberLibrary').disabled = !this.ready || !!this.temporary;
             $('Folder').disabled = !this.libraryPath;
+            $('OpenStep').disabled = busy || !!this.temporary;
             $('Rescan').disabled = busy || !this.libraryPath;
             $('MergeStart').disabled = busy || !this.scanned || !this.files.length ||
                 (!this.altiumAvailable && !this.canMergeKiCad);
@@ -850,7 +854,7 @@
 
         receive(msg) {
             const {action, items = [], message = ''} = msg;
-            if (action === 'partPreview') return this.viewer.receive(msg);
+            if (['partPreview','stepChunk','stepRuntime'].includes(action)) return this.viewer.receive(msg);
             if (action === 'metadata') return this.receiveInfo(items, msg.failedIds || []);
             if (action === 'busy') return this.busy(msg.busy ? msg.job || 'busy' : '');
             if (action === 'progress') {
@@ -947,6 +951,10 @@
             case 'libraryReset':
                 this.resetLibrary();
                 break;
+            case 'chooseStep':
+                if (this.active && this.local)
+                    this.viewer.open({name:msg.name},msg.name,$('OpenStep'),{pickedStep:true});
+                return;
             case 'chooseAppend':
             case 'chooseAppendLibrary':
                 this.selectLibrary(msg);

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # APP 为已编译的工作台，BIN 为 UCRT64 的 bin，STAGE 专用于本次打包。
-foreach(arg IN ITEMS APP BIN STAGE)
+foreach(arg IN ITEMS APP BIN STAGE STEP_DIST)
     if(NOT DEFINED ${arg} OR "${${arg}}" STREQUAL "")
         message(FATAL_ERROR "缺少参数 -D${arg}=...")
     endif()
@@ -111,6 +111,9 @@ endforeach()
 # https://github.com/eclipse-mosquitto/mosquitto/blob/v2.1.4/edl-v10
 list(APPEND sources "${root}/installer/licenses/mosquitto/edl-v10.txt")
 list(APPEND targets licenses/mosquitto/edl-v10.txt)
+list(APPEND sources "${root}/installer/licenses/step/NOTICE.txt"
+     "${STEP_DIST}/license.occt-import-js.txt" "${STEP_DIST}/license.occt.txt")
+list(APPEND targets licenses/step/NOTICE.txt licenses/step/license.occt-import-js.txt licenses/step/license.occt.txt)
 list(APPEND sources "${web}/LICENSE.txt" "${web}/NOTICE.txt" "${root}/docs/quickstart.txt")
 list(APPEND targets licenses/webview2/LICENSE.txt licenses/webview2/NOTICE.txt README.txt)
 
@@ -159,6 +162,7 @@ The licenses directory includes third-party notices from the MSYS2 UCRT64 SDK.
 Qt runtime modules include Qt Base, Qt Serial Port, Qt Serial Bus, Qt Bluetooth, Qt MQTT and Qt WebSockets.
 Qt TLS uses Windows Schannel. Hardware adapters may require their own vendor drivers.
 The HTML dashboard uses the Windows WebView2 Runtime and the Microsoft WebView2 loader.
+The STEP viewer uses occt-import-js and Open CASCADE Technology. See licenses/step/NOTICE.txt.
 
 Local MQTT broker
 Eclipse Mosquitto @broker_version@ (mosquitto.exe and libmosquitto_common.dll)

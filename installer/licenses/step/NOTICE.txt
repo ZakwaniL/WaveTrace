@@ -1,0 +1,23 @@
+WaveTrace uses occt-import-js and Open CASCADE Technology to read STEP
+files and generate 3D preview meshes locally.
+
+occt-import-js 0.0.23
+GNU Lesser General Public License 2.1 (license.occt-import-js.txt)
+Source and build instructions
+https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2
+
+Open CASCADE Technology 7.6.1
+GNU Lesser General Public License 2.1 (license.occt.txt) with OCCT exception
+https://github.com/Open-Cascade-SAS/OCCT/blob/V7_6_1/OCCT_LGPL_EXCEPTION.txt
+Source
+https://github.com/Open-Cascade-SAS/OCCT/tree/d2abb6d844231cb8f29be6894440874a4700e4a5
+
+WaveTrace embeds the original .js and .wasm files from the verified npm
+package as Qt resources. At worker startup, WaveTrace replaces the two
+newFunc(Function, ...) calls in the in-memory JavaScript loader with
+the static edaStepBinding adapter defined in frontend/eda-step.js.
+The original files remain unchanged.
+
+To use a modified reader, point step_dist in cmake/StepReader.cmake at
+its rebuilt dist directory. Check the adapter against the new loader
+before rebuilding WaveTrace from https://github.com/ZakwaniL/WaveTrace.

@@ -45,10 +45,10 @@
 #edaViewer #ev-count { margin-right:10px; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
 #edaViewer .ev-space { flex:1; }
 #edaViewer #ev-angles { gap:4px; }
-#edaViewer :is(#ev-unit,#ev-labels,#ev-angles button) {
+#edaViewer :is(#ev-unit,#ev-format,#ev-labels,#ev-angles button) {
     height:29px; padding-inline:11px; font-size:12px; box-shadow:none;
 }
-#edaViewer #ev-unit { padding-right:28px; }
+#edaViewer :is(#ev-unit,#ev-format) { padding-right:28px; }
 #edaViewer #ev-labels[aria-pressed=true] { color:var(--mint); background:var(--chip); }
 #edaViewer #ev-stage {
     display:grid; flex:1; place-items:center; position:relative; overflow:hidden; min-height:0;

@@ -8,7 +8,9 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QMimeData>
@@ -198,6 +200,7 @@ void EdaService::restoreLibrary() {
 
 void EdaService::closeLibrary() {
     ++libraryEpoch;
+    selectedStep.clear();
     libraryActive = false;
     libraryCheck.stop();
     libraryPath.clear();
@@ -443,8 +446,18 @@ void EdaService::handle(const QJsonObject &request) {
     if (action == "stopMetadata")
         return metadata->stop();
     if (action == "cancelPreview") {
+        selectedStep.clear();
         if (job == "partPreview" && process) abortEngine("已关闭预览");
         return;
+    }
+    if (action == "stepRuntime") {
+        // Only the fixed Qt resources can supply worker code. Neither the library nor
+        // the selected model controls these paths. Keep them out of the dashboard HTML.
+        QFile glue(":/step/occt-import-js.js"), wasm(":/step/occt-import-js.wasm");
+        if (!glue.open(QIODevice::ReadOnly) || !wasm.open(QIODevice::ReadOnly))
+            return error(action, "缺少内置 STEP 解析器，请重新安装 WaveTrace");
+        return respond(action, {{"glue", QString::fromUtf8(glue.readAll())},
+                                {"wasm", QString::fromLatin1(wasm.readAll().toBase64())}});
     }
     if (action == "cancel") {
         if (process)
@@ -470,6 +483,19 @@ void EdaService::handle(const QJsonObject &request) {
     }
     if (!job.isEmpty())
         return error(action, "请等待当前任务完成");
+    if (action == "chooseStep") {
+        selectedStep.clear();
+        const auto path = QFileDialog::getOpenFileName(window, "打开 STEP 模型", libraryPath,
+            "STEP 模型 (*.step *.stp *.STEP *.STP)", nullptr, QFileDialog::DontResolveSymlinks);
+        if (path.isEmpty() || !libraryActive) return canceled(action);
+        const QFileInfo file(path);
+        const auto ext = file.suffix().toLower();
+        if ((ext != "step" && ext != "stp") || !file.isFile() || file.isSymLink())
+            return error(action, "请选择本地 STEP 或 STP 文件");
+        selectedStep = file.canonicalFilePath();
+        if (selectedStep.isEmpty()) return error(action, "文件不可用，请重新选择");
+        return respond(action, {{"name", file.fileName()}});
+    }
     if (action == "chooseAppend")
         return chooseAppend();
     if (action == "chooseAppendLibrary")

@@ -96,21 +96,32 @@ void EdaService::startEngine(const QString &action, const QJsonObject &request) 
         static const QRegularExpression valid(R"(\AC[1-9][0-9]{0,9}\z)");
         input["model"] = model;
         if (valid.match(id).hasMatch()) input["id"] = id;
-        if (!relative.isEmpty()) {
+        if (request["pickedStep"].toBool()) {
+            const QFileInfo selected(selectedStep);
+            if (!model || selectedStep.isEmpty() || !libraryActive || selected.isSymLink() ||
+                selected.canonicalFilePath() != selectedStep)
+                return error(action, "文件已变化，请重新打开 STEP 模型");
+            input["input"] = selectedStep;
+            input["step"] = true;
+        } else if (!relative.isEmpty()) {
             const auto file = libraryFile(relative);
             if (file.isEmpty()) return error(action, "文件已变化，请重新扫描本地库");
             QString sibling;
-            if (model && relative.endsWith(".obj", Qt::CaseInsensitive)) {
+            if (model && (relative.endsWith(".step", Qt::CaseInsensitive) ||
+                          relative.endsWith(".stp", Qt::CaseInsensitive))) {
+                input["step"] = true;
+            } else if (model && relative.endsWith(".obj", Qt::CaseInsensitive)) {
                 sibling = relative.chopped(4) + ".mtl";
             } else if (!model && relative.endsWith("_symbol_easyeda.json", Qt::CaseInsensitive)) {
                 sibling = relative.chopped(20) + "_footprint_easyeda.json";
             } else if (!model && relative.endsWith("_footprint_easyeda.json", Qt::CaseInsensitive)) {
                 sibling = relative.chopped(23) + "_symbol_easyeda.json";
-            } else return error(action, "仅支持本地 OBJ 和导出的 EasyEDA 源文件预览");
+            } else return error(action, "仅支持本地 STEP、OBJ 和导出的 EasyEDA 源文件预览");
             input["input"] = file;
-            input["sibling"] = libraryFile(sibling);
+            if (!sibling.isEmpty()) input["sibling"] = libraryFile(sibling);
         } else {
             if (!input.contains("id")) return error(action, "预览需要有效的立创料号");
+            if (model && request["step"].toBool()) input["step"] = true;
             if (!model && !request["refresh"].toBool()) {
                 if (auto cached = exportedParts.object(id)) {
                     auto geometry = QJsonDocument::fromJson(*cached).object();
@@ -264,6 +275,8 @@ void EdaService::readOutput(bool last) {
         pending.remove(0, end + 1);
         if (event["type"] == "exportGeometry" && job == "export" && event["part"].isObject()) {
             exportedParts.insert(event["id"].toString(), new QByteArray(line), line.size());
+        } else if (event["type"] == "stepChunk" && job == "partPreview" && abortReason.isEmpty()) {
+            respond("stepChunk", {{"index", event["index"]}, {"bytes", event["bytes"]}});
         } else if (event["type"] == "progress") {
             timeout.start();
             respond("progress", {{"message", event["message"].toString().left(400)},

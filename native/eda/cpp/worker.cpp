@@ -77,9 +77,37 @@ QByteArray readAsset(const QString &path, const QString &suffix, qint64 limit) {
     return data.size() == info.size() && data.size() <= limit ? data : QByteArray{};
 }
 
+Object previewStep(const Object &request) {
+    constexpr qsizetype limit = 48 * 1024 * 1024;
+    const bool local = request.contains("input");
+    QByteArray raw;
+    if (local) {
+        const auto path = request["input"].toString();
+        const auto suffix = path.endsWith(".stp", Qt::CaseInsensitive) ? ".stp" : ".step";
+        raw = readAsset(path, suffix, limit);
+        if (raw.isEmpty()) return error("无法读取 STEP 文件，请检查文件是否存在且不超过 48 MiB");
+    } else {
+        const auto reason = fetchStepPreview(request["id"].toString(), raw);
+        if (!reason.isEmpty()) return error(reason);
+    }
+    if (raw.size() > limit) return error("STEP 预览仅支持 48 MiB 以内的文件");
+    if (raw.startsWith("\xEF\xBB\xBF")) raw.remove(0, 3);
+    if (!raw.left(2048).contains("ISO-10303-21;") || !raw.right(2048).contains("END-ISO-10303-21;"))
+        return error("文件不是完整的 STEP 文本模型，请检查文件格式和下载状态");
+
+    // Each block is at most 1 MiB after Base64. Keep model bytes separate from
+    // the executable worker source and below the engine's JSON line limit.
+    constexpr qsizetype block = 768 * 1024;
+    for (qsizetype i = 0; i < raw.size(); i += block)
+        send({{"type", "stepChunk"}, {"index", int(i / block)},
+              {"bytes", QString::fromLatin1(raw.mid(i, block).toBase64())}});
+    return {{"ok", true}, {"stepSize", int(raw.size())}, {"origin", local ? "local" : "online"}};
+}
+
 Object preview(const Object &request) {
     const auto id = request["id"].toString();
     const bool model = request["model"].toBool();
+    if (model && request["step"].toBool()) return previewStep(request);
     if (!request.contains("input")) {
         static const QRegularExpression valid(R"(\AC[1-9][0-9]{0,9}\z)");
         if (!valid.match(id).hasMatch()) return error("预览需要有效的立创料号");

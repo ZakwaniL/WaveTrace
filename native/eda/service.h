@@ -59,6 +59,7 @@ private:
     QWidget *const window;
     const bool temporary;
     QString output, lastOutput, cadenceRoot, libraryPath, job;
+    QString selectedStep; // Granted by the native file picker for the current preview only.
     QJsonArray catalog;
     qsizetype librarySample = 0;
     QTimer libraryCheck;

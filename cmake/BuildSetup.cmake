@@ -14,6 +14,7 @@ file(TO_NATIVE_PATH "${output}" output_native)
 file(MAKE_DIRECTORY "${generated}")
 foreach(required IN ITEMS WaveTrace.exe WaveTrace-cli.exe WebView2Loader.dll Qt6Core.dll plugins/platforms/qwindows.dll qt.conf
         mosquitto.exe libmosquitto_common.dll Qt6WebSockets.dll THIRD-PARTY-NOTICES.txt
+        licenses/step/NOTICE.txt licenses/step/license.occt-import-js.txt licenses/step/license.occt.txt
         licenses/mosquitto/LICENSE.txt licenses/mosquitto/edl-v10.txt licenses/cjson/LICENSE licenses/openssl/LICENSE)
     if(NOT EXISTS "${stage}/${required}")
         message(FATAL_ERROR "缺少运行文件 ${required}")

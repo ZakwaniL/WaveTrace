@@ -35,7 +35,8 @@ QString dashboardHtml() {
                              "attitude.js", "terminal.js", "canvas.js", "baud.js",
                              "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js",
                              "update.js", "motion.js", "mqtt.js", "channels.js", "spectrum.js",
-                             "panes.js", "serial-rate.js", "eda-drawing.js", "eda-model.js", "eda-viewer.js",
+                             "panes.js", "serial-rate.js", "eda-drawing.js", "eda-model.js",
+                             "eda-step-mesh.js", "eda-step.js", "eda-viewer.js",
                              "eda.js", "http-transfer.js", "http-scripts.js", "http.js",
                              "ota.js", "network-lab.js", "relay.js", "rtos.js", "labs.js", "cli.js", "app.js"}) {
         scripts += "<script>" + resource(name) + "</script>\n";
