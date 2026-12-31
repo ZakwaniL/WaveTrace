@@ -18,7 +18,8 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/image/WaveTrace.app"
 bin="$app/Contents/MacOS"
 resources="$app/Contents/Resources"
-mkdir -p "$bin" "$resources" dist
+mkdir -p "$bin" "$resources/integrations" dist
+cp -R integrations/freertos "$resources/integrations/"
 cp "$src/Info.plist" "$app/Contents/"
 install -m 755 "$src/MacOS/WaveTrace" "$bin/WaveTrace"
 install -m 755 "$build/WaveTrace-cli" "$bin/WaveTrace-cli"

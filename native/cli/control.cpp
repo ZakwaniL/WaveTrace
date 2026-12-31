@@ -13,8 +13,8 @@ const QStringList toolNames{"terminal", "scope",  "axis",       "spectrum", "mqt
                             "udp",      "ble",    "http",       "serialRate", "eda",    "projects", "sender", "protocol",
                             "crc",      "modbus", "playback",   "bytes",    "hardware", "glyph",  "firmware",
                             "debug",    "bus",    "elf",        "traceLog", "automation", "can", "hid", "catalog",
-                            "ota", "bandwidth", "netdiag", "relay", "codec", "timestamp", "regex"};
-const QStringList labNames{"ota", "bandwidth", "netdiag", "relay", "speed"};
+                            "ota", "bandwidth", "netdiag", "relay", "rtos", "codec", "timestamp", "regex"};
+const QStringList labNames{"ota", "bandwidth", "netdiag", "relay", "rtos", "speed"};
 const QStringList converters{"codec", "timestamp", "regex"};
 const QStringList pages{"bytes", "hardware", "glyph", "firmware", "debug", "bus", "elf", "traceLog"};
 

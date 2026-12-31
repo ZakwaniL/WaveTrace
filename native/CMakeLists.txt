@@ -74,6 +74,12 @@ target_sources(WaveTrace PRIVATE
     transport/rate_meter.h
     transport/relay.h
     transport/relay.cpp
+    analysis/rtos.h
+    analysis/rtos.cpp
+    transport/rtos_monitor.h
+    transport/rtos_monitor.cpp
+    transport/rtos_threads.h
+    transport/rtos_threads.cpp
     transport/http_client.h
     transport/http_client.cpp
     transport/mqtt_broker.cpp

@@ -16,6 +16,9 @@ QScrollArea *scrolled(QWidget *page) {
 } // namespace
 
 ToolsPanel::ToolsPanel(QWidget *parent) : QWidget(parent), pages(new QStackedWidget) {
+    connect(this, &ToolsPanel::traceData, this, [this](quint16 port, const QByteArray &) {
+        connectedTracePort = port;
+    });
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(0, 0, 0, 0);
     box->addWidget(pages);

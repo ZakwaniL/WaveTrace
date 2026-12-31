@@ -49,6 +49,8 @@
     <file alias="network-lab.css">../frontend/network-lab.css</file>
     <file alias="ota.js">../frontend/ota.js</file>
     <file alias="network-lab.js">../frontend/network-lab.js</file>
+    <file alias="rtos.js">../frontend/rtos.js</file>
+    <file alias="rtos.css">../frontend/rtos.css</file>
     <file alias="relay.js">../frontend/relay.js</file>
     <file alias="labs.js">../frontend/labs.js</file>
     <file alias="http.js">../frontend/http.js</file>

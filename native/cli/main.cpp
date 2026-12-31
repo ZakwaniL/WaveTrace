@@ -30,6 +30,8 @@ const char help[] = R"(WaveTrace-cli [--window ID] COMMAND
   settings share            共享设置和统计，不含连接地址或密钥
   mqtt status               客户端的实际连接、订阅状态及界面设置
   http status               HTTP 编辑器与请求状态，不含认证或报文内容
+  rtos status | start - | stop | clear | pause | resume | threads -
+  rtos record - | finish | open - | play | seek - | speed -
   ota|bandwidth|netdiag|relay status | start - | stop | clear
                             本地服务、测试与转发，start 从标准输入读取 JSON
   codec|timestamp|regex|logic run -   从标准输入读取 JSON 并转换
@@ -260,14 +262,16 @@ QJsonObject command(QStringList args) {
 
     QJsonObject action;
     const auto op = args.value(1);
-    const bool lab = QStringList{"ota","bandwidth","netdiag","relay","speed"}.contains(cmd);
+    const bool lab = QStringList{"ota","bandwidth","netdiag","relay","rtos","speed"}.contains(cmd);
     const bool convert = QStringList{"codec","timestamp","regex","logic"}.contains(cmd);
     if (cmd == "modbus" && n == 2 && QStringList{"status","stop","clear"}.contains(op)) {
         if (op == "status") return {{"cmd","modbusStatus"}};
         action = {{"type",cmd},{"action",op}};
     } else if (lab && n == 2 && QStringList{"status","stop","clear","refresh"}.contains(op)) {
         if (op == "status") return {{"cmd","labStatus"},{"tool",cmd}};
-        if (op == "refresh" && (cmd == "ota" || cmd == "relay")) return {};
+        if (op == "refresh" && (cmd == "ota" || cmd == "relay" || cmd == "rtos")) return {};
+        action = {{"type",cmd},{"action",op}};
+    } else if (cmd == "rtos" && n == 2 && QStringList{"pause","resume","finish","play"}.contains(op)) {
         action = {{"type",cmd},{"action",op}};
     } else if (cmd == "speed" && op == "start" && (n == 2 || (n == 3 && args[2] != "-"))) {
         action = {{"type","speed"},{"action","start"},{"timeoutMs",number(args,2,1000)}};
@@ -290,7 +294,8 @@ QJsonObject command(QStringList args) {
     } else if ((cmd == "call" && n == 2 && op == "-") ||
                (cmd == "modbus" && n == 3 && args[2] == "-" &&
                 QStringList{"start","set","read","request","poll"}.contains(op)) ||
-               (n == 3 && args[2] == "-" && ((lab && op == "start") || (convert && op == "run"))) ||
+               (n == 3 && args[2] == "-" && ((lab && op == "start") ||
+               (cmd == "rtos" && QStringList{"open","record","seek","speed","threads"}.contains(op)) || (convert && op == "run"))) ||
                (cmd == "http" && n == 3 && (op == "send" || op == "run") && args[2] == "-")) {
         QFile in;
         if (!in.open(stdin, QIODevice::ReadOnly))

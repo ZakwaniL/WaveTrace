@@ -67,6 +67,7 @@
         search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
         follow: 'M12 3v13m-5-5 5 5 5-5M4 20h16',
         ota: 'M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4 M12 16V3m-5 5 5-5 5 5',
+        rtos: 'M3 4v16h18M7 7h6M15 7h5M10 12h8M6 16h3m5 0h7',
         relay: 'M3 7h18l-4-4m4 14H3l4 4M3 7v4m18 6v-4',
         bandwidth: 'M3 20h18M5 16v-4m5 4V7m5 9v-6m5 6V3',
         netdiag: 'M2 12h4l3-7 5 14 3-7h5M4 4h2m12 16h2',

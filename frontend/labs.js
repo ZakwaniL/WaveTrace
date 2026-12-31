@@ -629,7 +629,7 @@
                 try { ok=document.execCommand('copy'); } finally {field.remove();active?.focus();}
                 toast(ok?'已复制到剪贴板':'请选中文字后手动复制',!ok);
             };
-            this.pages={ota:new OtaPage(post,toast),bandwidth:new BandwidthPage(post,toast),
+            this.pages={rtos:new RtosPage(post,toast),ota:new OtaPage(post,toast),bandwidth:new BandwidthPage(post,toast),
                 netdiag:new NetdiagPage(post,toast),relay:new RelayPage(post,toast),
                 codec:new CodecPage(copy),timestamp:new TimePage(copy),regex:new RegexPage(copy)};
             this.show('');

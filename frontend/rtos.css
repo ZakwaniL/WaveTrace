@@ -1,0 +1,131 @@
+/* FreeRTOS。顶栏固定，调度图和下方各面板独立滚动与放大。 */
+#rtos {
+    display:grid;
+    grid-template-columns:minmax(0,1.95fr) minmax(270px,1fr);
+    grid-template-rows:auto minmax(0,1.16fr) minmax(0,1fr);
+    gap:clamp(8px,1.35vh,16px);
+    container-type:inline-size;
+    --rt-pad:clamp(14px,1.4vw,24px);
+}
+#rtos .rt-head, #rtos .rt-schedule { grid-column:1/-1 }
+#rtos:is([data-full="schedule"],[data-full="detail"],[data-full="trend"]) {
+    grid-template-rows:auto minmax(0,1fr);
+    grid-template-columns:minmax(0,1fr);
+}
+#rtos[data-full="schedule"] :is(.rt-detail,.rt-trend),
+#rtos[data-full="detail"] :is(.rt-schedule,.rt-trend),
+#rtos[data-full="trend"] :is(.rt-schedule,.rt-detail) { display:none }
+#rtos .bar { height:clamp(42px,5.55vh,54px); padding-inline:var(--rt-pad) calc(var(--rt-pad) - 6px) }
+#rtos .rt-head .bar { height:clamp(46px,6.3vh,60px) }
+#rtos :is(.spacer,.rt-caption span,.rt-metrics strong) {
+    min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#rtos .switch { flex:none }
+#rtos .switch button { padding-inline:10px; height:24px; font-size:12px }
+#rtos input:not([type="range"]) { height:30px; padding:0 8px; font-size:13px }
+#rtos .bar button i { width:16px; height:16px }
+#rtos .bar button.icon { padding:0; flex:none }
+#rtos button:focus-visible, #rtos canvas:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+#rtos .rt-bad, #rtos .switch .rt-bad { color:var(--red) }
+#rt-status, #rt-link, #rt-warning { font-size:12px; color:var(--hint) }
+#rt-status { padding-inline:5px; white-space:nowrap; display:flex; align-items:center; gap:6px }
+#rt-status::before { content:""; display:block; width:7px; height:7px; border-radius:50%; background:var(--hint) }
+#rt-status[data-state="active"]::before { background:var(--success) }
+#rt-status[data-state="wait"]::before { background:var(--amber) }
+#rt-link { font-family:var(--mono) }
+#rt-warning { color:var(--amber); text-align:right }
+#rt-guide { margin-right:4px }
+#rt-live, #rt-replay { display:flex; gap:7px; align-items:center }
+#rt-port, #rt-gdb { width:78px; font-family:var(--mono) }
+#rt-start { min-width:100px }
+#rt-start.rt-stop { color:var(--red); background:var(--panel); border-color:var(--hairline) }
+#rt-start.rt-stop:hover { background:var(--soft) }
+#rt-record.on { color:var(--red); background:color-mix(in srgb,var(--red) 12%,transparent) }
+#rt-seek { width:clamp(100px,14vw,280px); cursor:pointer; accent-color:var(--mint); padding:0; margin-inline:5px }
+#rtos .rt-metrics {
+    display:grid; grid-template-columns:1.1fr .85fr 1fr 1.1fr 1fr 1.4fr;
+    padding-block:clamp(8px,1.25vh,15px);
+}
+.rt-metrics > div { display:grid; gap:3px; padding-inline:var(--rt-pad); min-width:0 }
+.rt-metrics > div + div { border-left:1px solid var(--edge) }
+.rt-metrics span { font-size:12px; color:var(--hint); white-space:nowrap }
+.rt-metrics strong { font:600 clamp(17px,2.22vh,24px)/1.2 var(--mono); letter-spacing:-.03em }
+#rt-cpu { color:var(--mint) }
+#rt-delta, #rt-window { font:12px var(--mono); white-space:nowrap; color:var(--mint) }
+#rt-window:empty, #rt-delta:empty { display:none }
+#rtos .rt-chart, #rtos .rt-plot, #rt-list { flex:1; min-height:0; min-width:0; position:relative }
+#rtos .rt-chart, #rtos .rt-plot { background:var(--chart-bg); overflow:hidden }
+#rt-axis { position:relative; height:26px; background:var(--bar); border-bottom:1px solid var(--edge) }
+#rt-scroll { position:absolute; inset:26px 0 0; overflow:auto; overscroll-behavior:contain }
+#rt-lanes { height:100% }
+#rt-trace { position:sticky; top:0; width:100% }
+#rtos .rt-caption {
+    border-top:1px solid var(--edge); flex:none; height:clamp(28px,3.75vh,38px);
+    display:flex; align-items:center; gap:12px; padding-inline:var(--rt-pad);
+    font-size:12px; color:var(--hint); font-variant-numeric:tabular-nums;
+}
+#rt-duration, #rt-trend-stats { font-family:var(--mono); color:var(--hint) }
+#rt-trend-stats { text-align:center }
+#rtos .rt-empty { position:absolute; inset:0; display:grid; align-content:center; text-align:center; color:var(--hint); font-size:13px; pointer-events:none }
+#rt-list-empty { top:26px }
+#rt-filter { background:var(--soft); border:1px solid transparent; flex:0 1 146px; min-width:60px }
+#rt-list, #rt-inspect, #rt-threads, #rt-thread-text { overflow:auto; overscroll-behavior:contain }
+#rt-list table { width:100%; border-spacing:0; font-size:12px; white-space:nowrap; text-align:left }
+#rtos :is(th,td) {
+    padding:0 clamp(7px,.8vw,14px); height:clamp(29px,3.8vh,40px);
+    text-align:right; border-bottom:1px solid var(--edge); font-weight:400;
+    max-width:170px; overflow:hidden; text-overflow:ellipsis;
+}
+#rtos :is(th,td):first-child { text-align:left; padding-left:var(--rt-pad) }
+#rtos :is(th,td):last-child { padding-right:var(--rt-pad) }
+#rtos th { position:sticky; top:0; z-index:1; color:var(--hint); background:var(--bar) }
+#rtos th button { color:inherit; padding:0; height:24px; background:none; border:none; gap:3px }
+#rtos th button:hover, #rtos th:not([aria-sort="none"]) button { color:var(--mint) }
+#rtos th[aria-sort="ascending"] button::after { content:"↑" }
+#rtos th[aria-sort="descending"] button::after { content:"↓" }
+#rtos td { font-variant-numeric:tabular-nums }
+#rtos tbody tr { cursor:pointer }
+#rtos tbody tr:hover { background:var(--soft) }
+#rtos tbody tr.rt-current { background:var(--chip) }
+#rtos [data-tab="tasks"] td:first-child { font-weight:500 }
+#rtos [data-tab="tasks"] td:first-child::before {
+    display:inline-block; content:""; width:8px; height:8px;
+    margin-right:8px; border-radius:50%; background:var(--lane-color);
+}
+#rtos tr.rt-running td:nth-child(2) { color:var(--success) }
+#rtos tr.rt-stack-empty td:nth-child(5) { color:var(--red) }
+#rtos tr.rt-stack-low td:nth-child(5)::before {
+    content:""; display:inline-block; width:7px; height:7px; margin-right:6px;
+    border-radius:50%; background:var(--amber); vertical-align:1px;
+}
+#rtos [data-tab="tasks"] td:nth-child(4) {
+    min-width:62px;
+    background:linear-gradient(to right,color-mix(in srgb,var(--lane-color) 18%,transparent) var(--load),transparent var(--load)) no-repeat left center / 100% 68%;
+}
+#rt-inspect, #rt-thread-text {
+    user-select:text; -webkit-user-select:text; white-space:pre-wrap;
+    overflow-wrap:anywhere; font:12px/1.65 var(--mono); color:var(--text);
+}
+#rt-inspect { max-height:40%; border-top:1px solid var(--edge); padding:6px var(--rt-pad); background:var(--bar) }
+#rt-threads { display:flex; flex-direction:column; padding:12px var(--rt-pad); gap:9px; min-height:0 }
+#rt-threads > div { display:flex; align-items:center; gap:8px; flex:none }
+#rt-threads > span { font-size:12px; color:var(--hint) }
+#rt-thread-text { margin:0; flex:auto; min-height:32px }
+@container (max-width:980px) {
+    #rtos .switch button { padding-inline:7px }
+    #rtos .bar, #rt-live, #rt-replay { gap:4px }
+    #rtos .bar { padding-inline:12px 7px }
+    #rtos .rt-metrics > div { padding-inline:12px }
+    #rtos .rt-metrics strong { font-size:17px }
+    #rtos .rt-metrics span { font-size:11px }
+    #rtos :is(th,td) { padding-inline:6px }
+}
+@container (max-width:780px) {
+    #rtos #rt-guide span { display:none }
+    #rtos .rt-trend h2 i, #rtos #rt-link { display:none }
+    #rtos #rt-guide { margin-left:auto }
+    #rtos #rt-seek { width:84px }
+    #rtos .rt-metrics > div { padding-inline:8px }
+    #rtos #rt-filter { flex-basis:70px }
+    #rtos .rt-metrics strong { font-size:15px }
+}

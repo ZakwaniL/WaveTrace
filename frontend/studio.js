@@ -42,6 +42,7 @@
             ['ota','OTA 升级模拟','ota','升级清单 · 固件下载','本地 HTTP 固件服务','OTA 模拟服务器 Range SHA256']
         ],
         debugTools: [
+            ['rtos','FreeRTOS 调试','rtos','任务 · 调度 · 内存','任务时间线 · 内核对象 · 故障','RTOS CPU 堆栈 任务切换 信号量 互斥锁 队列 定时器 中断 FreeRTOS WTRT OpenOCD'],
             ['4-0','录制与回放','history','WTR · CSV · BIN','WTR · CSV · BIN · 事件标记','录制 回放 WTR 分卷 事件标记'],
             ['5-7','RTT / SWO 日志','traceLog','TCP · 实时日志','调试器日志','RTT SWO JLink 调试日志'],
             ['5-5','总线分析','bus','UART · I²C · SPI · CAN','UART · I²C · SPI · CAN / DBC 解码','逻辑分析仪 数字采样 串行总线 I2C 游标 校验 SPI UART I2C 逻辑分析'],
@@ -50,6 +51,7 @@
     };
     // 最窄一档只缩短侧栏标签。工具箱、键盘辅助和悬停提示仍显示全名。
     const shortLabels = new Map([
+        ['rtos','FreeRTOS'],
         ['5-6','ELF / MAP'], ['5-7','RTT / SWO'], ['broker','MQTT 服务'],
         ['modbusSlave','从站模拟'], ['dbc','DBC 解码']
     ]);

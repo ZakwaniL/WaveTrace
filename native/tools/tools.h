@@ -12,6 +12,7 @@ public:
     // 页号与 WorkbenchUi::sections 及侧栏固定项保持一致。
     void setPage(int page);
     bool selectSubpage(int page, int tab);
+    quint16 tracePort() const { return connectedTracePort; }
     void inspectBytes(const QByteArray &data);
 
 signals:
@@ -20,6 +21,7 @@ signals:
     void traceData(quint16 port, const QByteArray &data);
 
 private:
+    quint16 connectedTracePort = 0;
     QStackedWidget *pages;
     std::function<void(const QByteArray &)> updateBytes;
 };

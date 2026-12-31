@@ -1,13 +1,44 @@
 # WaveTrace CLI 接口参考
 
-## 2.0.1 升级说明
+## 2.1.0 升级说明
 
-请使用随 WaveTrace 2.0.1 安装的命令行工具。升级后，先运行 `WaveTrace-cli --version` 核对版本，再用 `WaveTrace-cli list` 获取当前窗口 ID。
+请使用随 WaveTrace 2.1.0 安装的命令行工具。升级后，先运行 `WaveTrace-cli --version` 核对版本，再用 `WaveTrace-cli list` 获取当前窗口 ID。
 
 - 从 2.0.0 升级会保留本机设置。`playback open` 可继续打开 2.0.0 的 WTR 录制。
 - 从 1.x 升级请先[备份旧文件](release-2.0.0.md#升级前)，重新配置连接和解析规则，并用 `settings` 核对。1.x 的工程、录制和分卷索引仍需用原版本处理。
 
 [快速上手](#快速上手) · [命令速查](#命令速查) · [访问权限](#访问权限) · [故障排查](#故障排查)
+
+## FreeRTOS 调试
+
+使用 `open rtos` 打开页面，`settings rtos` 查看界面和连接选项。以下命令在同一个窗口上运行。把 `$w` 设为 `list` 返回的窗口 ID，`$cli` 设为命令行程序路径。设备端接入方法见[采集库说明](../integrations/freertos/README.md)。
+
+```powershell
+& $cli -w $w open rtos
+'{"source":"terminal"}' | & $cli -w $w rtos start -
+& $cli -w $w rtos status
+$cap = Join-Path $HOME ("capture-" + (Get-Date -Format yyyyMMdd-HHmmss) + ".wtrt")
+@{path=$cap} | ConvertTo-Json -Compress | & $cli -w $w rtos record -
+# 等设备运行一段时间，再结束本次录制
+& $cli -w $w rtos finish
+& $cli -w $w rtos stop
+@{path=$cap} | ConvertTo-Json -Compress | & $cli -w $w rtos open -
+'{"position":0.5}' | & $cli -w $w rtos seek -
+& $cli -w $w rtos play
+```
+
+| 命令 | 参数与行为 |
+| --- | --- |
+| `rtos status` | 只读。返回运行、连接、录制状态，帧计数、CPU、堆、任务、内核对象、调度片段、趋势、异常及线程查询结果 |
+| `rtos start -` | `source` 可选 `terminal` 复用当前终端、`rtt` 复用日志工具，或 `probe` 连接本机 TCP 服务。直连使用 `port`，默认 19021。等待 `connected` 为真并检查 `frames` 增加 |
+| `rtos pause` / `resume` | 冻结或恢复实时显示。录制仍继续。离线时用 `pause` 暂停，`play` 继续 |
+| `rtos record -` / `finish` | 采集中用 `path` 指定本机绝对路径，新建 .wtrt，禁止覆盖。到达 32 MiB 或 25 万帧时自动结束录制 |
+| `rtos stop` / `clear` | 停止采集并结束录制，或仅清空统计。离线时清空会退出回放 |
+| `rtos open -` / `play` | `path` 指定本机 .wtrt 文件绝对路径。打开后停在末帧，点击播放从头开始 |
+| `rtos seek -` / `speed -` | `position` 为 0 到 1 之间的进度，`speed` 可选 0.25、0.5、1、2、4 |
+| `rtos threads -` | `port` 为本机 GDB 服务端口，默认 3333。异步查询后读取 `threadText`。连接可能暂停设备，请确认目标可被中断 |
+
+除查询外需控制权限。时间字段后缀 Us 表示微秒，堆和栈大小以字节计，CPU 为百分比。不可用的指标为 null。任务 ID、寄存器和任务名可能包含设备信息。设置查询不返回采集内容。
 
 ## 1.5.0 新增命令
 
@@ -170,7 +201,7 @@ $LASTEXITCODE
 
 ## 版本与入口
 
-本文适用于 WaveTrace 2.0.1。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
+本文适用于 WaveTrace 2.1.0。可用 `--help` 和 `tools` 核对当前版本的命令与工具。
 
 [OTA 服务](#ota-服务) · [转换与转发](#转换与转发) · [数据处理](#数据处理) · [网络工具](#带宽测试与网络诊断)
 
@@ -255,6 +286,7 @@ $batch.messages | Where-Object direction -eq 'RX' |
 | 协议与收发 | `sender` 高级发送、`protocol` 解析设置、`crc` 校验、`modbus` Modbus、`playback` 录制与回放、`serialRate` 串口速率 |
 | 开发工具 | `bytes` 字节与位、`hardware` 硬件计算、`glyph` 点阵字库、`firmware` 固件文件、`debug` STM32 烧录、`elf` ELF / MAP 分析、`traceLog` RTT / SWO 日志、`bus` 总线分析、`automation` 自动化、`eda` 元件库 |
 | 工作区 | `projects` 本机配置、`catalog` 工具箱 |
+| 内核调试 | `rtos` FreeRTOS 调试 |
 | 网络与固件 | `ota` 升级模拟、`bandwidth` 带宽测试、`netdiag` 网络诊断、`relay` 转换与转发 |
 | 数据处理 | `codec` 编码解码、`timestamp` 时间戳转换、`regex` 正则调试 |
 

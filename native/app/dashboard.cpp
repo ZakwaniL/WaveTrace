@@ -28,7 +28,7 @@ QString dashboardHtml() {
                                         resource("panes.css") + resource("scope-guides.css") +
                                         resource("angle-guides.css") + resource("spectrum.css") +
                                         resource("serial-rate.css") + resource("eda.css") +
-                                        resource("http.css") + resource("labs.css") + resource("ota.css") +
+                                        resource("http.css") + resource("labs.css") + resource("rtos.css") + resource("ota.css") +
                                         resource("network-lab.css") + "</style>");
     QString scripts;
     for (const auto *name : {"icons.js", "scope-guides.js", "angle-guides.js", "scope.js",
@@ -36,7 +36,7 @@ QString dashboardHtml() {
                              "glyph.js", "forms.js", "calculators.js", "studio.js", "designs.js",
                              "update.js", "motion.js", "mqtt.js", "channels.js", "spectrum.js",
                              "panes.js", "serial-rate.js", "eda.js", "http-transfer.js", "http-scripts.js", "http.js",
-                             "ota.js", "network-lab.js", "relay.js", "labs.js", "cli.js", "app.js"}) {
+                             "ota.js", "network-lab.js", "relay.js", "rtos.js", "labs.js", "cli.js", "app.js"}) {
         scripts += "<script>" + resource(name) + "</script>\n";
     }
     html.replace("<!-- scripts -->", scripts);

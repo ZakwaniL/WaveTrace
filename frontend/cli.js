@@ -15,7 +15,7 @@
     };
     const chartNames = ['scope','axis','spectrum'];
     const webTools = ['terminal',...chartNames,'mqtt','broker','tcp','udp','ble','http','serialRate','eda','catalog',
-                      'ota','bandwidth','netdiag','relay','codec','timestamp','regex'];
+                      'ota','bandwidth','netdiag','relay','rtos','codec','timestamp','regex'];
     const names = [...webTools,...Object.keys(routes)];
 
     function communication(name) {

@@ -4,12 +4,14 @@
 #include "transport/network_lab.h"
 #include "transport/ota_server.h"
 #include "transport/relay.h"
+#include "transport/rtos_monitor.h"
 #include "transport/baud.h"
 
 QJsonObject SessionBridge::labStatus(const QString &tool) const {
     const QJsonObject request{{"type", tool}, {"action", "status"}};
     if (ota && tool == "ota") return ota->handle(request, true);
     if (network && (tool == "bandwidth" || tool == "netdiag")) return network->handle(request, true);
+    if (rtos && tool == "rtos") return rtos->settings();
     if (relay && tool == "relay") return relay->status();
     if (tool == "speed") return owner->meter.status();
     return {{"ok", true}, {"running", false}};
@@ -17,7 +19,13 @@ QJsonObject SessionBridge::labStatus(const QString &tool) const {
 
 void SessionBridge::publishLab(const QString &tool) {
     if (!active || !ready) return;
-    auto result = tool == "speed" ? owner->meter.status() : tool == "ota" ? ota->status() : tool == "relay" ? relay->status() : network->status(tool);
+    if (tool == "rtos" && !rtosVisible) return;
+    QJsonObject result;
+    if (tool == "rtos") result = rtos->status();
+    else if (tool == "speed") result = owner->meter.status();
+    else if (tool == "ota") result = ota->status();
+    else if (tool == "relay") result = relay->status();
+    else result = network->status(tool);
     result["type"] = tool;
     emit message(result);
 }
@@ -25,7 +33,17 @@ void SessionBridge::publishLab(const QString &tool) {
 QJsonObject SessionBridge::labAction(const QJsonObject &request, bool fromCli) {
     const auto tool = request["type"].toString();
     QJsonObject result;
-    if (tool == "speed") {
+    if (tool == "rtos") {
+        if (!fromCli) {
+            rtosVisible = request["action"] != "hide";
+            if (!rtosVisible) return {{"ok", true}};
+        }
+        if (!rtos) {
+            rtos = new RtosMonitor(owner->link, owner->tools, owner, this);
+            connect(rtos, &RtosMonitor::changed, this, [this] { publishLab("rtos"); });
+        }
+        result = rtos->handle(request, fromCli);
+    } else if (tool == "speed") {
         const auto action = request["action"].toString();
         auto &meter = owner->meter;
         auto *link = owner->link;

@@ -25,6 +25,7 @@ compile_commands.json
 .test-config/
 *.wtp
 *.wtr
+*.wtrt
 *.wtlog
 Thumbs.db
 Desktop.ini

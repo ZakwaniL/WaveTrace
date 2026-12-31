@@ -114,6 +114,14 @@ list(APPEND targets licenses/mosquitto/edl-v10.txt)
 list(APPEND sources "${web}/LICENSE.txt" "${web}/NOTICE.txt" "${root}/docs/quickstart.txt")
 list(APPEND targets licenses/webview2/LICENSE.txt licenses/webview2/NOTICE.txt README.txt)
 
+# 打包独立的 MCU 采集库，不带内核、编译产物和测试固件。
+file(GLOB_RECURSE rtos_sources RELATIVE "${root}" "${root}/integrations/freertos/*.c"
+    "${root}/integrations/freertos/*.h" "${root}/integrations/freertos/*.md")
+foreach(name IN LISTS rtos_sources)
+    list(APPEND sources "${root}/${name}")
+    list(APPEND targets "${name}")
+endforeach()
+
 # 允许重复构建，但不把上次残留或用户放入的额外文件打进发布包。
 file(GLOB_RECURSE extra RELATIVE "${STAGE}" "${STAGE}/*")
 list(REMOVE_ITEM extra ${targets} qt.conf THIRD-PARTY-NOTICES.txt)

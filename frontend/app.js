@@ -187,6 +187,11 @@
             http.select('scripts');
         } else $({history:'htHistory',collection:'htLibrary',curl:'htCurl'}[key]).click();
     });
+    labs.pages.rtos.navigate = key => {
+        if (key !== 'terminal') return studio.openTool(key);
+        screen('terminal');
+        if (!state.active && !state.replay) $('connect').click();
+    };
     for (const id of ['mqClientMode','mqServerMode','mqUseLocal','rateEstimate','rateLive','edaCollection','edaLocal'])
         $(id).addEventListener('click',() => studio.refreshSelection());
     function page(group, tab = 0) {

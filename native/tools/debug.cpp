@@ -424,6 +424,7 @@ public:
                          })},
                  true));
         connect(socket, &QTcpSocket::connected, this, [=] { state->setText("已连接"); });
+        connect(socket, &QTcpSocket::disconnected, tools, [tools] { emit tools->traceData(0, {}); });
         connect(socket, &QTcpSocket::connected, tools, [=] { emit tools->traceData(socket->peerPort(), {}); });
         connect(mode, &QComboBox::currentIndexChanged, this, [this](int index) {
             finishText();

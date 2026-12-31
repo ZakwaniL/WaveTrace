@@ -18,6 +18,7 @@ class MqttBroker;
 class OtaServer;
 class NetworkLab;
 class DataRelay;
+class RtosMonitor;
 struct Event;
 namespace WaveUpdate {
 class Updater;
@@ -89,6 +90,8 @@ private:
     OtaServer *ota = nullptr;
     NetworkLab *network = nullptr;
     DataRelay *relay = nullptr;
+    RtosMonitor *rtos = nullptr;
+    bool rtosVisible = false;
     QJsonObject labAction(const QJsonObject &request, bool fromCli);
     QJsonObject labStatus(const QString &tool) const;
     void publishLab(const QString &tool);

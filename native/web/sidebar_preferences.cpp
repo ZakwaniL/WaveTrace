@@ -26,7 +26,7 @@ QStringList validatedPins(const QJsonArray &items) {
                                      "5-1", "5-2", "5-3", "5-4", "5-5", "5-6", "5-7", "6-0", "7-can", "7-hid",
                                      "broker", "liveRate", "modbusSlave", "modbusStats", "library",
                                      "pwm", "uartCalc", "adc", "divider", "rgb565", "dbc",
-                                     "ota", "bandwidth", "netdiag", "relay", "codec", "timestamp", "regex"};
+                                     "ota", "bandwidth", "netdiag", "relay", "rtos", "codec", "timestamp", "regex"};
     QStringList pins;
     for (const auto item : items) {
         const auto id = item.toString();

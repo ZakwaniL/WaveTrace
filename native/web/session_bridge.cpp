@@ -678,7 +678,7 @@ void SessionBridge::handle(const QJsonObject &request) {
         return brokerAction(request);
     if (type == "http" && !cliAction)
         return httpAction(request);
-    if (!cliAction && (type == "ota" || type == "bandwidth" || type == "netdiag" || type == "relay" || type == "speed")) {
+    if (!cliAction && (type == "ota" || type == "bandwidth" || type == "netdiag" || type == "relay" || type == "rtos" || type == "speed")) {
         labAction(request, false);
         return;
     }

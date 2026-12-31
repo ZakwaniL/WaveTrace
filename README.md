@@ -25,6 +25,12 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
+## 2.1.0 源码预览
+
+**FreeRTOS 调试** 已加入工具箱。将[采集库](integrations/freertos/README.md)接入固件，通过串口或本机 RTT / SWO 数据流采集任务切换和内核快照。在同一页查看调度时间线、任务 CPU 占用、栈余量、堆趋势和内核对象，或打开 `.wtrt` 录制复查异常。
+
+[STM32 串口移植](integrations/freertos/ports/stm32-hal/README.md) · [接入与回放](docs/guide.md#freertos-调试) · [命令行操作](docs/cli.md#freertos-调试)
+
 ## 2.0.1 更新
 
 WaveTrace 优先读取 GitHub Releases 上的 [update.json](https://github.com/ZakwaniL/WaveTrace/releases/latest/download/update.json)，正常检查无需调用 GitHub API。成功结果缓存 5 分钟。API 限流期间仍可检查清单或打开发布页。
@@ -137,6 +143,6 @@ Windows 使用安装目录下的 `WaveTrace-cli.exe`，macOS 使用应用包内�
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,qt6-websockets,mosquitto,hidapi,nsis}
 ```
 
-在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.0.1\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.0.1-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
+在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.1.0\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.1.0-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 **macOS**　使用 Xcode、CMake、Ninja、Qt 6.10.2 和同版本 Qt MQTT，配置 `-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0`。Apple 芯片用 Homebrew 安装 HIDAPI 和 Mosquitto，Intel 依赖由[构建脚本](installer/mac/dependencies.sh)编译。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。

@@ -6,7 +6,7 @@
 namespace {
 const QStringList webTools{"terminal", "scope", "axis", "spectrum", "mqtt", "broker", "tcp",
                            "udp", "ble", "http", "serialRate", "eda", "catalog", "ota", "bandwidth",
-                           "netdiag", "relay", "codec", "timestamp", "regex"};
+                           "netdiag", "relay", "rtos", "codec", "timestamp", "regex"};
 const QStringList connections{"serial", "tcp", "server", "udp", "ble", "mqtt", "can", "hid"};
 const QStringList devices{"can", "hid"};
 
@@ -41,6 +41,9 @@ QString actionName(const QJsonObject &request) {
         {"ota.start", "启动 OTA 服务"}, {"ota.stop", "停止 OTA 服务"},
         {"bandwidth.start", "启动带宽测试"}, {"bandwidth.stop", "停止带宽测试"},
         {"netdiag.start", "启动网络诊断"}, {"netdiag.stop", "停止网络诊断"},
+        {"rtos.start", "开始 FreeRTOS 采集"}, {"rtos.stop", "停止 FreeRTOS 采集"},
+        {"rtos.open", "打开 FreeRTOS 录制"}, {"rtos.record", "录制 FreeRTOS 数据"},
+        {"rtos.finish", "结束 FreeRTOS 录制"}, {"rtos.threads", "查询调试器线程"},
         {"relay.start", "启动通信转发"}, {"relay.stop", "停止通信转发"},
         {"mqttBroker.connect", "连接本机服务器"}, {"mqttBroker.clear", "清空服务器记录"},
         {"frame.inspect", "检查报文"}, {"frame.bytes", "查看报文字节"}, {"frame.mark", "标记报文"},
@@ -55,7 +58,7 @@ QString actionName(const QJsonObject &request) {
     if (type.contains('.')) return {};
     if (type == "eda" || type == "mqtt" || type == "mqttBroker" || type == "channel" || type == "share" ||
         type == "frame" || type == "update" || type == "http" || type == "ota" || type == "bandwidth" ||
-        type == "netdiag" || type == "relay" || type == "speed" || type == "modbus")
+        type == "netdiag" || type == "relay" || type == "rtos" || type == "speed" || type == "modbus")
         return names.value(type + '.' + request["action"].toString());
     return names.value(type);
 }
