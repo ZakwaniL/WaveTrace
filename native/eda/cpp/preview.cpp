@@ -168,7 +168,7 @@ QString appendFace(QByteArrayView line, const QByteArray &positions, QByteArray 
             }
             if (occupied) continue;
             triangle(a.index, b.index, c.index);
-            ring.removeAt(i);
+            ring.erase(ring.begin() + i);
             break;
         }
         if (ring.size() == n) return "OBJ 面片轮廓无效，请先将模型三角化";
