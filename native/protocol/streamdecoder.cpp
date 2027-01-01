@@ -146,7 +146,10 @@ bool TemplateFormat::compile(const QString &line) {
         if (names.contains(m.captured(1)) || names.size() >= 32)
             return false;
         names << m.captured(1);
-        p += literal(line.mid(start, m.capturedStart() - start)) + "(" + numberPattern + ")";
+        // 两个数值间唯一的空白分隔符不能省略，否则 "123" 会被回溯拆成 12 和 3。
+        const auto part = line.mid(start, m.capturedStart() - start);
+        p += start && !part.isEmpty() && part.trimmed().isEmpty() ? QStringLiteral("\\s+") : literal(part);
+        p += "(" + numberPattern + ")";
         start = int(m.capturedEnd());
     }
     pattern = Regex(p + literal(line.mid(start)) + "$");
@@ -187,9 +190,9 @@ static DecodedFrame textFrame(const Bytes &raw, const TemplateFormat *format) {
         }
     } else {
         // 不完整的指数不能回退成合法前缀（例如 ts=99e+ 不能发布为 99）。
-        // 保留紧接数值的单位，例如温度和电压；eV 也不是指数。
+        // eV、e/s、e⁻/s 等单位可紧接数值。带负号的速率单位须有明确的分母。
         static const Regex pair("(" + namePattern + ")\\s*[:=]\\s*(" + numberPattern +
-                                R"()(?![\d.]|[eE](?![\p{L}_])))");
+                                R"()(?![\d.]|[eE](?![\p{L}_]|[⁻−-]?/\p{L})))");
         auto it = pair.globalMatch(line);
         while (it.hasNext()) {
             auto m = it.next();
@@ -218,10 +221,56 @@ static DecodedFrame textFrame(const Bytes &raw, const TemplateFormat *format) {
     return f;
 }
 
+static constexpr int maxFloatFrame = 9 * 4; // 8 个 float32 与一个尾标
+
+static int completeFloatEnd(const Bytes &data, int start) {
+    for (int i = start; i + 4 <= start + maxFloatFrame && i + 4 <= data.size(); i += 4) {
+        if (!std::memcmp(data.constData() + i, floatTail.constData(), 4))
+            return i == start ? -1 : i;
+        if (!std::isfinite(qFromLittleEndian<float>(data.constData() + i)))
+            break;
+    }
+    return -1;
+}
+
+static int floatEnd(const Bytes &data, bool boundary) {
+    const int first = int(data.indexOf(floatTail));
+    if (first < 0 || first % 4 == 0 || first >= maxFloatFrame - 4)
+        return first;
+    // 两个有限浮点数之间也可能恰好出现尾标。优先匹配当前帧中对齐的完整尾标，
+    // 收到半帧时保留全部字节，超出最大帧长或到达报文边界后再按坏帧重新同步。
+    const int aligned = completeFloatEnd(data, 0);
+    if (aligned >= 0)
+        return aligned;
+    return boundary || data.size() >= maxFloatFrame ? first : -1;
+}
+
+static bool autoTextLine(const Bytes &data, int end, bool boundary) {
+    if (end < 0 && data.size() > maxFloatFrame)
+        return true;
+    const bool binary = end >= 4 && end < maxFloatFrame && completeFloatEnd(data, 0) == end;
+    bool content = false;
+    for (int i = 0; i < (end < 0 ? data.size() : end); ++i) {
+        const int c = byte(data, i);
+        if (c == '\n') {
+            // 一个完整的浮点帧也可能以 "1\n" 开头。若能拆成文本行和独立的
+            // 浮点帧则保留文本，否则完整浮点帧优先。普通非空文本行无需等下一批。
+            if ((!binary && (content || boundary || data.size() >= maxFloatFrame)) ||
+                completeFloatEnd(data, i + 1) >= 0)
+                return true;
+        } else if (c != '\t' && c != '\r' && c != ' ') {
+            if (c < 32)
+                return false;
+            content = true;
+        }
+    }
+    return false;
+}
+
 static DecodedFrame justFloat(const Bytes &raw) {
     DecodedFrame f;
     f.raw = raw;
-    if (raw.size() < 8 || raw.size() > 36 || raw.size() % 4)
+    if (raw.size() < 8 || raw.size() > maxFloatFrame || raw.size() % 4)
         f.error = "JustFloat 需要 1–8 个 float32";
     else {
         for (int i = 0; i < raw.size() - 4; i += 4) {
@@ -353,19 +402,10 @@ Frames Stream::feed(const Bytes &data, bool messageBoundary) {
         } else {
             bool automatic = mode == "auto";
             int eol = mode == "justfloat" ? -1 : int(pending.indexOf('\n'));
-            int end = automatic || mode == "justfloat" ? int(pending.indexOf(floatTail)) : -1;
+            int end = automatic || mode == "justfloat" ? floatEnd(pending, messageBoundary) : -1;
             bool isText = eol >= 0 && (end < 0 || eol < end);
-            if (automatic && isText) {
-                for (int i = 0; i < eol; ++i) {
-                    int c = byte(pending, i);
-                    if (c < 32 && c != '\t' && c != '\r') {
-                        isText = false;
-                        break;
-                    }
-                }
-                if (end < 0 && pending.size() > 36)
-                    isText = true;
-            }
+            if (automatic && isText)
+                isText = autoTextLine(pending, end, messageBoundary);
             if (isText) {
                 Bytes line = pop(eol + 1);
                 if (line.size() > 8192)
@@ -377,7 +417,7 @@ Frames Stream::feed(const Bytes &data, bool messageBoundary) {
             } else if (messageBoundary && mode != "justfloat" && pending.size() <= 8192) {
                 frames << textFrame(pop(int(pending.size())), mode == "template" ? &tmpl : nullptr);
             } else if (pending.size() > 8192) {
-                lost(int(pending.size()) - 36, "未找到帧尾，缓冲超过 8192 字节");
+                lost(int(pending.size()) - maxFloatFrame, "未找到帧尾，缓冲超过 8192 字节");
             } else
                 break;
         }

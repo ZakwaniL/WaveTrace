@@ -90,9 +90,9 @@ QString drawing(const Graphic &g, bool board) {
     if (ps.size() < 2)
         return {};
     const QString b = xy(ps.at(1), board);
-    // Filled stencil polygons already describe the full paste aperture.
+    // Filled mask and paste polygons already describe the full aperture.
     // A nonzero outline would grow the opening by half its width on every side.
-    const bool stencil = board && g.filled && (g.layer == 7 || g.layer == 8);
+    const bool stencil = board && g.filled && g.layer >= 5 && g.layer <= 8;
     const QString stroke = " (stroke (width " + num(stencil ? 0.0 : std::max(g.width, 0.0)) +
         (board ? ") (type solid))" : ") (type default))");
     const QString fill = board ? (g.filled ? " (fill solid)" : " (fill none)") :
@@ -166,6 +166,10 @@ QString symbol(const Part &p, const QString &lib) {
 
 QString pad(const Pad &p) {
     const bool hole = p.drillX > 0 || p.drillY > 0;
+    if (!std::isfinite(p.pos.x()) || !std::isfinite(p.pos.y()) || !std::isfinite(p.angle) ||
+        !std::isfinite(p.width) || !std::isfinite(p.height) || !std::isfinite(p.radius) ||
+        !std::isfinite(p.drillX) || !std::isfinite(p.drillY))
+        return {};
     if (p.width <= 0 || p.height <= 0 || (p.layer == 12 && !hole) ||
         (p.shape == "custom" && p.polygon.size() < 3))
         return {};
@@ -277,9 +281,14 @@ QString footprint(const Part &part, const QString &model) {
         bounds.include(p.pos, dx, dy);
     }
     for (const auto &g : part.footprintGraphics) {
-        body += drawing(g, true);
+        const auto data = drawing(g, true);
+        if (g.filled && data.isEmpty()) return {};
+        body += data;
         bounds.include(g);
     }
+    if (!(bounds.left <= bounds.right && bounds.top <= bounds.bottom) ||
+        !std::isfinite(bounds.right - bounds.left) || !std::isfinite(bounds.bottom - bounds.top))
+        return {};
     if (front || through || !back)
         body += bounds.courtyard(part, "F");
     if (back)

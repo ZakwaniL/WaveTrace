@@ -8,7 +8,7 @@ if(CMAKE_HOST_WIN32)
     endforeach()
 endif()
 
-project(WaveTrace VERSION 2.1.1 LANGUAGES C CXX)
+project(WaveTrace VERSION 2.1.2 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 17)

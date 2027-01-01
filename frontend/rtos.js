@@ -430,7 +430,9 @@
                 } else {
                     key = [item.timeUs,item.pc,item.taskId,item.reason].join(':');
                     selected = key === this.fault || (!this.fault && i === 0);
-                    values = [time(item.timeUs),item.reason || '未命名',item.taskId ? task(item.taskId) : '—',hex(item.pc),hex(item.lr)];
+                    // 故障发生后任务句柄可能被复用。缺少当时的名称时只显示 ID。
+                    const owner = item.taskId ? item.taskName || '#' + item.taskId : '—';
+                    values = [time(item.timeUs),item.reason || '未命名',owner,hex(item.pc),hex(item.lr)];
                     info = values.slice(0,3).join('  ·  ') + '\n' +
                         ['pc','lr','sp','xpsr','cfsr','hfsr','mmfar','bfar'].map(r => r.toUpperCase() + ' ' + hex(item[r])).join('  ');
                 }

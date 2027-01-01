@@ -35,6 +35,7 @@ public:
     bool selectFrame(quint64 id);
 
 signals:
+    void samplesCleared();
     void samplingChanged();
     void frameSelected(quint64 id);
     void alarm(quint64 id, const QString &message);

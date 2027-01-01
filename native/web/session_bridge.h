@@ -103,6 +103,7 @@ private:
     QStringList temporaryPins;
     QTimer timer;
     bool active = false, ready = false, handling = false, needsReset = true;
+    bool needsSamplingReset = false;
     int requests = 0;
     QJsonObject lastState, lastSpectrum;
     // 先按原始类型缓存，等到页面需要刷新时才格式化文本、HEX 和 JSON。

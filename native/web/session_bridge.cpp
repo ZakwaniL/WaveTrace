@@ -46,13 +46,12 @@ bool isChannel(const QString &source) {
 
 SessionBridge::SessionBridge(Workbench *owner) : QObject(owner), owner(owner), operations(owner->temporary) {
     restoreLayout();
-    connect(owner->analysis, &AnalysisPanel::samplingChanged, this, [this] {
-        if (this->owner->replay)
-            return; // seek() 已重新生成回放样本
+    connect(owner->analysis, &AnalysisPanel::samplesCleared, this, [this] {
+        // 一次跳转可能多次切换协议，甚至切回原模式。丢弃旧波形，保留终端事件。
         samples.clear();
         droppedSamples = 0;
         lastSpectrum = {};
-        emit message({{"type", "samplingReset"}});
+        needsSamplingReset = true;
     });
     connect(owner->link, &LinkPanel::stateChanged, this, [this, owner] {
         const auto *link = owner->link;
@@ -181,6 +180,12 @@ void SessionBridge::publishPorts() {
 }
 
 void SessionBridge::publishState() {
+    // CLI 可以在下一次定时刷新前发布状态。重置必须先于新频谱和新样本。
+    if (active && ready && (needsReset || needsSamplingReset)) {
+        const bool full = needsReset;
+        needsReset = needsSamplingReset = false;
+        emit message({{"type", full ? "reset" : "samplingReset"}});
+    }
     const auto link = owner->link;
     const auto settings = link->settings();
     const auto source = link->type();
@@ -312,10 +317,6 @@ void SessionBridge::publishPackets(PacketQueue &queue, bool mqtt) {
 void SessionBridge::publish() {
     if (!active || !ready)
         return;
-    if (needsReset) {
-        needsReset = false;
-        emit message({{"type", "reset"}});
-    }
     publishState();
     if ((owner->meter.active() && (++meterTicks % 3 == 0)) ||
         (meterWasRunning && !owner->meter.active()))

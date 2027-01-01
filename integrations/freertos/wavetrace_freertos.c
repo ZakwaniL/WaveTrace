@@ -38,7 +38,7 @@ static Registration registered[WT_MAX_OBJECTS];
 static unsigned object_count;
 static uint32_t previous;
 static volatile uint32_t active_task;
-static int started, sampled;
+static int started, sampled, events_due;
 static TaskStatus_t statuses[WT_MAX_TASKS];
 static WT_Task tasks[WT_MAX_TASKS];
 static WT_Object objects[WT_MAX_OBJECTS];
@@ -282,14 +282,25 @@ static int snapshot(uint32_t now) {
 
 int WaveTrace_Poll(void) {
     uint32_t now;
-    int result = WT_OK;
     if (!started) return WT_INVALID;
     now = cfg.micros(cfg.port.user);
-    if (!stream.length && (!sampled || (uint32_t)(now - previous) >= cfg.period_us)) {
-        previous = now;
-        sampled = 1;
-        result = snapshot(now);
+    if (!stream.length) {
+        int due = !sampled || (uint32_t)(now - previous) >= cfg.period_us;
+        /* A slow poller may find a snapshot due on every call. Give queued
+         * events one frame between snapshots without interrupting partial I/O. */
+        if (due && events_due) {
+            uintptr_t key = lock();
+            if (stream.count || stream.gap) due = 0;
+            unlock(key);
+        }
+        events_due = due;
+        if (due) {
+            int result;
+            previous = now;
+            sampled = 1;
+            result = snapshot(now);
+            if (result != WT_OK) return result;
+        }
     }
-    if (result != WT_OK) return result;
     return WT_Poll(&stream, cfg.micros(cfg.port.user));
 }

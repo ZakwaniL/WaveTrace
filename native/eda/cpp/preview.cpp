@@ -104,8 +104,8 @@ QString appendFace(QByteArrayView line, const QByteArray &positions, QByteArray 
         return {};
     }
 
-    // Project along the dominant component of the polygon normal. Cyclic
-    // coordinate order keeps the original winding on all three planes.
+    // Use the dominant plane, but project along the face normal. Dropping
+    // just one coordinate can collapse an entire edge of a non-planar face.
     const auto coordinate = [&](int index, int axis) {
         const auto bits = qFromLittleEndian<quint32>(positions.constData() + 12 * index + 4 * axis);
         float value;
@@ -130,11 +130,24 @@ QString appendFace(QByteArrayView line, const QByteArray &positions, QByteArray 
     };
     struct Vertex { int index; QPointF p; };
     QVarLengthArray<Vertex, 8> ring;
+    const int x = (axis + 1) % 3, y = (axis + 2) % 3;
+    const QPointF slope(normal[x] / normal[axis], normal[y] / normal[axis]);
+    const auto origin = coordinate(face[0], axis);
     for (int index : face) {
-        const QPointF p(coordinate(index, (axis + 1) % 3), coordinate(index, (axis + 2) % 3));
-        if (ring.isEmpty() || ring.last().p != p) ring.append(Vertex{index, p});
+        const auto p = QPointF(coordinate(index, x), coordinate(index, y)) -
+                       slope * (coordinate(index, axis) - origin);
+        if (!ring.isEmpty() && ring.last().p == p) {
+            if (coordinate(ring.last().index, axis) != coordinate(index, axis))
+                return "OBJ 面片投影重叠，请先将模型三角化";
+            continue;
+        }
+        ring.append(Vertex{index, p});
     }
-    if (ring.size() > 1 && ring.first().p == ring.last().p) ring.removeLast();
+    if (ring.size() > 1 && ring.first().p == ring.last().p) {
+        if (coordinate(ring.first().index, axis) != coordinate(ring.last().index, axis))
+            return "OBJ 面片投影重叠，请先将模型三角化";
+        ring.removeLast();
+    }
     bool convex = true;
     for (int i = 0; i < ring.size(); ++i) {
         if (turn(ring[i].p, ring[(i + 1) % ring.size()].p, ring[(i + 2) % ring.size()].p) < 0) {

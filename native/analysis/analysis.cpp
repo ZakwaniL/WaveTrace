@@ -730,6 +730,7 @@ struct AnalysisPanel::Impl {
             fftPause->click();
         namesDirty = dirty = spectrumDirty = true;
         refreshSpectrum();
+        emit q->samplesCleared();
     }
 };
 

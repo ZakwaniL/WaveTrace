@@ -15,7 +15,7 @@ struct Orientation {
     Mode mode = Idle;
     QQuaternion raw, reference;
     QElapsedTimer arrival;
-    double last = 0;
+    double lastGyro = missing;
     double blend = .04;
     bool radians = false, mps = false, relative = false;
     std::array<QString, 6> mapping;

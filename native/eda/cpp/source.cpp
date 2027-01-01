@@ -235,7 +235,7 @@ void write(const QDir &dir, const QString &name, const QByteArray &data) {
 void saveObj(const QDir &dir, const QString &key, const QByteArray &raw) {
     QByteArray obj, materials;
     bool vertices = false, faces = false, material = false;
-    qsizetype pos = 0;
+    qsizetype pos = raw.startsWith("\xef\xbb\xbf") ? 3 : 0;
     while (pos < raw.size()) {
         auto eol = raw.indexOf('\n', pos);
         if (eol < 0) eol = raw.size();

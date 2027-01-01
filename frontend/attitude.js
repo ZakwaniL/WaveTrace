@@ -92,6 +92,7 @@
             this.reference = null;
             this.imu = false;
             this.last = null;
+            this.lastGyro = null;
             this.mode = '等待数据';
         }
 
@@ -116,6 +117,7 @@
                 this.raw = raw;
                 this.imu = imu;
                 this.last = time;
+                if (!imu) this.lastGyro = null;
                 return true;
             };
             if (!this.mapping.some(Boolean)) {
@@ -143,8 +145,10 @@
 
             // 与原生端一致，机体角速度右乘增量，超过 500 ms 的断流不积分。
             let pose = this.imu ? this.raw : [1, 0, 0, 0];
-            const dt = (time - this.last) * .001;
-            if (gyro && this.imu && dt > 0 && dt <= .5) {
+            // 加速度和角速度可分别到达，只有角速度帧推进积分时钟。
+            const dt = this.lastGyro === null ? NaN : (time - this.lastGyro) * .001;
+            const recentGyro = dt >= 0 && dt <= .5;
+            if (gyro && recentGyro && dt > 0) {
                 const speed = Math.hypot(gx, gy, gz);
                 if (speed > 0 && Number.isFinite(speed)) {
                     const half = speed * dt * (this.radians ? .5 : DEG / 2);
@@ -152,21 +156,24 @@
                     pose = unit(product(pose, [Math.cos(half), gx / speed * s, gy / speed * s, gz / speed * s]));
                 }
             }
-            if (gravity && (!this.imu || !gyro)) {
-                pose = rotation(Math.atan2(y, z) / DEG, Math.atan2(-x, Math.hypot(y, z)) / DEG,
-                                this.imu ? angles(pose).yaw : 0);
+            if (gravity && (!this.imu || (!gyro && this.lastGyro === null))) {
+                // 重力不能确定偏航。竖直时忽略横滚，避免微小扰动或负零翻转姿态。
+                const yz = Math.hypot(y, z);
+                pose = rotation(yz < magnitude * 1e-6 ? 0 : Math.atan2(y, z) / DEG, Math.atan2(-x, yz) / DEG, 0);
             } else if (gravity) {
                 // 世界系重力方向与 +Z 的夹角决定倾斜修正，不在俯仰奇点插值欧拉角。
                 const [i, j, k] = basis(pose);
                 const [u, v, w] = i.map((a, n) => (a * x + j[n] * y + k[n] * z) / magnitude);
                 const h = Math.hypot(u, v);
                 if (h > 1e-7 || w < 0) {
-                    const half = this.blend * Math.atan2(h, w) / 2;
+                    const gain = gyro || recentGyro ? this.blend : 1;
+                    const half = gain * Math.atan2(h, w) / 2;
                     const s = Math.sin(half);
                     const axis = h > 1e-7 ? [v / h, -u / h] : [1, 0];
                     pose = unit(product([Math.cos(half), axis[0] * s, axis[1] * s, 0], pose));
                 }
             }
+            if (gyro) this.lastGyro = time;
             const source = gravity ? (gyro ? '六轴互补滤波' : '加速度计') : '陀螺仪';
             return commit(source, pose, true);
         }

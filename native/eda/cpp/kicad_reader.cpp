@@ -333,13 +333,21 @@ struct Folder {
 
     QString localModel(const QString &mod, QString reference) const {
         reference.replace('\\', '/');
-        const auto folder = reference.section('/', -2, -2);
-        const auto file = reference.section('/', -1);
+        auto parent = QFileInfo(mod).absoluteDir();
+        const bool inLibrary = parent.dirName().endsWith(".pretty", Qt::CaseInsensitive);
+        if (inLibrary && !parent.cdUp()) return {};
+        // Only relocate direct siblings of this library. A matching basename
+        // does not make an absolute path or another variable project-local.
+        if (reference.startsWith("${KIPRJMOD}/") || reference.startsWith("$(KIPRJMOD)/"))
+            reference.remove(0, reference.indexOf('/') + 1);
+        else if (inLibrary && reference.startsWith("../"))
+            reference.remove(0, 3);
+        if (reference.startsWith("./")) reference.remove(0, 2);
+        if (reference.count('/') != 1 || reference.contains("${") || reference.contains("$(")) return {};
+        const auto folder = reference.section('/', 0, 0);
+        const auto file = reference.section('/', 1);
         if (!validName(folder) || !folder.endsWith(".3dshapes", Qt::CaseInsensitive) || !validName(file))
             return {};
-        auto parent = QFileInfo(mod).absoluteDir();
-        if (parent.dirName().endsWith(".pretty", Qt::CaseInsensitive))
-            parent.cdUp();
         return models.value(parent.filePath(folder + '/' + file).toCaseFolded());
     }
 };

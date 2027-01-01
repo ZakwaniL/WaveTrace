@@ -117,9 +117,12 @@ Object preview(const Object &request) {
     const auto sibling = request["sibling"].toString();
     Object response;
     if (model) {
-        const auto obj = readAsset(path, ".obj", 48 * 1024 * 1024);
+        auto obj = readAsset(path, ".obj", 48 * 1024 * 1024);
         if (obj.isEmpty()) return error("无法读取 OBJ 文件，请检查文件是否存在且不超过 48 MiB");
         auto mtl = readAsset(sibling, ".mtl", 2 * 1024 * 1024);
+        // Strip each file's BOM before the material and mesh streams are joined.
+        if (obj.startsWith("\xef\xbb\xbf")) obj.remove(0, 3);
+        if (mtl.startsWith("\xef\xbb\xbf")) mtl.remove(0, 3);
         if (!mtl.isEmpty()) mtl += '\n';
         response = previewObj(mtl + obj);
     } else {

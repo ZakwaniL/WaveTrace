@@ -12,8 +12,12 @@ namespace EdaCpp {
 namespace {
 constexpr double symbolUnit = 0.254, mil = 0.0254;
 using Row = QJsonArray;
-double n(const QJsonValue &v) {
-    return v.isDouble() ? v.toDouble() : v.toString().toDouble();
+double n(const QJsonValue &v, double missing = 0.) {
+    if (v.isDouble()) return v.toDouble();
+    if (v.isNull() || v.isUndefined() || (v.isString() && v.toString().isEmpty())) return missing;
+    bool ok = false;
+    const auto value = v.toString().toDouble(&ok);
+    return ok && std::isfinite(value) ? value : qQNaN();
 }
 QString str(const QJsonValue &v) {
     return v.toVariant().toString().trimmed().left(160);
@@ -104,17 +108,18 @@ bool appendFillArc(QList<QPointF> &points, QPointF to, double sweep, int &budget
 // Unfilled outlines retain exact circular arcs. Never export partial fills.
 QString outline(Part &p, const Row &path, Graphic g, QStringList &warnings, int &budget) {
     auto &dst = p.footprintGraphics;
-    if (path.at(0) == "CIRCLE") {
-        auto center = pt(path, 1, mil);
-        g.kind = "circle";
-        g.points = {center, center + QPointF(n(path.at(3)) * mil, 0)};
-        dst.append(g);
-        return {};
-    }
-    if (path.at(0) == "R") {
-        auto start = pt(path, 1, mil);
-        g.kind = "rect";
-        g.points = {start, start + QPointF(n(path.at(3)) * mil, -n(path.at(4)) * mil)};
+    if (path.at(0) == "CIRCLE" || path.at(0) == "R") {
+        const bool circle = path.at(0) == "CIRCLE";
+        const QPointF start(n(path.at(1), qQNaN()) * mil, n(path.at(2), qQNaN()) * mil);
+        const double w = n(path.at(3), qQNaN()) * mil;
+        const double h = circle ? 0. : n(path.at(4), qQNaN()) * mil;
+        const auto end = start + QPointF(w, -h);
+        if (!validPoint(start) || !validPoint(end) ||
+            (circle ? w <= 0 : w == 0 || h == 0))
+            return QString("第 %1 层%2坐标或尺寸无效，请核对源文件")
+                .arg(g.layer).arg(circle ? "圆形" : "矩形");
+        g.kind = circle ? "circle" : "rect";
+        g.points = {start, end};
         dst.append(g);
         return {};
     }
@@ -176,6 +181,7 @@ QString outline(Part &p, const Row &path, Graphic g, QStringList &warnings, int 
 
 QString padShape(Pad &pad, const QString &shape, double corner) {
     if (shape == "RECT") {
+        if (!std::isfinite(corner)) return "焊盘圆角参数无效";
         pad.radius = qBound(0.0, corner / 100, 0.5) * qMin(pad.width, pad.height);
         pad.shape = pad.radius > 0 ? "roundrect" : "rect";
     } else if (shape == "ELLIPSE" || shape == "OVAL" || shape == "ROUND" || shape == "CIRCLE") {
@@ -193,7 +199,11 @@ QString footprintRow(Part &p, const Row &a, QStringList &warnings, int &budget) 
         Pad pad;
         pad.layer = layer;
         pad.number = str(a.at(5));
-        if (layer == 1 || layer == 2) pad.paste = n(a.at(layer == 1 ? 19 : 20)) > -3000;
+        if (layer == 1 || layer == 2) {
+            const double paste = n(a.at(layer == 1 ? 19 : 20));
+            if (!std::isfinite(paste)) return "焊盘锡膏参数无效";
+            pad.paste = paste > -3000;
+        }
         pad.pos = pt(a, 6, mil);
         pad.angle = n(a.at(8));
         const Row hole = a.at(9).toArray(), copper = a.at(10).toArray();
@@ -207,10 +217,11 @@ QString footprintRow(Part &p, const Row &a, QStringList &warnings, int &budget) 
             if (pad.drillY == 0) pad.drillY = pad.drillX;
             if (pad.drillX != pad.drillY) {
                 const double offset = std::remainder(n(a.at(14)), 180.);
+                if (!std::isfinite(offset)) return "槽孔角度无效";
                 if (std::abs(std::abs(offset) - 90) < .01) qSwap(pad.drillX, pad.drillY);
                 else if (std::abs(offset) > .01) return "不支持斜向槽孔，请核对源文件";
             }
-            if (pad.drillX > 0 && (std::abs(n(a.at(12))) > .1 || std::abs(n(a.at(13))) > .1))
+            if (pad.drillX > 0 && !(std::abs(n(a.at(12))) <= .1 && std::abs(n(a.at(13))) <= .1))
                 return "不支持偏心钻孔，请核对源文件";
             pad.plated = !a.at(15).isDouble() || flag(a.at(15));
         }
@@ -219,11 +230,13 @@ QString footprintRow(Part &p, const Row &a, QStringList &warnings, int &budget) 
     } else if (type == "POLY" || type == "FILL") {
         if (layer == 1 || layer == 2 || layer == 12)
             return "封装包含独立铜皮，请导出源文件核对";
-        if (layer != 3 && layer != 4 && layer != 7 && layer != 8 && layer != 9 &&
-            layer != 10 && layer != 11 && layer != 13) return {};
+        // Pro layers 5/6 are independent solder-mask openings, 7/8 are paste.
+        if ((layer < 3 || layer > 11) && layer != 13) return {};
         Graphic g;
         g.layer = layer;
-        g.width = qMax(0.01, n(a.at(5)) * mil);
+        const double stroke = n(a.at(5)) * mil;
+        if (!std::isfinite(stroke)) return "封装轮廓线宽无效";
+        g.width = qMax(0.01, stroke);
         g.filled = type == "FILL";
         if (!g.filled) return outline(p, a.at(6).toArray(), g, warnings, budget);
         const auto paths = a.at(7).toArray();
@@ -325,7 +338,7 @@ QString standard(Part &p, const QJsonObject &data, bool symbol, QStringList &war
             if (pad.layer == 11) pad.layer = 12;
             pad.number = cols.value(8).trimmed();
             pad.drillX = pad.drillY = cols.value(9).toDouble() * 2 * symbolUnit;
-            pad.angle = cols.value(11).toDouble();
+            pad.angle = n(cols.value(11));
             pad.plated = cols.value(15) != "N";
             if (cols.value(13).toDouble() > 0) return "请核对标准版槽孔";
             const auto err = padShape(pad, cols.value(1), 0);
@@ -384,19 +397,19 @@ QString parseGeometry(Part &p, const QJsonValue &data, bool symbol, QStringList 
     if (symbol && p.pins.isEmpty()) return "未找到可用的引脚";
     if (!symbol && p.pads.isEmpty()) return "未找到可用的焊盘";
     for (const auto &pin : std::as_const(p.pins))
-        if (pin.number.isEmpty() || !validPoint(pin.pos) || pin.length < 0 || pin.length > 2000 ||
-            std::abs(pin.angle) > 3600) return "引脚编号或坐标异常";
+        if (pin.number.isEmpty() || !validPoint(pin.pos) || !(pin.length >= 0 && pin.length <= 2000) ||
+            !(std::abs(pin.angle) <= 3600)) return "引脚编号或坐标异常";
     for (const auto &pad : std::as_const(p.pads)) {
-        if (!validPoint(pad.pos) || pad.width <= 0 || pad.height <= 0 || pad.width > 1000 ||
-            pad.height > 1000 || pad.drillX < 0 || pad.drillY < 0 || pad.drillX > 1000 ||
-            pad.drillY > 1000 || std::abs(pad.angle) > 3600 ||
+        if (!validPoint(pad.pos) || !(pad.width > 0 && pad.width <= 1000 && pad.height > 0 && pad.height <= 1000) ||
+            !(pad.drillX >= 0 && pad.drillX <= 1000 && pad.drillY >= 0 && pad.drillY <= 1000) ||
+            !(std::abs(pad.angle) <= 3600) || !std::isfinite(pad.radius) ||
             (pad.layer != 1 && pad.layer != 2 && pad.layer != 12) ||
             (pad.layer == 12) != (pad.drillX > 0 && pad.drillY > 0))
-            return "焊盘 " + pad.number + " 的层、尺寸或孔径异常";
+            return "焊盘 " + pad.number + " 的层、坐标、角度、尺寸或孔径异常";
     }
     const auto &graphics = symbol ? p.symbolGraphics : p.footprintGraphics;
     for (const auto &g : graphics) {
-        if (g.width > 100 || std::abs(g.angle) > 3600) return "图形参数异常";
+        if (!(g.width >= 0 && g.width <= 100 && std::abs(g.angle) <= 3600)) return "图形参数异常";
         for (const auto &pos : g.points)
             if (!validPoint(pos)) return "图形坐标异常";
     }

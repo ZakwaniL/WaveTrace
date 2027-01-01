@@ -115,7 +115,7 @@ struct Snapshot {
 
 // 记录一次任务切入至切出的净执行耗时，嵌套中断时间不计入任务。
 struct Timing {
-    qint64 generation = 0;
+    qint64 generation = 0, validFrom = 0;
     QString name;
     qint64 switches = 0, count = 0;
     qint64 last = 0, minimum = 0, maximum = 0, sum = 0;
@@ -139,13 +139,13 @@ struct Slice {
 };
 
 struct Core {
-    qint64 since = 0, elapsed = 0;
+    qint64 since = 0, elapsed = 0, generation = 0;
     quint32 task = 0;
     QList<quint32> interrupts;
 
     Slice slice(quint8 cpu, qint64 end) const {
         const bool isr = !interrupts.isEmpty();
-        return {since, end, isr ? interrupts.last() : task, cpu, isr, 0, {}};
+        return {since, end, isr ? interrupts.last() : task, cpu, isr, isr ? 0 : generation, {}};
     }
 };
 
@@ -179,13 +179,12 @@ struct RtosModel::Impl {
     qint64 frames = 0, errors = 0, lost = 0, switches = 0;
     quint64 revision = 0;
     quint32 seq = 0, micros = 0;
-    qint64 headerUs = 0, nowUs = 0, epochUs = 0;
-    bool haveSnapshot = false;
+    qint64 headerUs = 0, nowUs = 0, epochUs = 0, snapshotUs = 0;
+    bool haveSnapshot = false, awaitingBootEvents = false;
     Snapshot latest;
     QHash<quint32, Timing> timing;
     QHash<quint32, Timing> confirmed;
     size_t unconfirmedSlices = 0;
-    quint32 markedDrops = 0;
     qint64 generation = 0;
     QList<QByteArray> restartCandidates;
     QHash<quint8, Core> cores;
@@ -194,6 +193,7 @@ struct RtosModel::Impl {
     QJsonArray history, faults;
 
     void update(Snapshot &&next);
+    void shiftBootHeaders(qint64 shift);
     Timing &track(quint32 id);
     void event(qint64 time, quint32 id, quint8 type, quint8 cpu);
     bool accept(const char *packet, int size, bool restart = false);
@@ -205,13 +205,17 @@ struct RtosModel::Impl {
 
 Timing &RtosModel::Impl::track(quint32 id) {
     auto &stats = timing[id];
-    if (!stats.generation)
+    if (!stats.generation) {
         stats.generation = ++generation;
+        // 上次完整快照没有该句柄。更早的积压事件不能认作新任务。
+        stats.validFrom = snapshotUs;
+    }
     return stats;
 }
 
 void RtosModel::Impl::update(Snapshot &&next) {
-    if (next.dropped != latest.dropped && !next.gapPending && next.dropped != markedDrops) {
+    // 首张快照的累计值还包括接入之前的溢出，只能作为基线。
+    if (haveSnapshot && next.dropped != latest.dropped && !next.gapPending) {
         // 旧固件只有快照中的累计丢弃数，无法确定缺口位置。撤销上个快照后
         // 不可靠的耗时和片段，保留已确认的统计及实际收到的切入计数。
         for (auto it = timing.begin(); it != timing.end(); ++it) {
@@ -226,6 +230,7 @@ void RtosModel::Impl::update(Snapshot &&next) {
             --unconfirmedSlices;
         }
         cores.clear();
+        awaitingBootEvents = false;
         epochUs = headerUs; // 快照先于积压事件发出时，后到的旧事件也不能重新配对。
     }
     QHash<quint32, const Task *> previous;
@@ -245,6 +250,8 @@ void RtosModel::Impl::update(Snapshot &&next) {
         const auto *before = previous.value(t.id);
         if (before && (before->name != t.name || before->idle != t.idle)) {
             timing.remove(t.id);
+            // v1 没有任务创建时间。只从确认新身份的时刻起为新任务累计耗时。
+            track(t.id).validFrom = headerUs;
             continue;
         }
         if (!timed || !before)
@@ -263,13 +270,31 @@ void RtosModel::Impl::update(Snapshot &&next) {
     timing.removeIf([&](auto it) { return !present.contains(it.key()); });
     // 旧句柄被回收或复用时，未结束的切换片段不能记给下一份任务。
     for (auto &core : cores) {
-        if (core.task && !timing.contains(core.task)) {
+        if (!core.task) continue;
+        const auto stats = timing.constFind(core.task);
+        if (stats == timing.cend() || stats->generation != core.generation) {
             core.task = 0;
             core.elapsed = 0;
+            core.generation = 0;
         }
     }
-    for (const auto &task : std::as_const(next.tasks))
-        track(task.id).name = task.name;
+    bool bindNames = false;
+    for (const auto &task : std::as_const(next.tasks)) {
+        auto &stats = track(task.id);
+        if (stats.name.isEmpty() && !task.name.isEmpty() && stats.switches)
+            bindNames = true;
+        stats.name = task.name;
+    }
+    if (bindNames) {
+        // 切换片段先于首份任务表到达。只补同一代次的名称，不回写已复用的 ID。
+        for (auto &slice : timeline) {
+            if (slice.isr || !slice.generation || !slice.name.isEmpty()) continue;
+            const auto stats = timing.constFind(slice.id);
+            if (stats != timing.cend() && slice.generation == stats->generation)
+                slice.name = stats->name;
+        }
+    }
+    snapshotUs = headerUs;
     confirmed = timing;
     unconfirmedSlices = 0;
 
@@ -293,10 +318,8 @@ void RtosModel::Impl::event(qint64 time, quint32 id, quint8 type, quint8 cpu) {
     if ((segment.isr || segment.id) && segment.end > segment.start) {
         if (!segment.isr) {
             const auto stats = timing.constFind(segment.id);
-            if (stats != timing.cend()) {
-                segment.generation = stats->generation;
+            if (stats != timing.cend() && stats->generation == segment.generation)
                 segment.name = stats->name;
-            }
             core.elapsed += segment.end - segment.start;
         }
         if (timeline.size() == 1024)
@@ -316,15 +339,21 @@ void RtosModel::Impl::event(qint64 time, quint32 id, quint8 type, quint8 cpu) {
     // 连续两次切入可能是采集端缓冲溢出丢掉了切出。只有收到明确的
     // 配对切出，才把该段纳入最短、最长及平均执行耗时。
     if (type == 2) {
-        if (auto it = timing.find(core.task); it != timing.end())
+        if (auto it = timing.find(core.task); it != timing.end() && it->generation == core.generation)
             it->finish(core.elapsed);
     }
     core.elapsed = 0;
+    core.generation = 0;
     core.task = type == 1 ? id : 0;
     if (type == 1) {
         // 允许先收到切换事件、稍后才收到任务名。未登记句柄总数也有上限。
-        if (timing.size() < 256 || timing.contains(id))
-            ++track(id).switches;
+        if (timing.size() < 256 || timing.contains(id)) {
+            auto &stats = track(id);
+            if (time >= stats.validFrom) {
+                core.generation = stats.generation;
+                ++stats.switches;
+            }
+        }
         ++switches;
         const auto ms = time / 1000;
         auto &slot = rate[size_t(ms % 1000)];
@@ -332,6 +361,26 @@ void RtosModel::Impl::event(qint64 time, quint32 id, quint8 type, quint8 cpu) {
             slot = {ms, 0};
         if (slot.ms == ms)
             ++slot.count;
+    }
+}
+
+// 首批事件之前仅有快照和故障。若后到的事件证明时钟原点过早，
+// 同步平移本次启动的包头和身份边界，不改动重启前已确认的数据。
+void RtosModel::Impl::shiftBootHeaders(qint64 shift) {
+    headerUs += shift;
+    nowUs += shift;
+    if (haveSnapshot) snapshotUs += shift;
+    for (auto *table : {&timing, &confirmed})
+        for (auto &task : *table)
+            if (task.validFrom >= epochUs) task.validFrom += shift;
+    for (auto *rows : {&history, &faults}) {
+        for (auto i = rows->size(); i > 0; --i) {
+            auto row = rows->at(i - 1).toObject();
+            const auto time = row["timeUs"].toInteger();
+            if (time < epochUs) break;
+            row["timeUs"] = time + shift;
+            rows->replace(i - 1, row);
+        }
     }
 }
 
@@ -351,11 +400,16 @@ bool RtosModel::Impl::accept(const char *packet, int size, bool restart) {
     QString reason;
     // 负的小幅抖动不应让播放轴多出约 71 分钟。时钟回绕时按相邻帧的
     // 最短有符号差扩展，迟到的事件仍相对于各自包头定位。
-    // 重启后的零时刻接在旧时间轴末尾。首份快照之前的排队事件仍需映射到新时间轴。
-    qint64 base = !frames ? stamp : restarted ? nowUs + 1 + stamp : headerUs + eventDelta(stamp, micros);
+    qint64 base = !frames ? stamp : headerUs + eventDelta(stamp, micros);
+    if (restarted) {
+        // 重置采集序号不一定重置硬件计时器。连续时只计增量，计时器回退时
+        // 将新纪元的零点接在旧轴末端，保留首份快照前已排队的切换事件。
+        base = stamp < micros ? nowUs + 1 + stamp : std::max(nowUs + 1, base);
+    }
     if (kind == 1 && !next.decode(p, end))
         return false;
     if (kind == 2) {
+        const auto originalBase = base;
         for (const auto *e = p; e < end; e += 10) {
             const auto type = u8(e + 8);
             if (!type || type > 5 || (type <= 2 && !u32(e + 4)) ||
@@ -366,7 +420,13 @@ bool RtosModel::Impl::accept(const char *packet, int size, bool restart) {
                 base += clockPeriod;
             if (restarted)
                 base = std::max(base, nowUs + 1 - offset);
+            else if (awaitingBootEvents && step == 1 && type != 5)
+                base = std::max(base, epochUs - offset);
         }
+        // 不凭首张快照的时间判断硬件是否归零。仅在整帧验证后，
+        // 按最早事件与旧段末尾的实际重叠量修正新段，保留事件间隔。
+        if (!restarted && awaitingBootEvents && base > originalBase)
+            shiftBootHeaders(base - originalBase);
     }
     if (kind == 3) {
         const auto *str = p + 36;
@@ -377,16 +437,18 @@ bool RtosModel::Impl::accept(const char *packet, int size, bool restart) {
     if (restarted) {
         // 重启后的设备时间接在旧时间轴之后；保留已经完成的历史和故障现场。
         epochUs = nowUs + 1;
+        awaitingBootEvents = true;
         cores.clear();
         timing.clear();
         confirmed.clear();
         unconfirmedSlices = 0;
-        markedDrops = 0;
+        snapshotUs = 0;
         latest = {};
         haveSnapshot = false;
         rate = {};
     } else if (frames && step != 1) {
         lost += step - 1;
+        awaitingBootEvents = false;
         cores.clear();
         latest.gapPending = false;
     }
@@ -400,9 +462,11 @@ bool RtosModel::Impl::accept(const char *packet, int size, bool restart) {
     if (kind == 1) {
         update(std::move(next));
     } else if (kind == 2) {
+        awaitingBootEvents = false;
         for (const auto *e = p; e < end; e += 10) {
             if (u8(e + 8) == 5) {
-                markedDrops = u32(e + 4);
+                // 标记携带累计值。即使没有下一份快照，也要立即反映这次溢出。
+                latest.dropped = u32(e + 4);
                 latest.gapPending = false;
                 cores.clear();
                 continue;
@@ -420,6 +484,11 @@ bool RtosModel::Impl::accept(const char *packet, int size, bool restart) {
         for (const auto key : {"taskId", "pc", "lr", "sp", "xpsr", "cfsr", "hfsr", "mmfar", "bfar"}) {
             fault[key] = qint64(u32(p));
             p += 4;
+        }
+        const auto task = timing.constFind(quint32(fault["taskId"].toInteger()));
+        if (task != timing.cend() && !task->name.isEmpty() && base >= task->validFrom) {
+            fault["taskName"] = task->name;
+            fault["taskGeneration"] = task->generation;
         }
         faults.append(fault);
     }
@@ -546,10 +615,10 @@ QJsonArray RtosModel::Impl::tasks() const {
 
 QJsonArray RtosModel::Impl::slices() const {
     QJsonArray result;
-    const auto append = [&](const Slice &s, bool active = false) {
+    const auto append = [&](const Slice &s) {
         QJsonObject slice{{"startUs", s.start}, {"endUs", s.end}, {"core", s.core},
                           {"id", qint64(s.id)}, {"isr", s.isr}};
-        if (!active && !s.isr) {
+        if (!s.isr) {
             const auto current = timing.constFind(s.id);
             if (current == timing.cend() || current->generation != s.generation) {
                 slice["generation"] = s.generation;
@@ -569,7 +638,7 @@ QJsonArray RtosModel::Impl::slices() const {
         if ((s.isr || s.id) && s.start < s.end) {
             if (result.size() == 1024)
                 result.removeFirst();
-            append(s, true);
+            append(s);
         }
     }
     return result;

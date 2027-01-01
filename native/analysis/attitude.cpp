@@ -33,7 +33,7 @@ void Orientation::clear() {
     raw = reference = QQuaternion();
     relative = false;
     mode = Idle;
-    last = 0;
+    lastGyro = missing;
     arrival.invalidate();
 }
 
@@ -57,7 +57,10 @@ bool Orientation::feed(double ms, const QMap<QString, double> &values) {
             v.insert(normalized(it.key()), it.value());
     auto commit = [&](Mode m, QQuaternion q) {
         raw = q.normalized();
-        last = ms;
+        if (m == Gyro || m == Both)
+            lastGyro = ms;
+        else if (m != Accel)
+            lastGyro = missing;
         mode = m;
         arrival.start();
         return true;
@@ -97,8 +100,10 @@ bool Orientation::feed(double ms, const QMap<QString, double> &values) {
     const bool first = mode == Idle || mode == Quaternion || mode == Euler;
     QQuaternion pose = first ? QQuaternion() : raw;
     // 角速度以机体坐标表示，按样本间隔右乘增量。跨越 500 ms 的间断不积分。
-    const double dt = (ms - last) * .001;
-    if (gyro && !first && dt > 0 && dt <= .5) {
+    // 分包的加速度只参与重力校正，不能截短两次角速度之间的积分时间。
+    const double dt = (ms - lastGyro) * .001;
+    const bool recentGyro = dt >= 0 && dt <= .5;
+    if (gyro && recentGyro && dt > 0) {
         const double speed = std::hypot(gx, gy, gz);
         if (speed > 0 && std::isfinite(speed)) {
             const double half = speed * dt * (radians ? .5 : pi / 360.);
@@ -107,10 +112,12 @@ bool Orientation::feed(double ms, const QMap<QString, double> &values) {
             pose = (pose * step).normalized();
         }
     }
-    if (accel && (first || !gyro)) {
-        const double roll = std::atan2(y, z) * 180. / pi;
-        const double pitch = std::atan2(-x, std::hypot(y, z)) * 180. / pi;
-        pose = body(QVector3D(roll, pitch, first ? 0 : angles(pose).z()));
+    if (accel && (first || (!gyro && !std::isfinite(lastGyro)))) {
+        // 仅靠重力无法测偏航。竖直时也不能由接近零的分量（含负零）确定横滚。
+        const double yz = std::hypot(y, z);
+        const double roll = yz < magnitude * 1e-6 ? 0 : std::atan2(y, z) * 180. / pi;
+        const double pitch = std::atan2(-x, yz) * 180. / pi;
+        pose = body(QVector3D(roll, pitch, 0));
     } else if (accel) {
         // 在世界系将实测重力方向向 +Z 拉回，不在俯仰 ±90° 附近插值欧拉角。
         const auto up = pose.rotatedVector(QVector3D(x / magnitude, y / magnitude, z / magnitude));
@@ -118,7 +125,8 @@ bool Orientation::feed(double ms, const QMap<QString, double> &values) {
         if (h > 1e-7 || up.z() < 0) {
             const QVector3D axis = h > 1e-7 ? QVector3D(up.y() / h, -up.x() / h, 0) : QVector3D(1, 0, 0);
             const double tilt = std::atan2(h, up.z()) * 180. / pi;
-            pose = QQuaternion::fromAxisAndAngle(axis, blend * tilt) * pose;
+            const double gain = gyro || recentGyro ? blend : 1.;
+            pose = QQuaternion::fromAxisAndAngle(axis, gain * tilt) * pose;
         }
     }
     return commit(accel ? (gyro ? Both : Accel) : Gyro, pose);
