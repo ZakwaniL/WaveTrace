@@ -52,9 +52,15 @@ struct Task {
 
 struct Snapshot {
     quint32 ticks = 0, heapTotal = unknown, heapFree = unknown, heapMinFree = unknown, dropped = 0;
+    bool gapPending = false;
     QList<Task> tasks;
     QJsonArray objects;
     QJsonValue cpu;
+
+    bool hasCounters() const {
+        // 禁用运行统计时，协议要求总计数与所有任务的运行计数同时为零。
+        return ticks || std::any_of(tasks.begin(), tasks.end(), [](const Task &t) { return t.run != 0; });
+    }
 
     bool decode(const char *p, const char *end) {
         if (end - p < 24)
@@ -73,6 +79,8 @@ struct Snapshot {
         for (int i = 0; i < nt; ++i) {
             if (end - p < 21)
                 return false;
+            if (i == 0)
+                gapPending = u8(p + 18) & 0x80;
             Task t{u32(p), u32(p + 4), u32(p + 8), u32(p + 12), u8(p + 16), u8(p + 17), u8(p + 19),
                    bool(u8(p + 18) & 1), {}, {}};
             p += 20;
@@ -107,6 +115,8 @@ struct Snapshot {
 
 // 记录一次任务切入至切出的净执行耗时，嵌套中断时间不计入任务。
 struct Timing {
+    qint64 generation = 0;
+    QString name;
     qint64 switches = 0, count = 0;
     qint64 last = 0, minimum = 0, maximum = 0, sum = 0;
 
@@ -124,6 +134,8 @@ struct Slice {
     quint32 id;
     quint8 core;
     bool isr;
+    qint64 generation;
+    QString name;
 };
 
 struct Core {
@@ -133,7 +145,7 @@ struct Core {
 
     Slice slice(quint8 cpu, qint64 end) const {
         const bool isr = !interrupts.isEmpty();
-        return {since, end, isr ? interrupts.last() : task, cpu, isr};
+        return {since, end, isr ? interrupts.last() : task, cpu, isr, 0, {}};
     }
 };
 
@@ -171,23 +183,51 @@ struct RtosModel::Impl {
     bool haveSnapshot = false;
     Snapshot latest;
     QHash<quint32, Timing> timing;
+    QHash<quint32, Timing> confirmed;
+    size_t unconfirmedSlices = 0;
+    quint32 markedDrops = 0;
+    qint64 generation = 0;
+    QList<QByteArray> restartCandidates;
     QHash<quint8, Core> cores;
     std::array<RateBin, 1000> rate{};
     std::deque<Slice> timeline;
     QJsonArray history, faults;
 
     void update(Snapshot &&next);
+    Timing &track(quint32 id);
     void event(qint64 time, quint32 id, quint8 type, quint8 cpu);
-    bool accept(const char *packet, int size);
+    bool accept(const char *packet, int size, bool restart = false);
     qsizetype resync(qsizetype pos);
-    void feed(const std::function<void(const QByteArray &)> &onFrame);
+    void feed(const std::function<void(const QByteArray &)> &onFrame, bool indexed);
     QJsonArray tasks() const;
     QJsonArray slices() const;
 };
 
+Timing &RtosModel::Impl::track(quint32 id) {
+    auto &stats = timing[id];
+    if (!stats.generation)
+        stats.generation = ++generation;
+    return stats;
+}
+
 void RtosModel::Impl::update(Snapshot &&next) {
-    if (next.dropped != latest.dropped)
+    if (next.dropped != latest.dropped && !next.gapPending && next.dropped != markedDrops) {
+        // 旧固件只有快照中的累计丢弃数，无法确定缺口位置。撤销上个快照后
+        // 不可靠的耗时和片段，保留已确认的统计及实际收到的切入计数。
+        for (auto it = timing.begin(); it != timing.end(); ++it) {
+            const auto switchesSeen = it->switches;
+            const auto identity = it->generation;
+            *it = confirmed.value(it.key());
+            it->switches = switchesSeen;
+            it->generation = identity;
+        }
+        while (unconfirmedSlices && !timeline.empty()) {
+            timeline.pop_back();
+            --unconfirmedSlices;
+        }
         cores.clear();
+        epochUs = headerUs; // 快照先于积压事件发出时，后到的旧事件也不能重新配对。
+    }
     QHash<quint32, const Task *> previous;
     for (const auto &t : std::as_const(latest.tasks))
         previous.insert(t.id, &t);
@@ -195,7 +235,7 @@ void RtosModel::Impl::update(Snapshot &&next) {
     QSet<quint32> present;
     // 无符号相减同时处理计数器回绕。总时钟未启用、首帧或任务句柄被复用时留空。
     const quint32 dt = next.ticks - latest.ticks;
-    const bool timed = haveSnapshot && dt && next.ticks && latest.ticks;
+    const bool timed = haveSnapshot && dt && next.hasCounters() && latest.hasCounters();
     int idleTasks = 0, idleSamples = 0;
     qint64 idleTicks = 0;
     for (auto &t : next.tasks) {
@@ -228,8 +268,10 @@ void RtosModel::Impl::update(Snapshot &&next) {
             core.elapsed = 0;
         }
     }
-    for (auto id : present)
-        (void)timing[id];
+    for (const auto &task : std::as_const(next.tasks))
+        track(task.id).name = task.name;
+    confirmed = timing;
+    unconfirmedSlices = 0;
 
     if (history.size() == 300)
         history.removeFirst();
@@ -247,13 +289,20 @@ void RtosModel::Impl::event(qint64 time, quint32 id, quint8 type, quint8 cpu) {
         core = {};
         return;
     }
-    const auto segment = core.slice(cpu, time);
+    auto segment = core.slice(cpu, time);
     if ((segment.isr || segment.id) && segment.end > segment.start) {
+        if (!segment.isr) {
+            const auto stats = timing.constFind(segment.id);
+            if (stats != timing.cend()) {
+                segment.generation = stats->generation;
+                segment.name = stats->name;
+            }
+            core.elapsed += segment.end - segment.start;
+        }
         if (timeline.size() == 1024)
             timeline.pop_front();
-        timeline.push_back(segment);
-        if (!segment.isr)
-            core.elapsed += segment.end - segment.start;
+        timeline.push_back(std::move(segment));
+        unconfirmedSlices = std::min(unconfirmedSlices + 1, timeline.size());
     }
     core.since = time;
     if (type == 3) {
@@ -275,7 +324,7 @@ void RtosModel::Impl::event(qint64 time, quint32 id, quint8 type, quint8 cpu) {
     if (type == 1) {
         // 允许先收到切换事件、稍后才收到任务名。未登记句柄总数也有上限。
         if (timing.size() < 256 || timing.contains(id))
-            ++timing[id].switches;
+            ++track(id).switches;
         ++switches;
         const auto ms = time / 1000;
         auto &slot = rate[size_t(ms % 1000)];
@@ -286,14 +335,14 @@ void RtosModel::Impl::event(qint64 time, quint32 id, quint8 type, quint8 cpu) {
     }
 }
 
-bool RtosModel::Impl::accept(const char *packet, int size) {
+bool RtosModel::Impl::accept(const char *packet, int size, bool restart) {
     const auto kind = u8(packet + 5);
     const auto serial = u32(packet + 8), stamp = u32(packet + 12);
     const auto *p = packet + headerSize, *end = packet + size - crcSize;
     const quint32 step = serial - seq;
     // 0 也是普通序号回绕后的首包，跨过 0xffffffff 的漏帧仍应统计。
-    const bool restarted = frames && serial == 0 &&
-        (step > 0x7fffffffu || (step != 1 && eventDelta(stamp, micros) < 0));
+    const bool restarted = restart || (frames && serial == 0 &&
+        (step > 0x7fffffffu || (step != 1 && eventDelta(stamp, micros) < 0)));
     if (frames && !restarted && (!step || step > 0x7fffffffu))
         return false;
 
@@ -302,13 +351,15 @@ bool RtosModel::Impl::accept(const char *packet, int size) {
     QString reason;
     // 负的小幅抖动不应让播放轴多出约 71 分钟。时钟回绕时按相邻帧的
     // 最短有符号差扩展，迟到的事件仍相对于各自包头定位。
-    qint64 base = !frames ? stamp : restarted ? nowUs + 1 : headerUs + eventDelta(stamp, micros);
+    // 重启后的零时刻接在旧时间轴末尾。首份快照之前的排队事件仍需映射到新时间轴。
+    qint64 base = !frames ? stamp : restarted ? nowUs + 1 + stamp : headerUs + eventDelta(stamp, micros);
     if (kind == 1 && !next.decode(p, end))
         return false;
     if (kind == 2) {
         for (const auto *e = p; e < end; e += 10) {
             const auto type = u8(e + 8);
-            if (!type || type > 4 || (type <= 2 && !u32(e + 4)))
+            if (!type || type > 5 || (type <= 2 && !u32(e + 4)) ||
+                (type == 5 && (end - p != 10 || u8(e + 9) != 255)))
                 return false;
             const auto offset = eventDelta(u32(e), stamp);
             if (!frames && base + offset < 0)
@@ -328,12 +379,16 @@ bool RtosModel::Impl::accept(const char *packet, int size) {
         epochUs = nowUs + 1;
         cores.clear();
         timing.clear();
+        confirmed.clear();
+        unconfirmedSlices = 0;
+        markedDrops = 0;
         latest = {};
         haveSnapshot = false;
         rate = {};
     } else if (frames && step != 1) {
         lost += step - 1;
         cores.clear();
+        latest.gapPending = false;
     }
     seq = serial;
     if (base >= headerUs) {
@@ -346,6 +401,12 @@ bool RtosModel::Impl::accept(const char *packet, int size) {
         update(std::move(next));
     } else if (kind == 2) {
         for (const auto *e = p; e < end; e += 10) {
+            if (u8(e + 8) == 5) {
+                markedDrops = u32(e + 4);
+                latest.gapPending = false;
+                cores.clear();
+                continue;
+            }
             const auto t = base + eventDelta(u32(e), stamp);
             if (t >= epochUs) {
                 nowUs = std::max(nowUs, t);
@@ -388,7 +449,7 @@ qsizetype RtosModel::Impl::resync(qsizetype pos) {
     return -1;
 }
 
-void RtosModel::Impl::feed(const std::function<void(const QByteArray &)> &onFrame) {
+void RtosModel::Impl::feed(const std::function<void(const QByteArray &)> &onFrame, bool indexed) {
     qsizetype used = 0;
     while (used < pending.size()) {
         const auto pos = pending.indexOf("WTRT", used);
@@ -420,7 +481,42 @@ void RtosModel::Impl::feed(const std::function<void(const QByteArray &)> &onFram
             used += 4;
             continue;
         }
-        if (!accept(p, size))
+        const auto serial = u32(p + 8), stamp = u32(p + 12);
+        const auto step = serial - seq;
+        if (!restartCandidates.isEmpty()) {
+            const auto *last = restartCandidates.constLast().constData();
+            if (serial != u32(last + 8) + 1 || stamp < u32(last + 12)) {
+                errors += restartCandidates.size();
+                restartCandidates.clear();
+            }
+        }
+        // 无启动标识的 v1：序号 0 丢失时，要求序号与设备时间同时大幅回退，
+        // 且从启动初期起连续三帧有效。单个迟到包、重复包、计数器回绕均不触发。
+        const bool possibleRestart = frames && serial && serial <= 32 && serial <= seq / 2 &&
+            step > 0x7fffffffu && stamp < micros && stamp <= micros / 2;
+        if (!indexed && (possibleRestart || !restartCandidates.isEmpty())) {
+            restartCandidates.append(QByteArray(p, size));
+            used += size;
+            if (restartCandidates.size() < 3)
+                continue;
+            Impl probe;
+            const bool valid = std::all_of(restartCandidates.cbegin(), restartCandidates.cend(),
+                [&](const QByteArray &frame) { return probe.accept(frame.constData(), int(frame.size())); });
+            if (valid) {
+                bool first = true;
+                for (const auto &frame : std::as_const(restartCandidates)) {
+                    accept(frame.constData(), int(frame.size()), first);
+                    first = false;
+                    if (onFrame)
+                        onFrame(frame);
+                }
+            } else {
+                errors += restartCandidates.size();
+            }
+            restartCandidates.clear();
+            continue;
+        }
+        if (!accept(p, size, indexed && possibleRestart))
             ++errors;
         else if (onFrame)
             onFrame(QByteArray(p, size));
@@ -434,7 +530,8 @@ QJsonArray RtosModel::Impl::tasks() const {
     for (const auto &t : latest.tasks) {
         const auto stats = timing.value(t.id);
         result.append(QJsonObject{
-            {"id", qint64(t.id)}, {"name", t.name}, {"state", t.state}, {"priority", t.priority},
+            {"id", qint64(t.id)}, {"name", t.name}, {"generation", stats.generation},
+            {"state", t.state}, {"priority", t.priority},
             {"idle", t.idle}, {"core", t.core == 255 ? QJsonValue() : QJsonValue(int(t.core))},
             {"cpu", t.cpu}, {"runTime", qint64(t.run)}, {"stackTotal", measured(t.total)},
             {"stackMinFree", measured(t.minimum)}, {"switches", stats.switches},
@@ -449,18 +546,30 @@ QJsonArray RtosModel::Impl::tasks() const {
 
 QJsonArray RtosModel::Impl::slices() const {
     QJsonArray result;
-    const auto append = [&](const Slice &s) {
-        result.append(QJsonObject{{"startUs", s.start}, {"endUs", s.end}, {"core", s.core},
-                                  {"id", qint64(s.id)}, {"isr", s.isr}});
+    const auto append = [&](const Slice &s, bool active = false) {
+        QJsonObject slice{{"startUs", s.start}, {"endUs", s.end}, {"core", s.core},
+                          {"id", qint64(s.id)}, {"isr", s.isr}};
+        if (!active && !s.isr) {
+            const auto current = timing.constFind(s.id);
+            if (current == timing.cend() || current->generation != s.generation) {
+                slice["generation"] = s.generation;
+                slice["name"] = s.name;
+                slice["historical"] = true;
+            }
+        }
+        result.append(slice);
     };
     for (const auto &s : timeline)
         append(s);
+    // 未到达缺口位置时不能把当前任务的临时片段延长至新快照时刻。
+    if (latest.gapPending)
+        return result;
     for (auto it = cores.cbegin(); it != cores.cend(); ++it) {
         const auto s = it->slice(it.key(), nowUs);
         if ((s.isr || s.id) && s.start < s.end) {
             if (result.size() == 1024)
                 result.removeFirst();
-            append(s);
+            append(s, true);
         }
     }
     return result;
@@ -483,10 +592,18 @@ void RtosModel::reset(bool keepPartialFrame) {
 }
 
 void RtosModel::feed(const QByteArray &bytes, const std::function<void(const QByteArray &)> &onFrame) {
+    ingest(bytes, onFrame, false);
+}
+
+void RtosModel::feedIndexed(const QByteArray &bytes) {
+    ingest(bytes, {}, true);
+}
+
+void RtosModel::ingest(const QByteArray &bytes, const std::function<void(const QByteArray &)> &onFrame, bool indexed) {
     // 即使一次读入整份抓包，暂存区也只需容纳一个待补齐帧和一个输入块。
     for (qsizetype offset = 0; offset < bytes.size(); offset += maxPayload) {
         d->pending.append(bytes.constData() + offset, std::min<qsizetype>(maxPayload, bytes.size() - offset));
-        d->feed(onFrame);
+        d->feed(onFrame, indexed);
     }
 }
 

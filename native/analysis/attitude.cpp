@@ -31,7 +31,6 @@ QString Orientation::normalized(QString s) {
 
 void Orientation::clear() {
     raw = reference = QQuaternion();
-    rpy = {};
     relative = false;
     mode = Idle;
     last = 0;
@@ -90,29 +89,39 @@ bool Orientation::feed(double ms, const QMap<QString, double> &values) {
         return missing;
     };
     double x = get(0), y = get(1), z = get(2), gx = get(3), gy = get(4), gz = get(5);
-    // 加速度先换算为 g，角速度在积分前统一换算为度每秒。
-    double g = std::hypot(x, y, z) / (mps ? 9.80665 : 1.);
+    const double magnitude = std::hypot(x, y, z);
+    const double g = magnitude / (mps ? 9.80665 : 1.);
     bool accel = g >= .2 && g <= 8, gyro = std::isfinite(gx) && std::isfinite(gy) && std::isfinite(gz);
     if (!accel && !gyro)
         return false;
     const bool first = mode == Idle || mode == Quaternion || mode == Euler;
-    if (first)
-        rpy = {};
-    // 用采样时间积分，不使用界面刷新时间。跨越 500 ms 的间断不积分，避免姿态突跳。
-    double dt = (double(ms) - last) * .001;
+    QQuaternion pose = first ? QQuaternion() : raw;
+    // 角速度以机体坐标表示，按样本间隔右乘增量。跨越 500 ms 的间断不积分。
+    const double dt = (ms - last) * .001;
     if (gyro && !first && dt > 0 && dt <= .5) {
-        double scale = dt * (radians ? 180. / pi : 1.);
-        rpy.setX(wrap(rpy.x() + gx * scale));
-        rpy.setY(std::clamp(rpy.y() + gy * scale, -89.9, 89.9));
-        rpy.setZ(wrap(rpy.z() + gz * scale));
+        const double speed = std::hypot(gx, gy, gz);
+        if (speed > 0 && std::isfinite(speed)) {
+            const double half = speed * dt * (radians ? .5 : pi / 360.);
+            const double s = std::sin(half);
+            const QQuaternion step(std::cos(half), gx / speed * s, gy / speed * s, gz / speed * s);
+            pose = (pose * step).normalized();
+        }
     }
-    if (accel) {
-        double alpha = first || !gyro ? 1. : blend;
-        double roll = std::atan2(y, z) * 180. / pi, pitch = std::atan2(-x, std::hypot(y, z)) * 180. / pi;
-        rpy.setX(wrap(rpy.x() + alpha * wrap(roll - rpy.x())));
-        rpy.setY(std::clamp(rpy.y() + alpha * (pitch - rpy.y()), -89.9, 89.9));
+    if (accel && (first || !gyro)) {
+        const double roll = std::atan2(y, z) * 180. / pi;
+        const double pitch = std::atan2(-x, std::hypot(y, z)) * 180. / pi;
+        pose = body(QVector3D(roll, pitch, first ? 0 : angles(pose).z()));
+    } else if (accel) {
+        // 在世界系将实测重力方向向 +Z 拉回，不在俯仰 ±90° 附近插值欧拉角。
+        const auto up = pose.rotatedVector(QVector3D(x / magnitude, y / magnitude, z / magnitude));
+        const double h = std::hypot(up.x(), up.y());
+        if (h > 1e-7 || up.z() < 0) {
+            const QVector3D axis = h > 1e-7 ? QVector3D(up.y() / h, -up.x() / h, 0) : QVector3D(1, 0, 0);
+            const double tilt = std::atan2(h, up.z()) * 180. / pi;
+            pose = QQuaternion::fromAxisAndAngle(axis, blend * tilt) * pose;
+        }
     }
-    return commit(accel ? (gyro ? Both : Accel) : Gyro, body(rpy));
+    return commit(accel ? (gyro ? Both : Accel) : Gyro, pose);
 }
 
 AxisView::AxisView(Orientation *att) : model(att) {

@@ -76,6 +76,18 @@ bool History::append(double ms, quint64 id, const QMap<QString, double> &input, 
         }
         s.v[i] = it.value();
         any = true;
+        auto &points = spectrumPoints[i];
+        const SpectrumPoint point{ms, it.value()};
+        if (points.isEmpty() || points.constLast().ms <= ms) {
+            points.append(point);
+        } else {
+            // 与波形一样，迟到的数据按时刻排序，同一时刻按到达顺序排列。
+            auto pos = std::upper_bound(points.cbegin(), points.cend(), ms,
+                                        [](double t, const SpectrumPoint &p) { return t < p.ms; });
+            points.insert(pos, point);
+        }
+        if (points.size() > maxFftSize)
+            points.removeFirst();
     }
     if (!any)
         return false;

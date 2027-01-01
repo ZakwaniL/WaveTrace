@@ -45,7 +45,8 @@ QWidget *Workbench::projects() {
 bool Workbench::isCurrentProject(const QJsonObject &obj) {
     const auto version = obj["appVersion"].toString();
     return obj["schema"] == WaveTraceRelease::projectFormat &&
-           (version == WaveTraceRelease::version || version == "2.0.1" || version == "2.0.0") && obj["link"].isObject() &&
+           (version == WaveTraceRelease::version || version == "2.1.0" || version == "2.0.1" || version == "2.0.0") &&
+           obj["link"].isObject() &&
            obj["protocol"].isObject() && obj["analysis"].isObject() && obj["automation"].isObject() &&
            obj["recording"].isObject() && obj["commands"].isArray();
 }

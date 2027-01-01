@@ -1,4 +1,4 @@
-# 三个安装包核验后运行 cmake -DRELEASE_DIR=dist/release-2.1.0 -P cmake/UpdateManifest.cmake
+# 三个安装包核验后运行 cmake -DRELEASE_DIR=dist/release-2.1.1 -P cmake/UpdateManifest.cmake
 # 将 update.json 和三个安装包一起上传到同一个 GitHub Release 草稿，核对后发布。
 cmake_minimum_required(VERSION 3.21)
 if(NOT IS_DIRECTORY "${RELEASE_DIR}")

@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QVarLengthArray>
 #include <QtEndian>
 #include <cmath>
 #include <cstring>
@@ -69,9 +70,11 @@ QByteArray materialColor(QByteArrayView values) {
     return bytes;
 }
 
-QString appendFace(QByteArrayView line, int vertexCount, QByteArray &indices, QByteArray &colors,
-                   const QByteArray &color) {
-    int first = 0, last = 0, count = 0;
+QString appendFace(QByteArrayView line, const QByteArray &positions, QByteArray &indices,
+                   QByteArray &colors, const QByteArray &color, int &earBudget) {
+    const int vertexCount = int(positions.size() / 12);
+    QVarLengthArray<int, 8> face;
+    int fields = 0;
     while (!line.isEmpty()) {
         auto field = token(line);
         // The vertex index precedes the optional texture and normal indices (v/vt/vn).
@@ -81,18 +84,97 @@ QString appendFace(QByteArrayView line, int vertexCount, QByteArray &indices, QB
         int value = field.toInt(&ok);
         if (!ok || !value || value < -vertexCount || value > vertexCount) return "OBJ 顶点索引无效";
         const int index = value > 0 ? value - 1 : vertexCount + value;
-        if (!count) first = index;
-        if (count >= 2 && first != index && last != index && last != first) {
-            if (indices.size() >= maxTriangles * 12) return "模型超过 60 万个三角面，无法预览";
-            appendWord(indices, quint32(first));
-            appendWord(indices, quint32(last));
-            appendWord(indices, quint32(index));
-            colors.append(color);
-        }
-        last = index;
-        ++count;
+        ++fields;
+        if (face.isEmpty() || face.last() != index) face.append(index);
     }
-    return count >= 3 ? QString() : QString("OBJ 面片不完整");
+    if (fields < 3) return "OBJ 面片不完整";
+    // Repeated indices are common in exported meshes. Skip collapsed faces.
+    if (face.last() == face.first()) face.removeLast();
+    if (face.size() < 3) return {};
+    if (indices.size() / 12 + face.size() - 2 > maxTriangles)
+        return "模型超过 60 万个三角面，无法预览";
+    const auto triangle = [&](int a, int b, int c) {
+        appendWord(indices, quint32(a));
+        appendWord(indices, quint32(b));
+        appendWord(indices, quint32(c));
+        colors.append(color);
+    };
+    if (face.size() == 3) {
+        triangle(face[0], face[1], face[2]);
+        return {};
+    }
+
+    // Project along the dominant component of the polygon normal. Cyclic
+    // coordinate order keeps the original winding on all three planes.
+    const auto coordinate = [&](int index, int axis) {
+        const auto bits = qFromLittleEndian<quint32>(positions.constData() + 12 * index + 4 * axis);
+        float value;
+        std::memcpy(&value, &bits, sizeof value);
+        return double(value);
+    };
+    double normal[3] = {};
+    for (int i = 0; i < face.size(); ++i) {
+        const int a = face[i], b = face[(i + 1) % face.size()];
+        for (int j = 0; j < 3; ++j) {
+            const int x = (j + 1) % 3, y = (j + 2) % 3;
+            normal[j] += coordinate(a, x) * coordinate(b, y) - coordinate(a, y) * coordinate(b, x);
+        }
+    }
+    int axis = 0;
+    for (int i = 1; i < 3; ++i)
+        if (std::abs(normal[i]) > std::abs(normal[axis])) axis = i;
+    if (normal[axis] == 0) return {};
+    const auto turn = [sign = normal[axis] > 0 ? 1 : -1](QPointF a, QPointF b, QPointF c) {
+        const auto u = b - a, v = c - a;
+        return sign * (u.x() * v.y() - u.y() * v.x());
+    };
+    struct Vertex { int index; QPointF p; };
+    QVarLengthArray<Vertex, 8> ring;
+    for (int index : face) {
+        const QPointF p(coordinate(index, (axis + 1) % 3), coordinate(index, (axis + 2) % 3));
+        if (ring.isEmpty() || ring.last().p != p) ring.append(Vertex{index, p});
+    }
+    if (ring.size() > 1 && ring.first().p == ring.last().p) ring.removeLast();
+    bool convex = true;
+    for (int i = 0; i < ring.size(); ++i) {
+        if (turn(ring[i].p, ring[(i + 1) % ring.size()].p, ring[(i + 2) % ring.size()].p) < 0) {
+            convex = false;
+            break;
+        }
+    }
+    if (convex) {
+        for (int i = 2; i < ring.size(); ++i)
+            triangle(ring[0].index, ring[i - 1].index, ring[i].index);
+        return {};
+    }
+
+    // For concave faces clip only ears whose triangle contains no other
+    // vertex, including on its diagonal. Bound the work across the model.
+    while (ring.size() > 3) {
+        const int n = int(ring.size());
+        for (int i = 0; i < n; ++i) {
+            const int prev = (i + n - 1) % n, next = (i + 1) % n;
+            const auto &a = ring[prev], &b = ring[i], &c = ring[next];
+            if (turn(a.p, b.p, c.p) <= 0) continue;
+            if ((earBudget -= n) < 0) return "OBJ 凹多边形过于复杂，请先将模型三角化";
+            bool occupied = false;
+            for (int j = 0; j < n; ++j) {
+                if (j == prev || j == i || j == next) continue;
+                const auto p = ring[j].p;
+                if (turn(a.p, b.p, p) >= 0 && turn(b.p, c.p, p) >= 0 && turn(c.p, a.p, p) >= 0) {
+                    occupied = true;
+                    break;
+                }
+            }
+            if (occupied) continue;
+            triangle(a.index, b.index, c.index);
+            ring.removeAt(i);
+            break;
+        }
+        if (ring.size() == n) return "OBJ 面片轮廓无效，请先将模型三角化";
+    }
+    triangle(ring[0].index, ring[1].index, ring[2].index);
+    return {};
 }
 } // namespace
 
@@ -138,6 +220,7 @@ QJsonObject previewObj(const QByteArray &raw) {
     if (raw.isEmpty() || raw.contains('\0')) return error("OBJ 模型为空或格式错误");
 
     QByteArray positions, indices, colors, material;
+    int earBudget = 32000000;
     QHash<QByteArray, QByteArray> palette;
     const auto neutral = QByteArray::fromHex("95a1b5");
     QByteArray color = neutral;
@@ -164,7 +247,7 @@ QJsonObject previewObj(const QByteArray &raw) {
                 appendWord(positions, bits);
             }
         } else if (key == "f") {
-            const auto reason = appendFace(line, int(positions.size() / 12), indices, colors, color);
+            const auto reason = appendFace(line, positions, indices, colors, color, earBudget);
             if (!reason.isEmpty()) return error(reason);
         } else if (key == "newmtl" || key == "usemtl") {
             if (line.size() > 256) return error("OBJ 材质名称过长");

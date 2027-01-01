@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QList>
 #include <QMap>
 #include <QStringList>
 #include <QWidget>
@@ -20,6 +21,7 @@ namespace wavetrace::analysis {
 constexpr double pi = 3.14159265358979323846;
 constexpr double missing = std::numeric_limits<double>::quiet_NaN();
 constexpr int maxChannels = 16;
+constexpr int maxFftSize = 8192;
 inline const QColor canvas("#101a2c"), grid("#283951"), ink("#e6f0ff"), dim("#9fb4cf");
 
 QColor color(int index);
@@ -48,6 +50,9 @@ struct History {
     QStringList names;
     Samples samples;
     QString clockLabel;
+    // 每个通道各自保留最近一个最大 FFT 窗口，独立于波形的 120 秒显示上限。
+    struct SpectrumPoint { double ms, value; };
+    std::array<QList<SpectrumPoint>, maxChannels> spectrumPoints;
     bool append(double ms, quint64 id, const QMap<QString, double> &input, qint64 hostMs = 0, quint64 batch = 0);
     Samples::const_iterator beginAt(double start) const;
     double snapBoundary(double time, double reference) const;

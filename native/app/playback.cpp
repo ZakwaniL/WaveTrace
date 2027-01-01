@@ -189,6 +189,14 @@ QString Workbench::startRecord(const QString &path, bool exclusive) {
                          {"timebase", analysis->settings()["timebase"]},
                          {"encoding", encoding->currentText()},
                          {"display", viewMode->currentText()}};
+    // 原始批次可能尚未收齐。只记录解码上下文，不把前缀算作新收到的字节。
+    if (!protocol->pendingBytes().isEmpty()) {
+        TraceSeed seed;
+        seed.pending = protocol->pendingBytes();
+        seed.peer = pendingSource;
+        seed.route = routeGeneration;
+        snapshot["resume"] = traceSeedJson(seed);
+    }
     TraceSplit limits;
     if (volumeMode->currentIndex() == 0)
         limits.bytes = qint64(volumeLimit->value()) * 1024 * 1024;
@@ -227,6 +235,13 @@ QString Workbench::loadTrace(const QString &path) {
     if (!archive.open(path,err,rate)) {
         notify(err,true);
         return err;
+    }
+    const auto fallback = replay ? savedProject["analysis"].toObject()["timebase"].toObject()
+                                 : analysis->clockState();
+    const auto mode = archive.config.value("timebase").toObject(fallback)["mode"].toString();
+    if (!archive.validateStart(mode != "host")) {
+        notify(archive.error(),true);
+        return archive.error();
     }
     if (link->active() &&
         WebDialog::question(this, "进入回放", "将断开当前设备并停止录制，继续吗？") != WebDialog::Yes)
@@ -363,9 +378,15 @@ void Workbench::step(int to,qint64 target) {
         }
         auto event = *stored;
         if (!event.protocol.isEmpty() && !replayCustom) {
+            const auto before = protocol->settings();
             QSignalBlocker block(protocol), freeze(parser);
             protocol->setPlaybackSettings(event.protocol);
             parser->setCurrentIndex(modes.indexOf(protocol->mode()));
+            // 与实时切换解析器一致，新的设备时钟从此处重新计时。轮询地址变化保留采样。
+            const auto mode = protocol->mode();
+            if (before["mode"] != mode ||
+                ((mode == "template" || mode == "binary") && before[mode] != event.protocol.value(mode)))
+                analysis->clearData();
         }
         cursorTime = event.time;
         event.traceIndex = ++cursor;
@@ -387,9 +408,12 @@ void Workbench::seek(int to) {
     QScopedValueRollback guard(seeking,true);
     replayError.clear();
     to = qBound(0,to,trace.size());
-    // 手工更改协议后，原索引中的半帧不适用于新协议，须按新规则从头重建。
+    // WTI/2 只保存解码状态，没有采样时钟、姿态和频谱窗口。
+    // 固定/设备时基向前定位沿用已解析的历史，倒退时从起点重建，避免同一帧随跳转路径变化。
+    // 手工更改协议后，原索引中的半帧也不适用于新协议。
     TraceSeed seed = trace.initial;
-    const int base = replayCustom ? 0 : trace.checkpoint(to,seed);
+    const bool indexedSeek = !replayCustom && analysis->clockState()["mode"] == "host";
+    const int base = indexedSeek ? trace.checkpoint(to,seed) : 0;
     if (cursor == 0 || to <= cursor || base > cursor) {
         if (base > 0 && !trace.at(base))
             return playbackFailed();
@@ -504,7 +528,7 @@ QString Workbench::exportSlice(const QString &path, int start, int end) {
                                                                             : TraceSplit{},true);
             if (!err.isEmpty())
                 return err;
-            out.beginExport(seed);
+            out.beginExport();
         }
         if (out.active() && !out.append(e, decoder.pending, frame))
             return out.finish();

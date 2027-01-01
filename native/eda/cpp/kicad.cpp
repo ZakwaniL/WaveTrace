@@ -221,6 +221,22 @@ struct Bounds {
         } else {
             for (const auto &point : g.points)
                 include(point);
+            if (g.kind == "arc" && g.points.size() == 3) {
+                const QPointF a = g.points[0], u = g.points[1] - a, v = g.points[2] - a;
+                const auto side = [v](QPointF p) { return p.x() * v.y() - p.y() * v.x(); };
+                const double det = 2 * side(u);
+                if (det == 0) return;
+                const double uu = QPointF::dotProduct(u, u), vv = QPointF::dotProduct(v, v);
+                const auto center = a + QPointF(uu * v.y() - vv * u.y(), vv * u.x() - uu * v.x()) / det;
+                const double r = QLineF(center, a).length();
+                if (!std::isfinite(r)) return;
+                // A cardinal extremum belongs to this arc iff it lies on the
+                // same side of the start-end chord as the supplied middle point.
+                for (const auto offset : {QPointF(r, 0), QPointF(-r, 0), QPointF(0, r), QPointF(0, -r)}) {
+                    const auto point = center + offset;
+                    if (side(point - a) * det > 0) include(point);
+                }
+            }
         }
     }
 

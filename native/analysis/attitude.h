@@ -14,7 +14,6 @@ struct Orientation {
     enum Mode { Idle, Quaternion, Euler, Both, Accel, Gyro };
     Mode mode = Idle;
     QQuaternion raw, reference;
-    QVector3D rpy;
     QElapsedTimer arrival;
     double last = 0;
     double blend = .04;

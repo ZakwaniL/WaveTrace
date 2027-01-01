@@ -56,32 +56,24 @@ void SpectrumView::compute(const History &h, int channel, int n, double hz, bool
     title.clear();
     rate = 0;
     hint = "请选择有数据的通道";
-    if (channel < 0 || channel >= h.names.size())
+    if (channel < 0 || channel >= h.names.size() || channel >= maxChannels || n < 4 || n > maxFftSize)
         return;
-    std::vector<double> in;
-    std::vector<double> times;
-    in.reserve(n);
-    times.reserve(n);
-    for (auto it = h.samples.rbegin(); it != h.samples.rend() && int(in.size()) < n; ++it)
-        if (std::isfinite(it->v[channel])) {
-            in.push_back(it->v[channel]);
-            times.push_back(it->ms);
-        }
-    if (int(in.size()) < n) {
-        hint = QString("等待完整采样窗口    %1 / %2").arg(int(in.size())).arg(n);
+    const auto &points = h.spectrumPoints[channel];
+    if (points.size() < n) {
+        hint = QString("等待完整采样窗口    %1 / %2").arg(points.size()).arg(n);
         return;
     }
-    std::reverse(in.begin(), in.end());
+    const auto first = points.cend() - n;
     rate = hz;
     // 用户输入的是设备采样率（Hz）。只有时间间隔足够均匀时才根据毫秒时间估算。
     if (rate <= 0) {
-        const double dt = (double(times.front()) - times.back()) / (n - 1);
+        const double dt = (points.constLast().ms - first->ms) / (n - 1);
         if (dt <= 0) {
             hint = "时间信息不足，请填入设备实际采样率";
             return;
         }
         for (int i = 1; i < n; ++i) {
-            double gap = double(times[i - 1]) - times[i];
+            const double gap = first[i].ms - first[i - 1].ms;
             if (gap <= 0 || std::abs(gap - dt) > std::max(h.clockLabel.isEmpty() ? 1.1 : 0., .25 * dt)) {
                 hint = "采样间隔不均匀，请指定设备的等间隔采样率";
                 return;
@@ -89,6 +81,10 @@ void SpectrumView::compute(const History &h, int channel, int n, double hz, bool
         }
         rate = 1000. / dt;
     }
+    std::vector<double> in;
+    in.reserve(n);
+    for (auto it = first; it != points.cend(); ++it)
+        in.push_back(it->value);
     // 工具页、终端和 CSV 共用同一批频点，避免每轮界面刷新重新转换整个数组。
     for (const auto value : spectrum(in, hann, removeDc)) {
         if (!std::isfinite(value)) {

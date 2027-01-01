@@ -111,7 +111,7 @@ private:
     // 采集和录制与控件刷新解耦，回放时禁止访问真实设备。
     QTimer tick, cycle, playerTimer;
     QElapsedTimer elapsed, rateClock;
-    QString replaySource, replayTransport;
+    QString pendingSource, replaySource, replayTransport;
     qint64 routeGeneration = 0, replayRoute = -1;
     Recorder recorder;
     QVector<Event> visible, queue, rawCache, rawQueue;

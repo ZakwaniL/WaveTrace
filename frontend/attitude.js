@@ -38,6 +38,11 @@
         ];
     }
 
+    function unit(q) {
+        const norm = Math.hypot(...q);
+        return q.map(v => v / norm);
+    }
+
     function rotation(roll, pitch, yaw) {
         const [x, y, z] = [roll, pitch, yaw].map(value => value * DEG / 2);
         const rx = [Math.cos(x), Math.sin(x), 0, 0];
@@ -85,7 +90,7 @@
         clear() {
             this.raw = [1, 0, 0, 0];
             this.reference = null;
-            this.rpy = null;
+            this.imu = false;
             this.last = null;
             this.mode = '等待数据';
         }
@@ -106,10 +111,10 @@
                 if (Number.isFinite(value)) v[key.toLowerCase().replace(/[_. -]/g, '')] = value;
             }
 
-            const commit = (mode, raw, rpy = null) => {
+            const commit = (mode, raw, imu = false) => {
                 this.mode = mode;
                 this.raw = raw;
-                this.rpy = rpy;
+                this.imu = imu;
                 this.last = time;
                 return true;
             };
@@ -130,29 +135,40 @@
                 }
                 return v[aliases.find(name => name in v)];
             });
-            const g = Math.hypot(x, y, z) / (this.mps ? 9.80665 : 1);
+            const magnitude = Math.hypot(x, y, z);
+            const g = magnitude / (this.mps ? 9.80665 : 1);
             const gravity = g >= .2 && g <= 8;
             const gyro = [gx, gy, gz].every(Number.isFinite);
             if (!gravity && !gyro) return false;
 
-            // 按设备样本时间积分。首帧、倒序、重复时间及超过 500 ms 的断流不累加角速度。
-            let [roll, pitch, yaw] = this.rpy || [0, 0, 0];
+            // 与原生端一致，机体角速度右乘增量，超过 500 ms 的断流不积分。
+            let pose = this.imu ? this.raw : [1, 0, 0, 0];
             const dt = (time - this.last) * .001;
-            if (gyro && this.rpy && dt > 0 && dt <= .5) {
-                const k = this.radians ? dt / DEG : dt;
-                roll = wrap(roll + gx * k);
-                pitch = clamp(pitch + gy * k, -89.9, 89.9);
-                yaw = wrap(yaw + gz * k);
+            if (gyro && this.imu && dt > 0 && dt <= .5) {
+                const speed = Math.hypot(gx, gy, gz);
+                if (speed > 0 && Number.isFinite(speed)) {
+                    const half = speed * dt * (this.radians ? .5 : DEG / 2);
+                    const s = Math.sin(half);
+                    pose = unit(product(pose, [Math.cos(half), gx / speed * s, gy / speed * s, gz / speed * s]));
+                }
             }
-            if (gravity) {
-                const alpha = this.rpy && gyro ? this.blend : 1;
-                const accRoll = Math.atan2(y, z) / DEG;
-                const accPitch = Math.atan2(-x, Math.hypot(y, z)) / DEG;
-                roll = wrap(roll + alpha * wrap(accRoll - roll));
-                pitch = clamp(pitch + alpha * (accPitch - pitch), -89.9, 89.9);
+            if (gravity && (!this.imu || !gyro)) {
+                pose = rotation(Math.atan2(y, z) / DEG, Math.atan2(-x, Math.hypot(y, z)) / DEG,
+                                this.imu ? angles(pose).yaw : 0);
+            } else if (gravity) {
+                // 世界系重力方向与 +Z 的夹角决定倾斜修正，不在俯仰奇点插值欧拉角。
+                const [i, j, k] = basis(pose);
+                const [u, v, w] = i.map((a, n) => (a * x + j[n] * y + k[n] * z) / magnitude);
+                const h = Math.hypot(u, v);
+                if (h > 1e-7 || w < 0) {
+                    const half = this.blend * Math.atan2(h, w) / 2;
+                    const s = Math.sin(half);
+                    const axis = h > 1e-7 ? [v / h, -u / h] : [1, 0];
+                    pose = unit(product([Math.cos(half), axis[0] * s, axis[1] * s, 0], pose));
+                }
             }
             const source = gravity ? (gyro ? '六轴互补滤波' : '加速度计') : '陀螺仪';
-            return commit(source, rotation(roll, pitch, yaw), [roll, pitch, yaw]);
+            return commit(source, pose, true);
         }
     }
 

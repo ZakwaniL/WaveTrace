@@ -75,6 +75,7 @@ public:
     int volumeAt(int index) const;
     int volumeStart(int number) const;
     int checkpoint(int position, TraceSeed &seed) const;
+    bool validateStart(bool fromBeginning);
     const Event *at(int index);
     int findTime(qint64 time);
     QString error() const { return failure; }
@@ -114,11 +115,7 @@ public:
     bool writeFailed() const { return failed.load(); }
     QString start(const QString &path, const QJsonObject &snapshot, TraceSplit limits = {}, bool exclusive = false);
     bool append(const Event &e, const QByteArray &prefix = {}, quint64 frame = 0);
-    void beginExport(const TraceSeed &state) {
-        exporting = resume = true;
-        current.route = state.route;
-        current.peer = state.peer;
-    }
+    void beginExport() { exporting = true; }
     void protocolChanged(const QJsonObject &settings) { current.protocol = settings; }
     QString finish(const QByteArray &tail = {}, quint64 frame = 0);
 };

@@ -2,7 +2,7 @@
 
 WaveTrace 是一款面向嵌入式开发的桌面工具箱。你可以在同一个窗口收发设备报文、查看实时波形和姿态，也可以启动本机 MQTT 服务器、调试 HTTP 接口，把数据交给自己的程序做进一步分析。
 
-**[最新版本 2.1.0](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.1.0)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
+**[最新版本 2.1.1](https://github.com/ZakwaniL/WaveTrace/releases/tag/v2.1.1)**　·　[使用指南](docs/guide.md)　·　[CLI 接口](docs/cli.md)　·　[更新日志](CHANGELOG.md)
 
 WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协议商用、修改和再分发。第三方组件遵循各自的许可证。
 
@@ -19,13 +19,17 @@ WaveTrace 采用 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 开源，允许按协
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.0/WaveTrace-v2.1.0-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
-| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.0/WaveTrace-v2.1.0-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
-| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.0/WaveTrace-v2.1.0-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
+| Windows x64 | [Setup 安装程序](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.1/WaveTrace-v2.1.1-windows-x64-Setup.exe) | 双击运行，按向导安装。需要 WebView2 运行时 |
+| macOS 15 及以上，Apple 芯片 | [arm64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.1/WaveTrace-v2.1.1-macos-arm64.dmg) | 打开 DMG，把 WaveTrace 拖入“应用程序” |
+| macOS 15 及以上，Intel 处理器 | [x86_64 DMG](https://github.com/ZakwaniL/WaveTrace/releases/download/v2.1.1/WaveTrace-v2.1.1-macos-x86_64.dmg) | 在“关于本机”确认处理器类型后下载 |
 
 Mac 应用采用本地签名，未经 Apple 公证，首次打开可能收到系统提示。应用内可[检查更新](docs/guide.md#检查更新)，下载时会匹配系统和处理器架构。
 
-## 2.1.0 更新
+## 2.1.1 更新
+
+本次补丁修复分卷回放定位、FreeRTOS 任务统计、姿态积分、低采样率频谱和元件库导出等问题。更新前保存的 2.1.0 工程可以直接打开。详见[更新日志](CHANGELOG.md)。
+
+## 2.1.0 新功能
 
 **FreeRTOS 调试** 已加入工具箱。将[采集库](integrations/freertos/README.md)接入固件，通过串口或本机 RTT / SWO 数据流采集任务切换和内核快照。在同一页查看调度时间线、任务 CPU 占用、栈余量、堆趋势和内核对象，或打开 `.wtrt` 录制复查异常。
 
@@ -147,6 +151,6 @@ Windows 和 macOS 首次配置时，CMake 会下载并校验 [occt-import-js 0.0
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,qt6-serialport,qt6-serialbus,qt6-connectivity,qt6-mqtt,qt6-websockets,mosquitto,hidapi,nsis}
 ```
 
-在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.1.0\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.1.0-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
+在仓库根目录运行 `.\Build-UCRT64.cmd`，编译后的程序位于 `dist\WaveTrace-2.1.1\WaveTrace.exe`。运行 `.\Build-Setup.cmd` 可生成 `dist\WaveTrace-v2.1.1-windows-x64-Setup.exe`。运行需要 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 **macOS**　使用 Xcode、CMake、Ninja、Qt 6.10.2 和同版本 Qt MQTT，配置 `-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0`。Apple 芯片用 Homebrew 安装 HIDAPI 和 Mosquitto，Intel 依赖由[构建脚本](installer/mac/dependencies.sh)编译。完整命令见 [macOS 构建流程](.github/workflows/macos.yml)。Mac 版使用系统 WebKit，元件库支持 KiCad 和 Cadence 导入文件，Altium 导出与 SPB 制库需要 Windows。

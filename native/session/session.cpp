@@ -45,8 +45,12 @@ QString Recorder::start(const QString &path, const QJsonObject &snapshot, TraceS
     failed = false;
     queue.clear();
     first = true;
-    exporting = resume = false;
+    exporting = false;
     current = {};
+    const auto seed = snapshot.value("resume").toObject();
+    resume = !seed.isEmpty();
+    current.peer = seed["peer"].toString();
+    current.route = seed["route"].toInteger(-1);
     current.protocol = snapshot.value("protocol").toObject();
     previousProtocol = current.protocol;
     worker = std::thread(&Recorder::run, this, path, snapshot, exclusive || split.enabled());

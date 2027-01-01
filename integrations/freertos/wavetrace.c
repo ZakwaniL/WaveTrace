@@ -105,12 +105,16 @@ int WT_Init(WT_Stream *s, const WT_Port *port) {
     s->port = *port;
     s->seq = s->dropped = 0;
     s->first = s->count = s->length = s->offset = 0;
+    s->gap = s->gap_pending = 0;
     return WT_OK;
 }
 
 int WT_SendSnapshot(WT_Stream *s, uint32_t micros, const WT_Snapshot *snapshot) {
     Writer w;
     size_t i;
+    uintptr_t key;
+    uint32_t dropped;
+    uint8_t gap_pending;
     if (!s || !s->port.write || !snapshot || snapshot->task_count > 128 || snapshot->object_count > 128 ||
         (snapshot->task_count && !snapshot->tasks) || (snapshot->object_count && !snapshot->objects))
         return WT_INVALID;
@@ -120,7 +124,13 @@ int WT_SendSnapshot(WT_Stream *s, uint32_t micros, const WT_Snapshot *snapshot) 
     put32(&w, snapshot->heap_total);
     put32(&w, snapshot->heap_free);
     put32(&w, snapshot->heap_min_free);
-    put32(&w, WT_Dropped(s));
+    /* A snapshot can overtake queued events. Tell the reader that a precise
+     * boundary is still in the queue, using a reserved bit of the first task. */
+    key = enter(s);
+    dropped = s->dropped;
+    gap_pending = s->gap_pending;
+    leave(s, key);
+    put32(&w, dropped);
     put16(&w, snapshot->task_count);
     put16(&w, snapshot->object_count);
     for (i = 0; i < snapshot->task_count; ++i) {
@@ -135,7 +145,7 @@ int WT_SendSnapshot(WT_Stream *s, uint32_t micros, const WT_Snapshot *snapshot) 
         put32(&w, t->stack_min_free);
         put8(&w, t->state);
         put8(&w, t->priority);
-        put8(&w, t->flags);
+        put8(&w, (uint8_t)(t->flags | (!i && gap_pending ? 0x80u : 0u)));
         put8(&w, t->core);
         put_name(&w, t->name);
     }
@@ -184,6 +194,7 @@ static int record(WT_Stream *s, WT_Micros clock_us, uint32_t micros, uint32_t id
     key = enter(s);
     if (s->count >= WT_EVENT_CAPACITY) {
         ++s->dropped;
+        s->gap = s->gap_pending = 1;
         leave(s, key);
         return WT_BUSY;
     }
@@ -192,6 +203,8 @@ static int record(WT_Stream *s, WT_Micros clock_us, uint32_t micros, uint32_t id
     e->id = id;
     e->type = type;
     e->core = core;
+    e->gap_before = s->gap;
+    s->gap = 0;
     ++s->count;
     leave(s, key);
     return WT_OK;
@@ -218,7 +231,7 @@ uint32_t WT_Dropped(WT_Stream *s) {
 
 static int pending_events(WT_Stream *s) {
     uintptr_t key = enter(s);
-    int pending = s->count != 0;
+    int pending = s->count != 0 || s->gap;
     leave(s, key);
     return pending;
 }
@@ -230,6 +243,21 @@ static int pack_events(WT_Stream *s, uint32_t micros) {
     for (i = 0; i < WT_EVENT_BATCH && w.used + 10 <= w.limit; ++i) {
         WT_Event e;
         uintptr_t key = enter(s);
+        /* Send the loss boundary by itself. A v1 reader predating WT_EVENT_GAP
+         * can skip that frame without losing any real events. A full queue may
+         * drain before the producer resumes, so also handle a trailing gap. */
+        uint8_t *gap = s->count ? &s->events[s->first].gap_before : &s->gap;
+        if (*gap) {
+            uint32_t dropped = s->dropped;
+            if (!i) *gap = s->gap_pending = 0;
+            leave(s, key);
+            if (i) break;
+            put32(&w, micros);
+            put32(&w, dropped);
+            put8(&w, WT_EVENT_GAP);
+            put8(&w, WT_NO_CORE);
+            return finish(s, &w, 2, micros);
+        }
         if (!s->count) { leave(s, key); break; }
         e = s->events[s->first];
         s->first = (uint16_t)((s->first + 1u) % WT_EVENT_CAPACITY);

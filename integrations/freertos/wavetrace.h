@@ -36,7 +36,7 @@ enum WT_Result {
 };
 enum WT_State { WT_RUNNING, WT_READY, WT_BLOCKED, WT_SUSPENDED, WT_DELETED, WT_STATE_UNKNOWN };
 enum WT_ObjectType { WT_QUEUE = 1, WT_BINARY, WT_COUNTING, WT_MUTEX, WT_RECURSIVE_MUTEX, WT_TIMER };
-enum WT_EventType { WT_SWITCH_IN = 1, WT_SWITCH_OUT, WT_ISR_ENTER, WT_ISR_EXIT };
+enum WT_EventType { WT_SWITCH_IN = 1, WT_SWITCH_OUT, WT_ISR_ENTER, WT_ISR_EXIT, WT_EVENT_GAP };
 enum { WT_IDLE = 1, WT_TIMER_ACTIVE = 1, WT_AUTO_RELOAD = 2 };
 
 /* Return bytes copied/consumed, 0 for backpressure. A pointer must not be retained. */
@@ -81,7 +81,7 @@ typedef struct {
 
 typedef struct {
     uint32_t micros, id;
-    uint8_t type, core;
+    uint8_t type, core, gap_before;
 } WT_Event;
 
 /* Static storage is recommended. Initialize via WT_Init; don't mutate fields. */
@@ -91,6 +91,7 @@ typedef struct {
     WT_Event events[WT_EVENT_CAPACITY];
     uint32_t seq, dropped;
     uint16_t first, count, length, offset;
+    uint8_t gap, gap_pending;
 } WT_Stream;
 
 int WT_Init(WT_Stream *s, const WT_Port *port);

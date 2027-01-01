@@ -418,6 +418,18 @@ int TraceArchive::checkpoint(int position, TraceSeed &seed) const {
     return 0;
 }
 
+// 打开指定分卷时，首次定位还要读取目标块之前的记录。
+// 在替换旧会话前验证整段预读范围，缺卷或校验失败不影响正在查看的文件。
+bool TraceArchive::validateStart(bool fromBeginning) {
+    if (!indexed())
+        return true;
+    const int last = blockFor(firstPosition - 1);
+    for (int i = fromBeginning ? 0 : qMax(0, last - 1); i <= last; ++i)
+        if (!loadPage(i))
+            return false;
+    return true;
+}
+
 bool TraceArchive::loadPage(int number) {
     if (cached == number)
         return true;

@@ -181,7 +181,7 @@ QString RtosMonitor::load(const QString &path) {
         warning = QString("已跳过 %1 字节损坏或不完整的数据，仅回放有效帧").arg(total - contents.size());
         // 载入和后续跳转都仅呈现有效帧，避免拖动后错误计数不一致。
         candidate.reset();
-        candidate.feed(contents);
+        candidate.feedIndexed(contents);
     }
     source = "file";
     ++fileRevision;
@@ -205,7 +205,7 @@ void RtosMonitor::seek(qint64 time) {
     const int start = next == 0 ? 0 : frames.at(next - 1).end;
     while (next < frames.size() && frames.at(next).time <= playhead) ++next;
     if (next && frames.at(next - 1).end > start)
-        model.feed(QByteArray::fromRawData(archive.constData() + start, frames.at(next - 1).end - start));
+        model.feedIndexed(QByteArray::fromRawData(archive.constData() + start, frames.at(next - 1).end - start));
     if (next == frames.size()) player.stop();
 }
 

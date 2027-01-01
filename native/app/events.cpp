@@ -61,6 +61,8 @@ void Workbench::ingest(Event e) {
     if (!replay)
         automation->feed(e.data, messageBoundary);
     const auto mode = protocol->mode();
+    if (!replay)
+        pendingSource = e.note;
     const auto decoded = protocol->feed(e.data, messageBoundary);
     const bool framed = protocol->mode() == "binary" ||
                         protocol->mode() == "justfloat" || protocol->mode().startsWith("modbus");

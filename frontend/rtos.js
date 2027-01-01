@@ -19,7 +19,8 @@
         tasks:['name','state','priority','cpu','stackMinFree','switches'],
         objects:['name','type','value','owner','sends']
     };
-    const laneId = item => (item.isr ? 'i' : 't') + item.id;
+    const laneId = item => item.historical ? 'h' + item.id + ':' + item.generation :
+        (item.isr ? 'i' : 't') + item.id;
     const text = (el, value) => {
         if (el.textContent !== value) el.textContent = value;
     };
@@ -474,6 +475,7 @@
         }
         color(key) {
             if (key[0] === 'i') return this.theme.amber;
+            if (key[0] === 'h') return this.theme.hint;
             if (this.taskMap.get(+key.slice(1))?.idle) return this.light ? '#99a5b8' : '#818b9c';
             if (!this.colorMap.has(key)) this.colorMap.set(key,this.colorMap.size);
             const colors = this.light ? ['#2073ed','#149e91','#8b63dd','#d97935','#2397c8','#cc5992','#5b9a40','#6366dc'] :
@@ -628,12 +630,22 @@
             }
             // 允许片段按结束顺序传入。多核及抢占场景的起止时间可能交错。
             let min = Infinity, max = -Infinity;
-            const names = new Map(d.tasks.map(t => [laneId(t),label(t)]));
+            // 句柄复用后让旧片段保留自己的名称和行。点击旧片段不能选中新任务。
+            const names = new Map(), old = new Map();
+            for (const item of parts) {
+                if (!item.historical) continue;
+                if (!old.has(item.id)) old.set(item.id,new Map());
+                old.get(item.id).set(laneId(item),label(item));
+            }
+            for (const task of d.tasks) {
+                for (const [key,name] of old.get(task.id) || []) names.set(key,name);
+                names.set(laneId(task),label(task));
+            }
             for (const item of parts) {
                 min = Math.min(min,item.startUs);
                 max = Math.max(max,item.endUs);
                 const key = laneId(item);
-                if (!names.has(key)) names.set(key,item.isr ? 'IRQ ' + item.id : '#' + item.id);
+                if (!names.has(key)) names.set(key,item.isr ? 'IRQ ' + item.id : label(item));
             }
             max = Math.max(min + 1,max);
             const keys = Array.from(names.keys()), count = keys.length;
@@ -711,7 +723,8 @@
             }
             let hint = '滚轮缩放  ·  拖动平移  ·  点击任务查看详情';
             if (this.cursors) hint = '拖动 A、B 游标测量  ·  实时测量可先冻结显示';
-            if (hoverKey) hint = names.get(hoverKey) + '  ·  ' + (hoverKey[0] === 'i' ? '中断' : '#' + hoverKey.slice(1));
+            if (hoverKey) hint = names.get(hoverKey) + '  ·  ' +
+                (hoverKey[0] === 'i' ? '中断' : '#' + hoverKey.slice(1).split(':')[0]);
             const hoverTime = this.hover && this.hover.x >= gutter ? at(this.hover.x) : null;
             const bar = limit(Math.round(row * .52),11,25);
             c.font = '11px ' + theme.mono;

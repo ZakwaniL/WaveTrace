@@ -562,7 +562,7 @@ struct AnalysisPanel::Impl {
         rate->setToolTip("采样率必须与设备一致，输入 0 使用当前时基估算");
         bar->addWidget(rate);
         fftSize = new QComboBox;
-        for (int k = 32; k <= 8192; k *= 2)
+        for (int k = 32; k <= maxFftSize; k *= 2)
             fftSize->addItem(QString::number(k) + " 点", k);
         fftSize->setCurrentIndex(2);
         bar->addWidget(fftSize);

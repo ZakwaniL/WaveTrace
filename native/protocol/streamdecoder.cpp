@@ -186,24 +186,32 @@ static DecodedFrame textFrame(const Bytes &raw, const TemplateFormat *format) {
                 insert(QString("CH%1").arg(i), v.toDouble());
         }
     } else {
-        static const Regex pair("(" + namePattern + ")\\s*[:=]\\s*(" + numberPattern + ")");
+        // 不完整的指数不能回退成合法前缀（例如 ts=99e+ 不能发布为 99）。
+        // 保留紧接数值的单位，例如温度和电压；eV 也不是指数。
+        static const Regex pair("(" + namePattern + ")\\s*[:=]\\s*(" + numberPattern +
+                                R"()(?![\d.]|[eE](?![\p{L}_])))");
         auto it = pair.globalMatch(line);
         while (it.hasNext()) {
             auto m = it.next();
             insert(m.captured(1), m.captured(2).toDouble());
         }
         if (f.values.isEmpty()) {
-            static const Regex separator("[,;\\s]+");
-            QStringList items = line.split(separator, Qt::SkipEmptyParts);
-            int i = 0;
-            for (const QString &item : items) {
-                bool ok;
-                double x = item.toDouble(&ok);
-                if (!ok) {
-                    f.values.clear();
-                    break;
+            // 逗号和分号之间的空列占用通道编号，连续空白仍然只分隔两个值。
+            static const Regex columns("[,;]"), spaces("\\s+");
+            int channel = 0;
+            for (const auto &column : line.split(columns, Qt::KeepEmptyParts)) {
+                const auto items = column.split(spaces, Qt::SkipEmptyParts);
+                if (items.isEmpty())
+                    ++channel;
+                for (const auto &item : items) {
+                    bool ok;
+                    const double x = item.toDouble(&ok);
+                    if (!ok) {
+                        f.values.clear();
+                        return f;
+                    }
+                    insert(QString("CH%1").arg(++channel), x);
                 }
-                insert(QString("CH%1").arg(++i), x);
             }
         }
     }

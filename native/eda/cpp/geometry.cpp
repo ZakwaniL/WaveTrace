@@ -27,6 +27,20 @@ bool validPoint(QPointF p) {
     return std::abs(p.x()) <= 2000 && std::abs(p.y()) <= 2000;
 }
 
+void ellipse(Graphic &g, QPointF center, double rx, double ry) {
+    if (qFuzzyCompare(rx, ry)) {
+        g.kind = "circle";
+        g.points = {center, center + QPointF(rx, 0)};
+        return;
+    }
+    g.kind = "polyline";
+    for (int i = 0; i < 48; ++i) {
+        const double t = qDegreesToRadians(7.5 * i);
+        g.points.append(center + QPointF(rx * std::cos(t), ry * std::sin(t)));
+    }
+    g.points.append(g.points.first());
+}
+
 void symbolRow(Part &p, const Row &a, int unit, QStringList &warnings) {
     const auto type = a.at(0).toString();
     Graphic g;
@@ -49,16 +63,7 @@ void symbolRow(Part &p, const Row &a, int unit, QStringList &warnings) {
         double rx = n(a.at(4)) * symbolUnit;
         double ry = type == "ELLIPSE" ? n(a.at(5)) * symbolUnit : rx;
         if (rx <= 0 || ry <= 0) return;
-        if (qFuzzyCompare(rx, ry)) {
-            g.kind = "circle";
-            g.points = {c, c + QPointF(rx, 0)};
-        } else {
-            g.kind = "polyline";
-            for (int i = 0; i <= 48; ++i) {
-                const double t = qDegreesToRadians(7.5 * i);
-                g.points.append(c + QPointF(rx * std::cos(t), ry * std::sin(t)));
-            }
-        }
+        ellipse(g, c, rx, ry);
     } else if (type == "ARC" && a.size() >= 8) {
         g.kind = "arc";
         g.points = {pt(a, 2, symbolUnit), pt(a, 4, symbolUnit), pt(a, 6, symbolUnit)};
@@ -75,27 +80,48 @@ void symbolRow(Part &p, const Row &a, int unit, QStringList &warnings) {
     p.symbolGraphics.append(g);
 }
 
-// Footprint outlines mix absolute endpoints and signed arc sweeps in one path.
-// Preserve true circular arcs using a midpoint on the specified side of the chord.
-void outline(Part &p, const Row &path, Graphic g, QStringList &warnings) {
+// KiCad polygons cannot contain arcs. Keep the entire filled contour together
+// and bound each chord's sagitta by 0.5 micrometres (r * angle² / 8).
+bool appendFillArc(QList<QPointF> &points, QPointF to, double sweep, int &budget) {
+    const QPointF from = points.last(), d = to - from;
+    const auto center = (from + to) / 2 + QPointF(-d.y(), d.x()) / (2 * std::tan(sweep / 2));
+    const double radius = QLineF(center, from).length();
+    if (!std::isfinite(radius) || radius <= 0) return false;
+    const double maxStep = qMin(qDegreesToRadians(7.5), std::sqrt(8 * 0.0005 / radius));
+    const double count = std::ceil(std::abs(sweep) / maxStep);
+    if (count > budget || budget < 2) return false;
+    const int segments = qMax(2, int(count));
+    budget -= segments;
+    const double start = std::atan2(from.y() - center.y(), from.x() - center.x());
+    for (int j = 1; j < segments; ++j) {
+        const double angle = start + sweep * j / segments;
+        points.append(center + QPointF(std::cos(angle), std::sin(angle)) * radius);
+    }
+    points.append(to);
+    return true;
+}
+
+// Unfilled outlines retain exact circular arcs. Never export partial fills.
+QString outline(Part &p, const Row &path, Graphic g, QStringList &warnings, int &budget) {
     auto &dst = p.footprintGraphics;
     if (path.at(0) == "CIRCLE") {
         auto center = pt(path, 1, mil);
         g.kind = "circle";
         g.points = {center, center + QPointF(n(path.at(3)) * mil, 0)};
         dst.append(g);
-        return;
+        return {};
     }
     if (path.at(0) == "R") {
         auto start = pt(path, 1, mil);
         g.kind = "rect";
         g.points = {start, start + QPointF(n(path.at(3)) * mil, -n(path.at(4)) * mil)};
         dst.append(g);
-        return;
+        return {};
     }
     if (!path.at(0).isDouble() || !path.at(1).isDouble()) {
+        if (g.filled) return "无法识别填充轮廓，请核对源文件";
         warn(warnings, "部分非焊盘图形无法转换");
-        return;
+        return {};
     }
     QPointF from = pt(path, 0, mil);
     g.points = {from};
@@ -109,9 +135,18 @@ void outline(Part &p, const Row &path, Graphic g, QStringList &warnings) {
     for (int i = 2; i < path.size();) {
         if (path.at(i) == "L") { ++i; continue; }
         if (path.at(i) == "ARC" && i + 3 < path.size()) {
-            flush();
             auto to = pt(path, i + 2, mil);
             const double sweep = n(path.at(i + 1));
+            if (g.filled) {
+                if (!path.at(i + 2).isDouble() || !path.at(i + 3).isDouble() || !validPoint(to) ||
+                    !validPoint(from) || from == to || !(std::abs(sweep) > 0.001 && std::abs(sweep) < 359.999) ||
+                    !appendFillArc(g.points, to, qDegreesToRadians(sweep), budget))
+                    return "填充圆弧退化或过于复杂，请核对源文件";
+                from = to;
+                i += 4;
+                continue;
+            }
+            flush();
             if (std::abs(sweep) < 359.999 && std::abs(sweep) > 0.001 && from != to) {
                 auto d = to - from;
                 auto middle = (from + to) / 2 + QPointF(d.y(), -d.x()) * (std::tan(qDegreesToRadians(sweep / 4)) / 2);
@@ -128,11 +163,15 @@ void outline(Part &p, const Row &path, Graphic g, QStringList &warnings) {
             from = to;
             i += 2;
         } else {
+            if (g.filled) return "不支持的填充轮廓命令，请核对源文件";
             warn(warnings, "部分轮廓命令无法转换");
             break;
         }
     }
+    if (g.filled && g.points.size() < (g.points.first() == g.points.last() ? 4 : 3))
+        return "填充轮廓点数不足，请核对源文件";
     flush();
+    return {};
 }
 
 QString padShape(Pad &pad, const QString &shape, double corner) {
@@ -145,7 +184,7 @@ QString padShape(Pad &pad, const QString &shape, double corner) {
     return {};
 }
 
-QString footprintRow(Part &p, const Row &a, QStringList &warnings) {
+QString footprintRow(Part &p, const Row &a, QStringList &warnings, int &budget) {
     const auto type = a.at(0).toString();
     // Component markings (including pin 1) belong on the assembly drawing, not on copper.
     const int sourceLayer = a.at(4).toInt();
@@ -186,9 +225,13 @@ QString footprintRow(Part &p, const Row &a, QStringList &warnings) {
         g.layer = layer;
         g.width = qMax(0.01, n(a.at(5)) * mil);
         g.filled = type == "FILL";
-        if (g.filled) {
-            for (const auto &path : a.at(7).toArray()) outline(p, path.toArray(), g, warnings);
-        } else outline(p, a.at(6).toArray(), g, warnings);
+        if (!g.filled) return outline(p, a.at(6).toArray(), g, warnings, budget);
+        const auto paths = a.at(7).toArray();
+        if (paths.isEmpty()) return "填充轮廓为空，请核对源文件";
+        for (const auto &path : paths) {
+            const auto error = outline(p, path.toArray(), g, warnings, budget);
+            if (!error.isEmpty()) return error;
+        }
     } else if (type == "HOLE" || type == "VIA" || type == "SLOT") {
         return "封装含独立孔或过孔，请导出源文件核对";
     }
@@ -198,6 +241,7 @@ QString footprintRow(Part &p, const Row &a, QStringList &warnings) {
 QString pro(Part &p, const QString &text, bool symbol, QStringList &warnings) {
     QHash<QString, int> pins;
     int unit = 0;
+    int arcBudget = 1000000;
     bool header = false;
     for (const auto &line : text.split('\n', Qt::SkipEmptyParts)) {
         if (line.trimmed().isEmpty()) continue;
@@ -209,7 +253,7 @@ QString pro(Part &p, const QString &text, bool symbol, QStringList &warnings) {
             header = a.at(1) == (symbol ? "SYMBOL" : "FOOTPRINT");
             if (!header) return "文档类型与元件不匹配";
         } else if (!symbol) {
-            const auto error = footprintRow(p, a, warnings);
+            const auto error = footprintRow(p, a, warnings, arcBudget);
             if (!error.isEmpty()) return error;
         } else if (type == "PART") {
             pins.clear();
@@ -295,8 +339,13 @@ QString standard(Part &p, const QJsonObject &data, bool symbol, QStringList &war
             g.points = {start, start + QPointF(cols.value(5).toDouble(), -cols.value(6).toDouble()) * symbolUnit};
         } else if ((symbol && type == "E") || (!symbol && type == "CIRCLE")) {
             const auto center = point(cols, 1);
-            g.kind = "circle";
-            g.points = {center, center + QPointF(cols.value(3).toDouble() * symbolUnit, 0)};
+            const double rx = cols.value(3).toDouble() * symbolUnit;
+            const double ry = symbol ? cols.value(4).toDouble() * symbolUnit : rx;
+            if (rx <= 0 || ry <= 0) {
+                warn(warnings, "圆或椭圆半径无效，请核对原图");
+                continue;
+            }
+            ellipse(g, center, rx, ry);
             if (!symbol) { g.layer = cols.value(5).toInt(); g.width = cols.value(4).toDouble() * symbolUnit; }
         } else if ((symbol && (type == "PL" || type == "PG")) || (!symbol && type == "TRACK")) {
             g.kind = type == "PG" ? "polygon" : "polyline";
